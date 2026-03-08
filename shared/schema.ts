@@ -3,16 +3,50 @@ import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boo
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const companyProfile = pgTable("company_profile", {
+  id: serial("id").primaryKey(),
+  companyName: text("company_name").notNull(),
+  address: text("address"),
+  city: text("city"),
+  country: text("country"),
+  postalCode: varchar("postal_code", { length: 20 }),
+  phone: text("phone"),
+  email: text("email"),
+  website: text("website"),
+  taxId: varchar("tax_id", { length: 30 }),
+  logoUrl: text("logo_url"),
+  updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const customers = pgTable("customers", {
+  id: serial("id").primaryKey(),
+  type: varchar("type", { length: 20 }).default("corporate").notNull(),
+  name: text("name").notNull(),
+  contactPerson: text("contact_person"),
+  email: text("email"),
+  phone: text("phone"),
+  address: text("address"),
+  city: text("city"),
+  country: text("country"),
+  postalCode: varchar("postal_code", { length: 20 }),
+  taxId: varchar("tax_id", { length: 30 }),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
 export const products = pgTable("products", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   description: text("description"),
+  sku: varchar("sku", { length: 50 }),
   hsCode: varchar("hs_code", { length: 20 }),
-  listPrice: numeric("list_price", { precision: 12, scale: 2 }).notNull(),
+  imageUrl: text("image_url"),
+  listPrice: numeric("list_price", { precision: 12, scale: 3 }).notNull(),
   priceCurrency: varchar("price_currency", { length: 3 }).default("TRY").notNull(),
   taxType: varchar("tax_type", { length: 30 }).default("KDV %18"),
   stockQuantity: integer("stock_quantity").default(0).notNull(),
   minStockQuantity: integer("min_stock_quantity").default(0).notNull(),
+  stockUnit: varchar("stock_unit", { length: 20 }).default("Adet").notNull(),
   width: real("width"),
   height: real("height"),
   depth: real("depth"),
@@ -36,20 +70,38 @@ export const bankAccounts = pgTable("bank_accounts", {
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
+export interface QuoteAddress {
+  name?: string;
+  contactPerson?: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  postalCode?: string;
+  phone?: string;
+  email?: string;
+}
+
 export const quotes = pgTable("quotes", {
   id: serial("id").primaryKey(),
   publicId: varchar("public_id", { length: 12 }).notNull().unique(),
   clientName: text("client_name").notNull(),
   clientEmail: text("client_email"),
   clientPhone: text("client_phone"),
+  customerId: integer("customer_id"),
+  billTo: jsonb("bill_to").$type<QuoteAddress>(),
+  shipTo: jsonb("ship_to").$type<QuoteAddress>(),
   items: jsonb("items").notNull().$type<QuoteItem[]>(),
   subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull(),
+  taxTotal: numeric("tax_total", { precision: 12, scale: 2 }).default("0"),
   discount: numeric("discount", { precision: 12, scale: 2 }).default("0"),
   discountType: varchar("discount_type", { length: 10 }).default("percent"),
   total: numeric("total", { precision: 12, scale: 2 }).notNull(),
   currency: varchar("currency", { length: 3 }).default("TRY"),
   status: varchar("status", { length: 20 }).default("draft").notNull(),
   notes: text("notes"),
+  deliveryTerms: varchar("delivery_terms", { length: 30 }),
+  paymentTerms: text("payment_terms"),
+  deliveryDate: timestamp("delivery_date"),
   bankAccountId: integer("bank_account_id"),
   viewedAt: timestamp("viewed_at"),
   approvedAt: timestamp("approved_at"),
@@ -82,6 +134,7 @@ export interface QuoteItem {
   description: string;
   quantity: number;
   unitPrice: number;
+  unit?: string;
   optional?: boolean;
   selected?: boolean;
   productId?: number;
@@ -94,7 +147,21 @@ export interface QuoteItem {
   grossWeight?: number;
   weightUnit?: string;
   originCountry?: string;
+  discount?: number;
+  discountType?: string;
+  taxRate?: number;
+  taxLabel?: string;
 }
+
+export const insertCompanyProfileSchema = createInsertSchema(companyProfile).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export const insertCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  createdAt: true,
+});
 
 export const insertProductSchema = createInsertSchema(products).omit({
   id: true,
@@ -128,6 +195,10 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   createdAt: true,
 });
 
+export type CompanyProfile = typeof companyProfile.$inferSelect;
+export type InsertCompanyProfile = z.infer<typeof insertCompanyProfileSchema>;
+export type Customer = typeof customers.$inferSelect;
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Product = typeof products.$inferSelect;
 export type InsertProduct = z.infer<typeof insertProductSchema>;
 export type BankAccount = typeof bankAccounts.$inferSelect;

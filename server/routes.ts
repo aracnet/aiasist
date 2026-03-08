@@ -4,12 +4,13 @@ import { storage } from "./storage";
 import { generateQuoteFromPrompt, getSmartSuggestions } from "./ai";
 import { randomBytes } from "crypto";
 import { z } from "zod";
-import { insertProductSchema, insertBankAccountSchema } from "@shared/schema";
+import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema } from "@shared/schema";
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
-  quantity: z.number().min(1),
+  quantity: z.number().min(0.001),
   unitPrice: z.number().min(0),
+  unit: z.string().optional(),
   optional: z.boolean().optional(),
   selected: z.boolean().optional(),
   productId: z.number().optional(),
@@ -22,12 +23,30 @@ const quoteItemSchema = z.object({
   grossWeight: z.number().optional(),
   weightUnit: z.string().optional(),
   originCountry: z.string().optional(),
+  discount: z.number().optional(),
+  discountType: z.string().optional(),
+  taxRate: z.number().optional(),
+  taxLabel: z.string().optional(),
 });
+
+const addressSchema = z.object({
+  name: z.string().optional(),
+  contactPerson: z.string().optional(),
+  address: z.string().optional(),
+  city: z.string().optional(),
+  country: z.string().optional(),
+  postalCode: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+}).optional().nullable();
 
 const createQuoteBody = z.object({
   clientName: z.string().min(1),
   clientEmail: z.string().email().nullable().optional(),
   clientPhone: z.string().nullable().optional(),
+  customerId: z.number().nullable().optional(),
+  billTo: addressSchema,
+  shipTo: addressSchema,
   items: z.array(quoteItemSchema).min(1),
   discount: z.number().min(0).optional().default(0),
   discountType: z.enum(["percent", "fixed"]).optional().default("percent"),
@@ -35,16 +54,151 @@ const createQuoteBody = z.object({
   notes: z.string().nullable().optional(),
   status: z.enum(["draft", "sent"]).optional().default("draft"),
   bankAccountId: z.number().nullable().optional(),
+  deliveryTerms: z.string().nullable().optional(),
+  paymentTerms: z.string().nullable().optional(),
+  deliveryDate: z.string().nullable().optional(),
+  subtotal: z.number().optional(),
+  taxTotal: z.number().optional(),
+  total: z.number().optional(),
 });
 
 function generatePublicId(): string {
   return randomBytes(6).toString("hex");
 }
 
+function calculateQuoteTotals(items: any[], globalDiscount = 0, globalDiscountType = "percent") {
+  let subtotal = 0;
+  let taxTotal = 0;
+
+  for (const item of items) {
+    if (item.optional && !item.selected) continue;
+    const lineGross = item.quantity * item.unitPrice;
+    let itemDiscount = 0;
+    if (item.discount) {
+      itemDiscount = item.discountType === "fixed" ? item.discount : lineGross * (item.discount / 100);
+    }
+    const lineNet = lineGross - itemDiscount;
+    subtotal += lineNet;
+    if (item.taxRate) {
+      taxTotal += lineNet * (item.taxRate / 100);
+    }
+  }
+
+  let globalDiscountAmount = 0;
+  if (globalDiscount > 0) {
+    globalDiscountAmount = globalDiscountType === "percent" ? subtotal * (globalDiscount / 100) : globalDiscount;
+  }
+
+  const total = subtotal - globalDiscountAmount + taxTotal;
+  return { subtotal, taxTotal, total, globalDiscountAmount };
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  // ── Company Profile ──
+
+  app.get("/api/profile", async (_req, res) => {
+    try {
+      const profile = await storage.getCompanyProfile();
+      res.json(profile || null);
+    } catch (error) {
+      console.error("Error fetching profile:", error);
+      res.status(500).json({ error: "Failed to fetch profile" });
+    }
+  });
+
+  app.post("/api/profile", async (req, res) => {
+    try {
+      const parsed = insertCompanyProfileSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid profile data", details: parsed.error.flatten() });
+      }
+      const profile = await storage.upsertCompanyProfile(parsed.data);
+      res.json(profile);
+    } catch (error) {
+      console.error("Error saving profile:", error);
+      res.status(500).json({ error: "Failed to save profile" });
+    }
+  });
+
+  // ── Customers ──
+
+  app.get("/api/customers", async (_req, res) => {
+    try {
+      const all = await storage.getAllCustomers();
+      res.json(all);
+    } catch (error) {
+      console.error("Error fetching customers:", error);
+      res.status(500).json({ error: "Failed to fetch customers" });
+    }
+  });
+
+  app.get("/api/customers/search", async (req, res) => {
+    try {
+      const q = (req.query.q as string) || "";
+      const results = await storage.searchCustomers(q);
+      res.json(results);
+    } catch (error) {
+      console.error("Error searching customers:", error);
+      res.status(500).json({ error: "Failed to search customers" });
+    }
+  });
+
+  app.post("/api/customers", async (req, res) => {
+    try {
+      const parsed = insertCustomerSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
+      }
+      const customer = await storage.createCustomer(parsed.data);
+      res.status(201).json(customer);
+    } catch (error) {
+      console.error("Error creating customer:", error);
+      res.status(500).json({ error: "Failed to create customer" });
+    }
+  });
+
+  app.get("/api/customers/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const customer = await storage.getCustomer(id);
+      if (!customer) return res.status(404).json({ error: "Customer not found" });
+      res.json(customer);
+    } catch (error) {
+      console.error("Error fetching customer:", error);
+      res.status(500).json({ error: "Failed to fetch customer" });
+    }
+  });
+
+  app.patch("/api/customers/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const parsed = insertCustomerSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
+      }
+      const customer = await storage.updateCustomer(id, parsed.data);
+      if (!customer) return res.status(404).json({ error: "Customer not found" });
+      res.json(customer);
+    } catch (error) {
+      console.error("Error updating customer:", error);
+      res.status(500).json({ error: "Failed to update customer" });
+    }
+  });
+
+  app.delete("/api/customers/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteCustomer(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting customer:", error);
+      res.status(500).json({ error: "Failed to delete customer" });
+    }
+  });
 
   // ── Quotes ──
 
@@ -64,18 +218,9 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
-      const { clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status, bankAccountId } = parsed.data;
-      const quoteItems = items;
-      const subtotal = quoteItems.reduce((sum: number, item: any) => {
-        if (item.optional && !item.selected) return sum;
-        return sum + (item.quantity * item.unitPrice);
-      }, 0);
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = parsed.data;
 
-      let discountAmount = 0;
-      if (discount) {
-        discountAmount = discountType === "percent" ? subtotal * (discount / 100) : discount;
-      }
-      const total = subtotal - discountAmount;
+      const { subtotal, taxTotal, total } = calculateQuoteTotals(items, discount, discountType);
 
       let resolvedBankId = bankAccountId;
       if (bankAccountId === undefined) {
@@ -88,8 +233,12 @@ export async function registerRoutes(
         clientName,
         clientEmail: clientEmail || null,
         clientPhone: clientPhone || null,
-        items: quoteItems,
+        customerId: customerId || null,
+        billTo: billTo || null,
+        shipTo: shipTo || null,
+        items,
         subtotal: subtotal.toFixed(2),
+        taxTotal: taxTotal.toFixed(2),
         discount: (discount || 0).toString(),
         discountType: discountType || "percent",
         total: total.toFixed(2),
@@ -97,6 +246,9 @@ export async function registerRoutes(
         status: status || "draft",
         notes: notes || null,
         bankAccountId: resolvedBankId || null,
+        deliveryTerms: deliveryTerms || null,
+        paymentTerms: paymentTerms || null,
+        deliveryDate: deliveryDate ? new Date(deliveryDate) : null,
       });
 
       res.status(201).json(quote);
@@ -127,32 +279,33 @@ export async function registerRoutes(
   app.patch("/api/quotes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status, bankAccountId } = req.body;
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = req.body;
 
       const updateData: any = {};
       if (clientName !== undefined) updateData.clientName = clientName;
       if (clientEmail !== undefined) updateData.clientEmail = clientEmail;
       if (clientPhone !== undefined) updateData.clientPhone = clientPhone;
+      if (customerId !== undefined) updateData.customerId = customerId;
+      if (billTo !== undefined) updateData.billTo = billTo;
+      if (shipTo !== undefined) updateData.shipTo = shipTo;
       if (notes !== undefined) updateData.notes = notes;
       if (currency !== undefined) updateData.currency = currency;
       if (status !== undefined) updateData.status = status;
       if (bankAccountId !== undefined) updateData.bankAccountId = bankAccountId;
+      if (deliveryTerms !== undefined) updateData.deliveryTerms = deliveryTerms;
+      if (paymentTerms !== undefined) updateData.paymentTerms = paymentTerms;
+      if (deliveryDate !== undefined) updateData.deliveryDate = deliveryDate ? new Date(deliveryDate) : null;
 
       if (items !== undefined) {
         updateData.items = items;
-        const subtotal = items.reduce((sum: number, item: any) => {
-          if (item.optional && !item.selected) return sum;
-          return sum + (item.quantity * item.unitPrice);
-        }, 0);
-        updateData.subtotal = subtotal.toFixed(2);
-
         const disc = discount !== undefined ? discount : 0;
         const discType = discountType || "percent";
+        const { subtotal, taxTotal, total } = calculateQuoteTotals(items, disc, discType);
+        updateData.subtotal = subtotal.toFixed(2);
+        updateData.taxTotal = taxTotal.toFixed(2);
         updateData.discount = disc.toString();
         updateData.discountType = discType;
-
-        let discountAmount = discType === "percent" ? subtotal * (disc / 100) : disc;
-        updateData.total = (subtotal - discountAmount).toFixed(2);
+        updateData.total = total.toFixed(2);
       }
 
       if (status === "approved") {
@@ -194,7 +347,9 @@ export async function registerRoutes(
         bankAccount = await storage.getBankAccount(quote.bankAccountId);
       }
 
-      res.json({ ...quote, bankAccount });
+      const profile = await storage.getCompanyProfile();
+
+      res.json({ ...quote, bankAccount, companyProfile: profile || null });
     } catch (error) {
       console.error("Error fetching public quote:", error);
       res.status(500).json({ error: "Failed to fetch quote" });
@@ -216,16 +371,12 @@ export async function registerRoutes(
         }));
         updateData.items = updatedItems;
 
-        const subtotal = updatedItems.reduce((sum: number, item: any) => {
-          if (item.optional && !item.selected) return sum;
-          return sum + (item.quantity * item.unitPrice);
-        }, 0);
-        updateData.subtotal = subtotal.toFixed(2);
-
         const disc = Number(quote.discount) || 0;
         const discType = quote.discountType || "percent";
-        let discountAmount = discType === "percent" ? subtotal * (disc / 100) : disc;
-        updateData.total = (subtotal - discountAmount).toFixed(2);
+        const { subtotal, taxTotal, total } = calculateQuoteTotals(updatedItems, disc, discType);
+        updateData.subtotal = subtotal.toFixed(2);
+        updateData.taxTotal = taxTotal.toFixed(2);
+        updateData.total = total.toFixed(2);
       }
 
       const updated = await storage.updateQuote(quote.id, updateData);

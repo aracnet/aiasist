@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,12 +7,27 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Trash2, ArrowLeft, Save, Search, Package } from "lucide-react";
-import type { QuoteItem, Product, BankAccount } from "@shared/schema";
+import { Plus, Trash2, ArrowLeft, Save, Package, ChevronDown, ChevronUp } from "lucide-react";
+import type { QuoteItem, Product, BankAccount, Customer, QuoteAddress } from "@shared/schema";
 
-function ProductSearchPopover({ onSelect, onClose }: { onSelect: (p: Product) => void; onClose: () => void }) {
+const INCOTERMS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"];
+const TAX_OPTIONS = [
+  { label: "Tax Free", rate: 0 },
+  { label: "KDV %1", rate: 1 },
+  { label: "KDV %10", rate: 10 },
+  { label: "KDV %18", rate: 18 },
+  { label: "KDV %20", rate: 20 },
+];
+
+function ProductAutocomplete({ value, onChange, onSelect }: {
+  value: string;
+  onChange: (v: string) => void;
+  onSelect: (p: Product) => void;
+}) {
+  const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
@@ -22,42 +37,120 @@ function ProductSearchPopover({ onSelect, onClose }: { onSelect: (p: Product) =>
       const res = await fetch(`/api/products/search?q=${encodeURIComponent(q)}`);
       return res.json();
     },
+    enabled: open && q.length > 0,
   });
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
-  }, [onClose]);
+  }, []);
 
   return (
-    <div ref={ref} className="absolute left-0 right-0 top-full mt-1 bg-popover border rounded-md shadow-lg z-50 max-h-48 overflow-y-auto" data-testid="product-search-dropdown">
-      <div className="p-2 border-b">
-        <Input
-          autoFocus
-          placeholder="Search products..."
-          value={q}
-          onChange={e => setQ(e.target.value)}
-          data-testid="input-product-search"
-        />
-      </div>
-      {(!results || results.length === 0) ? (
-        <p className="p-3 text-sm text-muted-foreground text-center">No products found</p>
-      ) : (
-        results.map(p => (
-          <button
-            key={p.id}
-            className="w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors flex justify-between items-center"
-            onClick={() => { onSelect(p); onClose(); }}
-            data-testid={`product-option-${p.id}`}
-          >
-            <span className="truncate">{p.name}</span>
-            <span className="text-muted-foreground ml-2 whitespace-nowrap">{Number(p.listPrice).toLocaleString()} {p.priceCurrency}</span>
-          </button>
-        ))
+    <div ref={ref} className="relative flex-1 min-w-0">
+      <Input
+        placeholder="Type to search products..."
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setQ(e.target.value);
+          if (e.target.value.length > 0) setOpen(true);
+          else setOpen(false);
+        }}
+        onFocus={() => { if (value.length > 0) { setQ(value); setOpen(true); } }}
+        data-testid="input-item-autocomplete"
+      />
+      {open && results && results.length > 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 bg-popover border rounded-md shadow-lg z-50 max-h-40 overflow-y-auto">
+          {results.map(p => (
+            <button
+              key={p.id}
+              className="w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors flex justify-between items-center"
+              onClick={() => { onSelect(p); setOpen(false); }}
+              data-testid={`autocomplete-option-${p.id}`}
+            >
+              <span className="truncate">{p.sku ? `[${p.sku}] ` : ""}{p.name}</span>
+              <span className="text-muted-foreground ml-2 whitespace-nowrap">{Number(p.listPrice).toLocaleString(undefined, { maximumFractionDigits: 3 })} {p.priceCurrency}</span>
+            </button>
+          ))}
+        </div>
       )}
+    </div>
+  );
+}
+
+function CustomerAutocomplete({ onSelect }: { onSelect: (c: Customer) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const { data: results } = useQuery<Customer[]>({
+    queryKey: ["/api/customers/search", q],
+    queryFn: async () => {
+      const res = await fetch(`/api/customers/search?q=${encodeURIComponent(q)}`);
+      return res.json();
+    },
+    enabled: open,
+  });
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  return (
+    <div ref={ref} className="relative">
+      <Input
+        placeholder="Search customers..."
+        value={q}
+        onChange={e => { setQ(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        data-testid="input-customer-search"
+      />
+      {open && results && results.length > 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 bg-popover border rounded-md shadow-lg z-50 max-h-40 overflow-y-auto">
+          {results.map(c => (
+            <button
+              key={c.id}
+              className="w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors"
+              onClick={() => { onSelect(c); setOpen(false); setQ(c.name); }}
+              data-testid={`customer-option-${c.id}`}
+            >
+              <span className="font-medium">{c.name}</span>
+              {c.contactPerson && <span className="text-muted-foreground ml-2">{c.contactPerson}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddressFields({ label, addr, onChange }: {
+  label: string;
+  addr: QuoteAddress;
+  onChange: (a: QuoteAddress) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">{label}</p>
+      <Input placeholder="Name / Company" value={addr.name || ""} onChange={e => onChange({ ...addr, name: e.target.value })} data-testid={`input-${label.toLowerCase().replace(/\s/g, "-")}-name`} />
+      <Input placeholder="Contact Person" value={addr.contactPerson || ""} onChange={e => onChange({ ...addr, contactPerson: e.target.value })} />
+      <Input placeholder="Address" value={addr.address || ""} onChange={e => onChange({ ...addr, address: e.target.value })} />
+      <div className="grid grid-cols-3 gap-2">
+        <Input placeholder="City" value={addr.city || ""} onChange={e => onChange({ ...addr, city: e.target.value })} />
+        <Input placeholder="Country" value={addr.country || ""} onChange={e => onChange({ ...addr, country: e.target.value })} />
+        <Input placeholder="Postal Code" value={addr.postalCode || ""} onChange={e => onChange({ ...addr, postalCode: e.target.value })} />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Input placeholder="Phone" value={addr.phone || ""} onChange={e => onChange({ ...addr, phone: e.target.value })} />
+        <Input placeholder="Email" value={addr.email || ""} onChange={e => onChange({ ...addr, email: e.target.value })} />
+      </div>
     </div>
   );
 }
@@ -69,15 +162,20 @@ export default function CreateQuote() {
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [clientPhone, setClientPhone] = useState("");
+  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [billTo, setBillTo] = useState<QuoteAddress>({});
+  const [shipTo, setShipTo] = useState<QuoteAddress>({});
+  const [shipSameAsBill, setShipSameAsBill] = useState(true);
   const [currency, setCurrency] = useState("TRY");
-  const [discount, setDiscount] = useState(0);
-  const [discountType, setDiscountType] = useState("percent");
   const [notes, setNotes] = useState("");
   const [bankAccountId, setBankAccountId] = useState<number | null>(null);
+  const [deliveryTerms, setDeliveryTerms] = useState("");
+  const [paymentTerms, setPaymentTerms] = useState("");
+  const [deliveryDate, setDeliveryDate] = useState("");
   const [items, setItems] = useState<QuoteItem[]>([
-    { description: "", quantity: 1, unitPrice: 0, optional: false },
+    { description: "", quantity: 1, unitPrice: 0, unit: "Adet", discount: 0, discountType: "percent", taxRate: 18, taxLabel: "KDV %18" },
   ]);
-  const [productSearchIndex, setProductSearchIndex] = useState<number | null>(null);
+  const [expandedItem, setExpandedItem] = useState<number | null>(0);
 
   const { data: bankAccounts } = useQuery<BankAccount[]>({ queryKey: ["/api/bank-accounts"] });
 
@@ -88,12 +186,34 @@ export default function CreateQuote() {
     }
   }, [bankAccounts, bankAccountId]);
 
+  const selectCustomer = useCallback((c: Customer) => {
+    setCustomerId(c.id);
+    setClientName(c.name);
+    setClientEmail(c.email || "");
+    setClientPhone(c.phone || "");
+    setBillTo({
+      name: c.name,
+      contactPerson: c.contactPerson || undefined,
+      address: c.address || undefined,
+      city: c.city || undefined,
+      country: c.country || undefined,
+      postalCode: c.postalCode || undefined,
+      phone: c.phone || undefined,
+      email: c.email || undefined,
+    });
+  }, []);
+
   const addItem = () => {
-    setItems([...items, { description: "", quantity: 1, unitPrice: 0, optional: false }]);
+    const newItem: QuoteItem = { description: "", quantity: 1, unitPrice: 0, unit: "Adet", discount: 0, discountType: "percent", taxRate: 18, taxLabel: "KDV %18" };
+    setItems([...items, newItem]);
+    setExpandedItem(items.length);
   };
 
   const removeItem = (index: number) => {
-    if (items.length > 1) setItems(items.filter((_, i) => i !== index));
+    if (items.length > 1) {
+      setItems(items.filter((_, i) => i !== index));
+      if (expandedItem === index) setExpandedItem(null);
+    }
   };
 
   const updateItem = (index: number, field: keyof QuoteItem, value: any) => {
@@ -103,11 +223,13 @@ export default function CreateQuote() {
   };
 
   const selectProduct = (index: number, product: Product) => {
+    const taxMatch = TAX_OPTIONS.find(t => t.label === product.taxType);
     const updated = [...items];
     updated[index] = {
       ...updated[index],
       description: product.name,
       unitPrice: Number(product.listPrice),
+      unit: product.stockUnit || "Adet",
       productId: product.id,
       hsCode: product.hsCode || undefined,
       width: product.width || undefined,
@@ -118,24 +240,47 @@ export default function CreateQuote() {
       grossWeight: product.grossWeight || undefined,
       weightUnit: product.weightUnit || undefined,
       originCountry: (product.originCountry && product.originCountry !== "none") ? product.originCountry : undefined,
+      taxRate: taxMatch ? taxMatch.rate : (updated[index].taxRate || 0),
+      taxLabel: product.taxType || updated[index].taxLabel,
     };
     setItems(updated);
     if (product.priceCurrency) setCurrency(product.priceCurrency);
   };
 
+  const getItemNet = (item: QuoteItem) => {
+    const gross = item.quantity * item.unitPrice;
+    const disc = item.discount ? (item.discountType === "fixed" ? item.discount : gross * ((item.discount || 0) / 100)) : 0;
+    return gross - disc;
+  };
+
+  const getItemTax = (item: QuoteItem) => {
+    const net = getItemNet(item);
+    return item.taxRate ? net * (item.taxRate / 100) : 0;
+  };
+
   const subtotal = items.reduce((sum, item) => {
     if (item.optional) return sum;
-    return sum + item.quantity * item.unitPrice;
+    return sum + getItemNet(item);
   }, 0);
 
-  const discountAmount = discountType === "percent" ? subtotal * (discount / 100) : discount;
-  const total = subtotal - discountAmount;
+  const taxTotal = items.reduce((sum, item) => {
+    if (item.optional) return sum;
+    return sum + getItemTax(item);
+  }, 0);
+
+  const total = subtotal + taxTotal;
 
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
       const res = await apiRequest("POST", "/api/quotes", {
-        clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status,
+        clientName, clientEmail, clientPhone, customerId,
+        billTo: Object.values(billTo).some(v => v) ? billTo : null,
+        shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
+        items, discount: 0, discountType: "percent", currency, notes, status,
         bankAccountId,
+        deliveryTerms: deliveryTerms || null,
+        paymentTerms: paymentTerms || null,
+        deliveryDate: deliveryDate || null,
       });
       return res.json();
     },
@@ -161,23 +306,42 @@ export default function CreateQuote() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Client Details</CardTitle>
+          <CardTitle className="text-lg">Client</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          <CustomerAutocomplete onSelect={selectCustomer} />
           <div>
-            <Label htmlFor="clientName">Client Name *</Label>
-            <Input id="clientName" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client name" data-testid="input-client-name" />
+            <Label>Client Name *</Label>
+            <Input value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client name" data-testid="input-client-name" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <Label htmlFor="clientEmail">Email</Label>
-              <Input id="clientEmail" type="email" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} placeholder="email@example.com" data-testid="input-client-email" />
+              <Label>Email</Label>
+              <Input type="email" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} placeholder="email@example.com" data-testid="input-client-email" />
             </div>
             <div>
-              <Label htmlFor="clientPhone">Phone</Label>
-              <Input id="clientPhone" value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} placeholder="+90 555 123 4567" data-testid="input-client-phone" />
+              <Label>Phone</Label>
+              <Input value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} placeholder="+90 555 123 4567" data-testid="input-client-phone" />
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Addresses</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <AddressFields label="Bill To" addr={billTo} onChange={setBillTo} />
+
+          <div className="flex items-center gap-2 pt-2 border-t">
+            <Switch checked={shipSameAsBill} onCheckedChange={setShipSameAsBill} id="ship-same" data-testid="switch-ship-same" />
+            <Label htmlFor="ship-same" className="text-sm">Ship To same as Bill To</Label>
+          </div>
+
+          {!shipSameAsBill && (
+            <AddressFields label="Ship To" addr={shipTo} onChange={setShipTo} />
+          )}
         </CardContent>
       </Card>
 
@@ -192,103 +356,113 @@ export default function CreateQuote() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {items.map((item, index) => (
-            <div key={index} className="flex flex-col gap-2 p-3 bg-muted/50 rounded-md">
-              <div className="flex gap-2">
-                <div className="flex-1 min-w-0 relative">
-                  <Input
-                    placeholder="Description (or search products)"
-                    value={item.description}
-                    onChange={(e) => updateItem(index, "description", e.target.value)}
-                    data-testid={`input-item-desc-${index}`}
-                  />
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7"
-                    onClick={() => setProductSearchIndex(productSearchIndex === index ? null : index)}
-                    data-testid={`button-search-product-${index}`}
-                  >
-                    <Package className="w-4 h-4" />
-                  </Button>
-                  {productSearchIndex === index && (
-                    <ProductSearchPopover
+          {items.map((item, index) => {
+            const isExpanded = expandedItem === index;
+            const lineNet = getItemNet(item);
+            const lineTax = getItemTax(item);
+            return (
+              <div key={index} className="border rounded-md overflow-visible">
+                <div className="p-3 flex flex-col gap-2">
+                  <div className="flex gap-2 items-start">
+                    <ProductAutocomplete
+                      value={item.description}
+                      onChange={(v) => updateItem(index, "description", v)}
                       onSelect={(p) => selectProduct(index, p)}
-                      onClose={() => setProductSearchIndex(null)}
                     />
+                    <Button size="icon" variant="ghost" onClick={() => setExpandedItem(isExpanded ? null : index)} data-testid={`button-expand-item-${index}`}>
+                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </Button>
+                    <Button size="icon" variant="ghost" onClick={() => removeItem(index)} disabled={items.length <= 1} data-testid={`button-remove-item-${index}`}>
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <div className="w-20">
+                      <Input type="number" step="0.001" placeholder="Qty" value={item.quantity} onChange={(e) => updateItem(index, "quantity", Number(e.target.value))} min={0.001} data-testid={`input-item-qty-${index}`} />
+                    </div>
+                    <div className="w-20">
+                      <Select value={item.unit || "Adet"} onValueChange={v => updateItem(index, "unit", v)}>
+                        <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {["Adet", "Metre", "Set", "Kg", "Litre", "Paket", "Kutu", "M2", "M3"].map(u =>
+                            <SelectItem key={u} value={u}>{u}</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="w-28">
+                      <Input type="number" step="0.001" placeholder="Price" value={item.unitPrice} onChange={(e) => updateItem(index, "unitPrice", Number(e.target.value))} min={0} data-testid={`input-item-price-${index}`} />
+                    </div>
+                    <span className="text-sm font-medium whitespace-nowrap">{lineNet.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}</span>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="pt-2 border-t space-y-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div>
+                          <Label className="text-xs">Discount</Label>
+                          <Input type="number" step="0.01" value={item.discount || 0} onChange={e => updateItem(index, "discount", Number(e.target.value))} min={0} data-testid={`input-item-discount-${index}`} />
+                        </div>
+                        <div>
+                          <Label className="text-xs">Disc. Type</Label>
+                          <Select value={item.discountType || "percent"} onValueChange={v => updateItem(index, "discountType", v)}>
+                            <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="percent">%</SelectItem>
+                              <SelectItem value="fixed">Fixed</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label className="text-xs">Tax</Label>
+                          <Select value={item.taxLabel || "KDV %18"} onValueChange={v => {
+                            const opt = TAX_OPTIONS.find(t => t.label === v);
+                            updateItem(index, "taxRate", opt?.rate || 0);
+                            updateItem(index, "taxLabel", v);
+                          }}>
+                            <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {TAX_OPTIONS.map(t => <SelectItem key={t.label} value={t.label}>{t.label}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="flex items-end">
+                          <div className="text-xs text-muted-foreground">
+                            <span>Tax: {lineTax.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={item.optional || false} onChange={(e) => updateItem(index, "optional", e.target.checked)} data-testid={`checkbox-item-optional-${index}`} />
+                        Optional item
+                      </label>
+                      {item.hsCode && (
+                        <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
+                          <span>HS: {item.hsCode}</span>
+                          {item.originCountry && <span>Origin: {item.originCountry}</span>}
+                          {item.grossWeight && <span>Weight: {item.grossWeight} {item.weightUnit || "kg"}</span>}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
-              <div className="flex gap-2 items-center">
-                <div className="w-20">
-                  <Input
-                    type="number"
-                    placeholder="Qty"
-                    value={item.quantity}
-                    onChange={(e) => updateItem(index, "quantity", Number(e.target.value))}
-                    min={1}
-                    data-testid={`input-item-qty-${index}`}
-                  />
-                </div>
-                <div className="w-28">
-                  <Input
-                    type="number"
-                    placeholder="Price"
-                    value={item.unitPrice}
-                    onChange={(e) => updateItem(index, "unitPrice", Number(e.target.value))}
-                    min={0}
-                    data-testid={`input-item-price-${index}`}
-                  />
-                </div>
-                <span className="text-sm text-muted-foreground whitespace-nowrap">
-                  = {(item.quantity * item.unitPrice).toLocaleString()} {currency}
-                </span>
-                <label className="flex items-center gap-1 text-sm text-muted-foreground whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={item.optional || false}
-                    onChange={(e) => updateItem(index, "optional", e.target.checked)}
-                    data-testid={`checkbox-item-optional-${index}`}
-                  />
-                  Opt.
-                </label>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={() => removeItem(index)}
-                  disabled={items.length <= 1}
-                  data-testid={`button-remove-item-${index}`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-              {item.hsCode && (
-                <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
-                  <span>HS: {item.hsCode}</span>
-                  {item.originCountry && <span>Origin: {item.originCountry}</span>}
-                  {item.grossWeight && <span>Weight: {item.grossWeight} {item.weightUnit || "kg"}</span>}
-                  {(item.width || item.height || item.depth) && (
-                    <span>Dims: {[item.width, item.height, item.depth].filter(Boolean).join("x")} {item.dimensionUnit || "cm"}</span>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Pricing & Payment</CardTitle>
+          <CardTitle className="text-lg">Terms & Pricing</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div>
-              <Label htmlFor="currency">Currency</Label>
+              <Label>Currency</Label>
               <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger data-testid="select-currency">
-                  <SelectValue />
-                </SelectTrigger>
+                <SelectTrigger data-testid="select-currency"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="TRY">TRY</SelectItem>
                   <SelectItem value="USD">USD</SelectItem>
@@ -298,37 +472,30 @@ export default function CreateQuote() {
               </Select>
             </div>
             <div>
-              <Label htmlFor="discount">Discount</Label>
-              <Input
-                id="discount"
-                type="number"
-                value={discount}
-                onChange={(e) => setDiscount(Number(e.target.value))}
-                min={0}
-                data-testid="input-discount"
-              />
-            </div>
-            <div>
-              <Label htmlFor="discountType">Type</Label>
-              <Select value={discountType} onValueChange={setDiscountType}>
-                <SelectTrigger data-testid="select-discount-type">
-                  <SelectValue />
-                </SelectTrigger>
+              <Label>Delivery Terms</Label>
+              <Select value={deliveryTerms} onValueChange={setDeliveryTerms}>
+                <SelectTrigger data-testid="select-delivery-terms"><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="percent">Percent (%)</SelectItem>
-                  <SelectItem value="fixed">Fixed Amount</SelectItem>
+                  <SelectItem value="none">-- None --</SelectItem>
+                  {INCOTERMS.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <Label>Delivery Date</Label>
+              <Input type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)} data-testid="input-delivery-date" />
+            </div>
+          </div>
+          <div>
+            <Label>Payment Terms</Label>
+            <Input value={paymentTerms} onChange={e => setPaymentTerms(e.target.value)} placeholder="e.g. 30 days net, 50% advance" data-testid="input-payment-terms" />
           </div>
 
           {bankAccounts && bankAccounts.length > 0 && (
             <div>
               <Label>Bank Account</Label>
               <Select value={bankAccountId ? String(bankAccountId) : "none"} onValueChange={v => setBankAccountId(v === "none" ? null : Number(v))}>
-                <SelectTrigger data-testid="select-bank-account">
-                  <SelectValue placeholder="Select bank account" />
-                </SelectTrigger>
+                <SelectTrigger data-testid="select-bank-account"><SelectValue placeholder="Select bank account" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">-- No bank info --</SelectItem>
                   {bankAccounts.map(b => (
@@ -344,17 +511,17 @@ export default function CreateQuote() {
           <div className="pt-3 border-t space-y-1">
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Subtotal</span>
-              <span data-testid="text-subtotal">{subtotal.toLocaleString()} {currency}</span>
+              <span data-testid="text-subtotal">{subtotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}</span>
             </div>
-            {discount > 0 && (
+            {taxTotal > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Discount</span>
-                <span className="text-destructive" data-testid="text-discount">-{discountAmount.toLocaleString()} {currency}</span>
+                <span className="text-muted-foreground">Tax</span>
+                <span data-testid="text-tax-total">{taxTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}</span>
               </div>
             )}
             <div className="flex justify-between font-bold text-lg pt-1">
               <span>Total</span>
-              <span data-testid="text-total">{total.toLocaleString()} {currency}</span>
+              <span data-testid="text-total">{total.toLocaleString(undefined, { maximumFractionDigits: 2 })} {currency}</span>
             </div>
           </div>
         </CardContent>
@@ -362,32 +529,15 @@ export default function CreateQuote() {
 
       <div>
         <Label htmlFor="notes">Notes</Label>
-        <Textarea
-          id="notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Additional notes for this quote..."
-          data-testid="input-notes"
-        />
+        <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Additional notes for this quote..." data-testid="input-notes" />
       </div>
 
       <div className="flex gap-2 pb-8">
-        <Button
-          className="flex-1"
-          variant="outline"
-          onClick={() => createMutation.mutate("draft")}
-          disabled={!clientName || items.every(i => !i.description) || createMutation.isPending}
-          data-testid="button-save-draft"
-        >
+        <Button className="flex-1" variant="outline" onClick={() => createMutation.mutate("draft")} disabled={!clientName || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
           <Save className="w-4 h-4 mr-1" />
           Save Draft
         </Button>
-        <Button
-          className="flex-1"
-          onClick={() => createMutation.mutate("sent")}
-          disabled={!clientName || items.every(i => !i.description) || createMutation.isPending}
-          data-testid="button-send-quote"
-        >
+        <Button className="flex-1" onClick={() => createMutation.mutate("sent")} disabled={!clientName || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
           Send Quote
         </Button>
       </div>

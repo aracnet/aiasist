@@ -1,7 +1,7 @@
 # QuoteAI - AI-Powered Quote & Invoice Application
 
 ## Overview
-A full-stack, mobile-first, responsive AI-Powered Quote & Invoice application. Users can create professional quotes manually or via AI natural language chat (Turkish/English), share them with clients via unique public URLs, track views, receive approvals, and generate PDF invoices. Includes a product catalog with stock management and bank account management for payment details on invoices.
+A full-stack, mobile-first AI-Powered Quote & Invoice application. Features company profile management, customer CRM, product catalog with stock tracking, and comprehensive quote/invoice creation with per-item pricing, tax, discounts, delivery terms, and bank account integration.
 
 ## Tech Stack
 - **Frontend**: React SPA with Wouter routing, Tailwind CSS, Shadcn UI, Lucide Icons
@@ -13,70 +13,70 @@ A full-stack, mobile-first, responsive AI-Powered Quote & Invoice application. U
 ```
 client/src/
   pages/
-    dashboard.tsx       - Main dashboard with stats cards, recent activity, low-stock alerts
+    dashboard.tsx       - Stats cards, recent activity, low-stock alerts
     quotes.tsx          - Quote list with search and status filtering
-    create-quote.tsx    - Manual quote creation form with product search and bank account selection
-    quote-detail.tsx    - Single quote view with actions (share, PDF, delete)
-    quote-pdf.tsx       - Print-friendly proforma invoice with HS codes, logistics, bank info
-    ai-assistant.tsx    - AI chat interface for natural language quote generation
-    public-quote.tsx    - Public client-facing quote page (no auth needed)
-    products.tsx        - Product/Service catalog with CRUD, stock management, logistics
-    bank-accounts.tsx   - Bank account management with IBAN, SWIFT, default account
+    create-quote.tsx    - Quote creation: customer search, bill/ship to, product autocomplete, per-item discount/tax, delivery/payment terms
+    quote-detail.tsx    - Single quote view with addresses, terms, actions
+    quote-pdf.tsx       - Proforma invoice: company logo, bill/ship to, HS codes, logistics, bank info
+    ai-assistant.tsx    - AI chat for natural language quote generation
+    public-quote.tsx    - Public client-facing quote page
+    products.tsx        - Product/Service catalog: CRUD, image upload, SKU, stock unit, 3-decimal pricing
+    bank-accounts.tsx   - Bank account management: IBAN, SWIFT, default account
+    customers.tsx       - Customer CRM: corporate/individual, address, tax ID
+    profile.tsx         - Company profile: name, address, contacts, logo upload
   components/
-    app-sidebar.tsx     - Navigation sidebar (Dashboard, Quotes, New Quote, Products, Bank Accounts, AI)
+    app-sidebar.tsx     - Navigation sidebar (Dashboard, Quotes, New Quote, Products, Customers, Bank Accounts, Profile, AI)
     ui/                 - Shadcn UI components
 server/
-  ai.ts               - Gemini AI integration for quote generation
-  routes.ts           - Express API routes (quotes, products, bank accounts, AI, dashboard)
-  storage.ts          - Database storage layer (CRUD operations for all entities)
+  ai.ts               - Gemini AI integration
+  routes.ts           - Express API routes (all entities)
+  storage.ts          - Database storage layer
   db.ts               - Database connection
+  index.ts            - Express server setup (10MB JSON limit for image uploads)
 shared/
-  schema.ts           - Drizzle schema (quotes, quoteViews, conversations, messages, products, bankAccounts)
+  schema.ts           - Drizzle schema (all tables, types, Zod schemas)
 ```
 
 ## Database Schema
-- **products**: id, name, description, hsCode, listPrice, priceCurrency, taxType, stockQuantity, minStockQuantity, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry, createdAt
-- **bank_accounts**: id, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault, createdAt
-- **quotes**: id, publicId, clientName, clientEmail, clientPhone, items (jsonb with logistics fields), subtotal, discount, discountType, total, currency, status, notes, bankAccountId, viewedAt, approvedAt, createdAt
+- **company_profile**: id, companyName, address, city, country, postalCode, phone, email, website, taxId, logoUrl (base64)
+- **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, notes
+- **products**: id, name, description, sku, hsCode, imageUrl (base64), listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
+- **bank_accounts**: id, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault
+- **quotes**: id, publicId, clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId
 - **quote_views**: id, quoteId, viewedAt, ipAddress, userAgent
-- **conversations**: id, title, createdAt
-- **messages**: id, conversationId, role, content, createdAt
+- **conversations / messages**: AI chat history
 
 ## QuoteItem Interface
-Items in quotes jsonb column include: description, quantity, unitPrice, optional, selected, productId, hsCode, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
+description, quantity, unitPrice, unit, optional, selected, productId, hsCode, dimensions, weights, originCountry, discount, discountType, taxRate, taxLabel
+
+## QuoteAddress Interface (jsonb for billTo/shipTo)
+name, contactPerson, address, city, country, postalCode, phone, email
 
 ## Key Features
-1. **AI Quote Generation**: Natural language to structured quote via Gemini
-2. **Quote Management**: Full CRUD with status tracking (draft/sent/viewed/approved/rejected)
-3. **Public URLs**: Unique shareable links for each quote
-4. **View Tracking**: Automatic tracking when clients open quote links
-5. **Client Approval**: Interactive public page with optional service selection
-6. **PDF/Print**: Professional proforma invoice with HS codes, logistics, and bank info
-7. **WhatsApp Sharing**: Pre-formatted business message with quote link
-8. **PWA Ready**: manifest.json for installable web app
-9. **Product Catalog**: Full product/service management with stock tracking, HS codes, logistics
-10. **Bank Accounts**: IBAN/SWIFT management with default account auto-selection
-11. **Low Stock Alerts**: Dashboard widget showing products below minimum stock threshold
-12. **Product Search in Quotes**: Search and auto-fill product details when creating quotes
+1. **Company Profile**: Logo upload (base64), company info for invoices
+2. **Customer CRM**: Corporate/individual records with full address details
+3. **Product Catalog**: Images, SKU, HS codes, 3-decimal pricing, stock units (Adet/Metre/Set/Kg), stock alerts
+4. **Quote Creation**: Customer autocomplete -> auto-fill bill to, product autocomplete, per-item discount & tax, delivery terms (Incoterms), payment terms, delivery date
+5. **Bill To / Ship To**: Separate addresses with "same as bill to" toggle
+6. **Per-Item Pricing**: Individual discount (% or fixed) and tax rate per line item
+7. **AI Quote Generation**: Natural language in Turkish/English
+8. **Public URLs / View Tracking / Client Approval**
+9. **PDF/Print**: Professional proforma with company logo, addresses, HS codes, logistics, bank info
+10. **WhatsApp Sharing / Bank Accounts / Low Stock Alerts / PWA**
 
 ## API Routes
-- `GET/POST /api/quotes` - List/Create quotes
-- `GET/PATCH/DELETE /api/quotes/:id` - Single quote operations
-- `GET /api/quotes/public/:publicId` - Public quote view (tracks views)
-- `POST /api/quotes/public/:publicId/approve` - Client approval
-- `GET/POST /api/products` - List/Create products
-- `GET/PATCH/DELETE /api/products/:id` - Single product operations
-- `GET /api/products/search?q=` - Search products by name
-- `GET /api/products/low-stock` - Get products below min stock
-- `GET/POST /api/bank-accounts` - List/Create bank accounts
-- `GET/PATCH/DELETE /api/bank-accounts/:id` - Single bank account operations
-- `POST /api/ai/generate-quote` - AI quote generation
-- `POST /api/ai/suggestions` - AI smart suggestions
-- `GET /api/dashboard/stats` - Dashboard statistics with low-stock products
+- `GET/POST /api/profile` - Company profile (singleton upsert)
+- `GET/POST /api/customers`, `GET/PATCH/DELETE /api/customers/:id`, `GET /api/customers/search?q=`
+- `GET/POST /api/products`, `GET/PATCH/DELETE /api/products/:id`, `GET /api/products/search?q=`, `GET /api/products/low-stock`
+- `GET/POST /api/bank-accounts`, `GET/PATCH/DELETE /api/bank-accounts/:id`
+- `GET/POST /api/quotes`, `GET/PATCH/DELETE /api/quotes/:id`
+- `GET /api/quotes/public/:publicId`, `POST /api/quotes/public/:publicId/approve`
+- `POST /api/ai/generate-quote`, `POST /api/ai/suggestions`
+- `GET /api/dashboard/stats`
 
 ## Design Notes
-- Professional blue theme (primary: 217 91% 60%)
-- Mobile-first responsive design
-- Uses hover-elevate/active-elevate-2 utilities (no hover:bg-* on Buttons/Badges)
+- Professional blue theme (primary: 217 91% 60%), mobile-first
+- hover-elevate/active-elevate-2 utilities, no hover:bg-* on Buttons/Badges
 - Sidebar uses SidebarMenuButton with data-active pattern
-- No emoji in UI
+- Images stored as base64 data URIs in database (max 2MB per image)
+- Body parser limit: 10MB for image uploads

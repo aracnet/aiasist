@@ -1,14 +1,26 @@
 import { db } from "./db";
-import { quotes, quoteViews, conversations, messages, products, bankAccounts } from "@shared/schema";
+import { quotes, quoteViews, conversations, messages, products, bankAccounts, companyProfile, customers } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   Conversation, Message,
   Product, InsertProduct,
   BankAccount, InsertBankAccount,
+  CompanyProfile, InsertCompanyProfile,
+  Customer, InsertCustomer,
 } from "@shared/schema";
-import { eq, desc, lt, ilike } from "drizzle-orm";
+import { eq, desc, ilike, or } from "drizzle-orm";
 
 export interface IStorage {
+  getCompanyProfile(): Promise<CompanyProfile | undefined>;
+  upsertCompanyProfile(data: InsertCompanyProfile): Promise<CompanyProfile>;
+
+  createCustomer(data: InsertCustomer): Promise<Customer>;
+  getCustomer(id: number): Promise<Customer | undefined>;
+  getAllCustomers(): Promise<Customer[]>;
+  searchCustomers(query: string): Promise<Customer[]>;
+  updateCustomer(id: number, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
+  deleteCustomer(id: number): Promise<void>;
+
   createQuote(data: InsertQuote): Promise<Quote>;
   getQuote(id: number): Promise<Quote | undefined>;
   getQuoteByPublicId(publicId: string): Promise<Quote | undefined>;
@@ -43,6 +55,51 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  async getCompanyProfile(): Promise<CompanyProfile | undefined> {
+    const [profile] = await db.select().from(companyProfile);
+    return profile;
+  }
+
+  async upsertCompanyProfile(data: InsertCompanyProfile): Promise<CompanyProfile> {
+    const existing = await this.getCompanyProfile();
+    if (existing) {
+      const [updated] = await db.update(companyProfile).set({ ...data, updatedAt: new Date() }).where(eq(companyProfile.id, existing.id)).returning();
+      return updated;
+    }
+    const [created] = await db.insert(companyProfile).values(data).returning();
+    return created;
+  }
+
+  async createCustomer(data: InsertCustomer): Promise<Customer> {
+    const [customer] = await db.insert(customers).values(data).returning();
+    return customer;
+  }
+
+  async getCustomer(id: number): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(eq(customers.id, id));
+    return customer;
+  }
+
+  async getAllCustomers(): Promise<Customer[]> {
+    return db.select().from(customers).orderBy(desc(customers.createdAt));
+  }
+
+  async searchCustomers(query: string): Promise<Customer[]> {
+    if (!query.trim()) return this.getAllCustomers();
+    return db.select().from(customers).where(
+      or(ilike(customers.name, `%${query}%`), ilike(customers.contactPerson, `%${query}%`))
+    ).orderBy(customers.name);
+  }
+
+  async updateCustomer(id: number, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
+    const [customer] = await db.update(customers).set(data).where(eq(customers.id, id)).returning();
+    return customer;
+  }
+
+  async deleteCustomer(id: number): Promise<void> {
+    await db.delete(customers).where(eq(customers.id, id));
+  }
+
   async createQuote(data: InsertQuote): Promise<Quote> {
     const [quote] = await db.insert(quotes).values(data).returning();
     return quote;
@@ -112,7 +169,9 @@ export class DatabaseStorage implements IStorage {
 
   async searchProducts(query: string): Promise<Product[]> {
     if (!query.trim()) return this.getAllProducts();
-    return db.select().from(products).where(ilike(products.name, `%${query}%`)).orderBy(products.name);
+    return db.select().from(products).where(
+      or(ilike(products.name, `%${query}%`), ilike(products.sku, `%${query}%`))
+    ).orderBy(products.name);
   }
 
   async updateProduct(id: number, data: Partial<InsertProduct>): Promise<Product | undefined> {

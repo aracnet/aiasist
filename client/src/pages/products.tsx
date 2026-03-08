@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Package, Pencil, Trash2, AlertTriangle } from "lucide-react";
+import { Plus, Search, Package, Pencil, Trash2, AlertTriangle, Upload, X, ImageIcon } from "lucide-react";
 import type { Product } from "@shared/schema";
 
 const COUNTRIES = [
@@ -19,16 +19,22 @@ const COUNTRIES = [
   "India", "UK", "Netherlands", "Spain", "Taiwan", "Brazil", "Vietnam",
 ];
 
+const STOCK_UNITS = ["Adet", "Metre", "Set", "Kg", "Litre", "Paket", "Kutu", "Palet", "Ton", "M2", "M3"];
+
 function ProductForm({ product, onClose }: { product?: Product; onClose: () => void }) {
   const { toast } = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(product?.name || "");
   const [description, setDescription] = useState(product?.description || "");
+  const [sku, setSku] = useState(product?.sku || "");
   const [hsCode, setHsCode] = useState(product?.hsCode || "");
+  const [imageUrl, setImageUrl] = useState(product?.imageUrl || "");
   const [listPrice, setListPrice] = useState(product ? Number(product.listPrice) : 0);
   const [priceCurrency, setPriceCurrency] = useState(product?.priceCurrency || "TRY");
   const [taxType, setTaxType] = useState(product?.taxType || "KDV %18");
   const [stockQuantity, setStockQuantity] = useState(product?.stockQuantity || 0);
   const [minStockQuantity, setMinStockQuantity] = useState(product?.minStockQuantity || 0);
+  const [stockUnit, setStockUnit] = useState(product?.stockUnit || "Adet");
   const [width, setWidth] = useState(product?.width || 0);
   const [height, setHeight] = useState(product?.height || 0);
   const [depth, setDepth] = useState(product?.depth || 0);
@@ -38,12 +44,25 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
   const [weightUnit, setWeightUnit] = useState(product?.weightUnit || "kg");
   const [originCountry, setOriginCountry] = useState(product?.originCountry || "");
 
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Max 2MB", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setImageUrl(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
   const mutation = useMutation({
     mutationFn: async () => {
       const data = {
-        name, description: description || null, hsCode: hsCode || null,
-        listPrice: listPrice.toFixed(2), priceCurrency, taxType,
-        stockQuantity, minStockQuantity,
+        name, description: description || null, sku: sku || null, hsCode: hsCode || null,
+        imageUrl: imageUrl || null,
+        listPrice: listPrice.toFixed(3), priceCurrency, taxType,
+        stockQuantity, minStockQuantity, stockUnit,
         width: width || null, height: height || null, depth: depth || null, dimensionUnit,
         netWeight: netWeight || null, grossWeight: grossWeight || null, weightUnit,
         originCountry: originCountry || null,
@@ -67,6 +86,29 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
 
   return (
     <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+      <div className="flex items-center gap-3">
+        {imageUrl ? (
+          <div className="relative flex-shrink-0">
+            <img src={imageUrl} alt="" className="h-16 w-16 object-cover rounded-md border" />
+            <Button size="icon" variant="ghost" className="absolute -top-2 -right-2 h-5 w-5 rounded-full bg-destructive text-destructive-foreground" onClick={() => setImageUrl("")}>
+              <X className="w-3 h-3" />
+            </Button>
+          </div>
+        ) : (
+          <div className="h-16 w-16 border-2 border-dashed rounded-md flex items-center justify-center text-muted-foreground flex-shrink-0">
+            <ImageIcon className="w-6 h-6" />
+          </div>
+        )}
+        <div>
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} data-testid="button-upload-product-image">
+            <Upload className="w-4 h-4 mr-1" />
+            Image
+          </Button>
+          <p className="text-xs text-muted-foreground mt-1">Max 2MB</p>
+        </div>
+      </div>
+
       <div>
         <Label>Name *</Label>
         <Input value={name} onChange={e => setName(e.target.value)} placeholder="Product / Service name" data-testid="input-product-name" />
@@ -77,9 +119,15 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
+          <Label>SKU (Stock Code)</Label>
+          <Input value={sku} onChange={e => setSku(e.target.value)} placeholder="e.g. PRD-001" data-testid="input-product-sku" />
+        </div>
+        <div>
           <Label>HS Code (GTIP)</Label>
           <Input value={hsCode} onChange={e => setHsCode(e.target.value)} placeholder="e.g. 8471.30" data-testid="input-product-hscode" />
         </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
         <div>
           <Label>Tax Type</Label>
           <Select value={taxType} onValueChange={setTaxType}>
@@ -95,11 +143,20 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
             </SelectContent>
           </Select>
         </div>
+        <div>
+          <Label>Stock Unit</Label>
+          <Select value={stockUnit} onValueChange={setStockUnit}>
+            <SelectTrigger data-testid="select-stock-unit"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {STOCK_UNITS.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label>List Price *</Label>
-          <Input type="number" value={listPrice} onChange={e => setListPrice(Number(e.target.value))} min={0} data-testid="input-product-price" />
+          <Input type="number" step="0.001" value={listPrice} onChange={e => setListPrice(Number(e.target.value))} min={0} data-testid="input-product-price" />
         </div>
         <div>
           <Label>Currency</Label>
@@ -214,6 +271,7 @@ export default function Products() {
 
   const filtered = (allProducts || []).filter(p =>
     p.name.toLowerCase().includes(search.toLowerCase()) ||
+    (p.sku && p.sku.toLowerCase().includes(search.toLowerCase())) ||
     (p.hsCode && p.hsCode.includes(search))
   );
 
@@ -241,7 +299,7 @@ export default function Products() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           type="search"
-          placeholder="Search products, HS codes..."
+          placeholder="Search products, SKU, HS codes..."
           value={search}
           onChange={e => setSearch(e.target.value)}
           className="pl-9"
@@ -265,10 +323,18 @@ export default function Products() {
             return (
               <Card key={product.id}>
                 <CardContent className="p-4">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-3">
+                    {product.imageUrl ? (
+                      <img src={product.imageUrl} alt="" className="h-12 w-12 object-cover rounded-md border flex-shrink-0" />
+                    ) : (
+                      <div className="h-12 w-12 rounded-md border bg-muted flex items-center justify-center flex-shrink-0">
+                        <Package className="w-5 h-5 text-muted-foreground" />
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-medium" data-testid={`text-product-name-${product.id}`}>{product.name}</p>
+                        {product.sku && <Badge variant="outline" className="text-xs font-mono">{product.sku}</Badge>}
                         {product.hsCode && <Badge variant="secondary" className="text-xs">HS: {product.hsCode}</Badge>}
                         {isLowStock && (
                           <Badge variant="destructive" className="text-xs">
@@ -278,8 +344,8 @@ export default function Products() {
                         )}
                       </div>
                       <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-3 gap-y-0">
-                        <span>{Number(product.listPrice).toLocaleString()} {product.priceCurrency}</span>
-                        <span>Stock: {product.stockQuantity}</span>
+                        <span>{Number(product.listPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.priceCurrency}</span>
+                        <span>Stock: {product.stockQuantity} {product.stockUnit}</span>
                         {product.originCountry && product.originCountry !== "none" && <span>Origin: {product.originCountry}</span>}
                         {product.taxType && <span>{product.taxType}</span>}
                       </div>
@@ -288,20 +354,10 @@ export default function Products() {
                       )}
                     </div>
                     <div className="flex gap-1 flex-shrink-0">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => { setEditProduct(product); setDialogOpen(true); }}
-                        data-testid={`button-edit-product-${product.id}`}
-                      >
+                      <Button size="icon" variant="ghost" onClick={() => { setEditProduct(product); setDialogOpen(true); }} data-testid={`button-edit-product-${product.id}`}>
                         <Pencil className="w-4 h-4" />
                       </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(product.id); }}
-                        data-testid={`button-delete-product-${product.id}`}
-                      >
+                      <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(product.id); }} data-testid={`button-delete-product-${product.id}`}>
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </div>

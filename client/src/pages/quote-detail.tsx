@@ -8,9 +8,10 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Send, Share2, Download, Trash2, Eye, CheckCircle, Clock, Copy,
+  MapPin, CreditCard, CalendarDays, Truck,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
-import type { Quote, QuoteView } from "@shared/schema";
+import type { Quote, QuoteView, BankAccount, QuoteAddress } from "@shared/schema";
 
 function statusColor(status: string) {
   switch (status) {
@@ -34,13 +35,26 @@ function statusLabel(status: string) {
   }
 }
 
+function AddressInfo({ label, addr }: { label: string; addr?: QuoteAddress | null }) {
+  if (!addr || !Object.values(addr).some(v => v)) return null;
+  return (
+    <div>
+      <p className="text-sm text-muted-foreground flex items-center gap-1 mb-1"><MapPin className="w-3 h-3" />{label}</p>
+      {addr.name && <p className="font-medium text-sm">{addr.name}</p>}
+      {addr.contactPerson && <p className="text-sm text-muted-foreground">{addr.contactPerson}</p>}
+      {addr.address && <p className="text-sm">{addr.address}</p>}
+      {(addr.city || addr.country) && <p className="text-sm">{[addr.city, addr.postalCode, addr.country].filter(Boolean).join(", ")}</p>}
+    </div>
+  );
+}
+
 export default function QuoteDetail() {
   const [, params] = useRoute("/quotes/:id");
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const id = params?.id;
 
-  const { data, isLoading } = useQuery<Quote & { views: QuoteView[] }>({
+  const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
     queryKey: ["/api/quotes", id],
     enabled: !!id,
   });
@@ -81,9 +95,25 @@ export default function QuoteDetail() {
   const quote = data;
   const publicUrl = `${window.location.origin}/quote/${quote.publicId}`;
 
+  const getItemNet = (item: any) => {
+    const gross = item.quantity * item.unitPrice;
+    const disc = item.discount ? (item.discountType === "fixed" ? item.discount : gross * (item.discount / 100)) : 0;
+    return gross - disc;
+  };
+
+  const getItemTax = (item: any) => {
+    const net = getItemNet(item);
+    return item.taxRate ? net * (item.taxRate / 100) : 0;
+  };
+
+  const subtotal = Number(quote.subtotal);
+  const taxTotal = Number(quote.taxTotal);
+  const globalDiscount = Number(quote.discount || 0);
+  const total = Number(quote.total);
+
   const shareWhatsApp = () => {
     const message = encodeURIComponent(
-      `Hello ${quote.clientName},\n\nPlease find your quote here:\n${publicUrl}\n\nTotal: ${Number(quote.total).toLocaleString()} ${quote.currency}\n\nThank you for your business!`
+      `Hello ${quote.clientName},\n\nPlease find your quote here:\n${publicUrl}\n\nTotal: ${total.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${quote.currency}\n\nThank you for your business!`
     );
     window.open(`https://wa.me/?text=${message}`, "_blank");
   };
@@ -160,53 +190,107 @@ export default function QuoteDetail() {
         </CardContent>
       </Card>
 
+      {(quote.billTo || quote.shipTo) && (
+        <Card>
+          <CardContent className="p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <AddressInfo label="Bill To" addr={quote.billTo} />
+              <AddressInfo label="Ship To" addr={quote.shipTo} />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(quote.deliveryTerms || quote.paymentTerms || quote.deliveryDate) && (
+        <Card>
+          <CardContent className="p-4 flex flex-wrap gap-4 text-sm">
+            {quote.deliveryTerms && quote.deliveryTerms !== "none" && (
+              <div className="flex items-center gap-1">
+                <Truck className="w-4 h-4 text-muted-foreground" />
+                <span className="text-muted-foreground">Delivery:</span>
+                <span className="font-medium">{quote.deliveryTerms}</span>
+              </div>
+            )}
+            {quote.paymentTerms && (
+              <div className="flex items-center gap-1">
+                <CreditCard className="w-4 h-4 text-muted-foreground" />
+                <span className="text-muted-foreground">Payment:</span>
+                <span className="font-medium">{quote.paymentTerms}</span>
+              </div>
+            )}
+            {quote.deliveryDate && (
+              <div className="flex items-center gap-1">
+                <CalendarDays className="w-4 h-4 text-muted-foreground" />
+                <span className="text-muted-foreground">Delivery Date:</span>
+                <span className="font-medium">{new Date(quote.deliveryDate).toLocaleDateString()}</span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Items</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
-            {quote.items.map((item, index) => (
-              <div key={index} className="flex items-center justify-between gap-2 py-2 border-b last:border-0">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium" data-testid={`text-detail-item-desc-${index}`}>
-                    {item.description}
-                    {item.optional && (
-                      <Badge variant="secondary" className="ml-2 text-xs">Optional</Badge>
-                    )}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {item.quantity} x {item.unitPrice.toLocaleString()} {quote.currency}
-                  </p>
+            {quote.items.map((item, index) => {
+              const lineNet = getItemNet(item);
+              const lineTax = getItemTax(item);
+              return (
+                <div key={index} className="py-2 border-b last:border-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium" data-testid={`text-detail-item-desc-${index}`}>
+                        {item.description}
+                        {item.optional && <Badge variant="secondary" className="ml-2 text-xs">Optional</Badge>}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {item.quantity} {item.unit || ""} x {item.unitPrice.toLocaleString(undefined, { maximumFractionDigits: 3 })} {quote.currency}
+                        {item.discount && item.discount > 0 ? ` (-${item.discount}${item.discountType === "percent" ? "%" : ` ${quote.currency}`})` : ""}
+                        {item.taxRate && item.taxRate > 0 ? ` + ${item.taxLabel || `${item.taxRate}%`}` : ""}
+                      </p>
+                      {item.hsCode && (
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          HS: {item.hsCode}{item.originCountry ? ` | Origin: ${item.originCountry}` : ""}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <span className="font-medium" data-testid={`text-detail-item-total-${index}`}>
+                        {lineNet.toLocaleString(undefined, { maximumFractionDigits: 2 })} {quote.currency}
+                      </span>
+                      {lineTax > 0 && (
+                        <p className="text-xs text-muted-foreground">+{lineTax.toLocaleString(undefined, { maximumFractionDigits: 2 })} tax</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <span className="font-medium flex-shrink-0" data-testid={`text-detail-item-total-${index}`}>
-                  {(item.quantity * item.unitPrice).toLocaleString()} {quote.currency}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="mt-4 pt-3 border-t space-y-1">
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Subtotal</span>
-              <span>{Number(quote.subtotal).toLocaleString()} {quote.currency}</span>
+              <span>{subtotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} {quote.currency}</span>
             </div>
-            {Number(quote.discount) > 0 && (
+            {globalDiscount > 0 && (
+              <div className="flex justify-between text-sm text-red-600">
+                <span>Discount ({quote.discountType === "percent" ? `${globalDiscount}%` : "fixed"})</span>
+                <span>-{quote.discountType === "percent" ? (subtotal * globalDiscount / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) : globalDiscount.toLocaleString(undefined, { maximumFractionDigits: 2 })} {quote.currency}</span>
+              </div>
+            )}
+            {taxTotal > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">
-                  Discount ({quote.discountType === "percent" ? `${quote.discount}%` : "Fixed"})
-                </span>
-                <span className="text-destructive">
-                  -{(quote.discountType === "percent"
-                    ? Number(quote.subtotal) * (Number(quote.discount) / 100)
-                    : Number(quote.discount)
-                  ).toLocaleString()} {quote.currency}
-                </span>
+                <span className="text-muted-foreground">Tax</span>
+                <span>{taxTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} {quote.currency}</span>
               </div>
             )}
             <div className="flex justify-between font-bold text-lg pt-1">
               <span>Total</span>
-              <span data-testid="text-detail-total">{Number(quote.total).toLocaleString()} {quote.currency}</span>
+              <span data-testid="text-detail-total">{total.toLocaleString(undefined, { maximumFractionDigits: 2 })} {quote.currency}</span>
             </div>
           </div>
         </CardContent>
@@ -219,6 +303,19 @@ export default function QuoteDetail() {
           </CardHeader>
           <CardContent>
             <p className="text-sm whitespace-pre-wrap" data-testid="text-detail-notes">{quote.notes}</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {data.bankAccount && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Bank Account</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm space-y-1">
+            <p><span className="text-muted-foreground">Bank:</span> {data.bankAccount.bankName}</p>
+            <p className="font-mono"><span className="text-muted-foreground">IBAN:</span> {data.bankAccount.iban}</p>
+            {data.bankAccount.swiftCode && <p><span className="text-muted-foreground">SWIFT:</span> {data.bankAccount.swiftCode}</p>}
           </CardContent>
         </Card>
       )}
