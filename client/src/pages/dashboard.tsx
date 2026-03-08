@@ -4,8 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "wouter";
-import { FileText, Clock, CheckCircle, XCircle, TrendingUp, Plus, Sparkles } from "lucide-react";
-import type { Quote } from "@shared/schema";
+import { FileText, Clock, CheckCircle, TrendingUp, Plus, Sparkles, AlertTriangle, Package } from "lucide-react";
+import type { Quote, Product } from "@shared/schema";
 
 function statusColor(status: string) {
   switch (status) {
@@ -37,6 +37,7 @@ export default function Dashboard() {
     rejected: number;
     approvalRate: number;
     recentQuotes: Quote[];
+    lowStockProducts: Product[];
   }>({
     queryKey: ["/api/dashboard/stats"],
   });
@@ -55,7 +56,7 @@ export default function Dashboard() {
     );
   }
 
-  const stats = data || { total: 0, pending: 0, approved: 0, rejected: 0, approvalRate: 0, recentQuotes: [] };
+  const stats = data || { total: 0, pending: 0, approved: 0, rejected: 0, approvalRate: 0, recentQuotes: [], lowStockProducts: [] };
 
   return (
     <div className="p-4 space-y-6 max-w-4xl mx-auto">
@@ -118,6 +119,35 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {stats.lowStockProducts && stats.lowStockProducts.length > 0 && (
+        <Card className="border-destructive/50">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2 text-destructive">
+              <AlertTriangle className="w-4 h-4" />
+              Low Stock Alert
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {stats.lowStockProducts.map(product => (
+                <Link key={product.id} href="/products">
+                  <div className="flex items-center justify-between p-2 rounded-md bg-destructive/5 cursor-pointer" data-testid={`low-stock-item-${product.id}`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Package className="w-4 h-4 text-destructive flex-shrink-0" />
+                      <span className="text-sm font-medium truncate">{product.name}</span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <span className="text-sm text-destructive font-medium">{product.stockQuantity} / {product.minStockQuantity}</span>
+                      <Badge variant="destructive" className="text-xs">Low</Badge>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <div>
         <h2 className="text-lg font-semibold mb-3">Recent Activity</h2>

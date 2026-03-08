@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { generateQuoteFromPrompt, getSmartSuggestions } from "./ai";
 import { randomBytes } from "crypto";
 import { z } from "zod";
+import { insertProductSchema, insertBankAccountSchema } from "@shared/schema";
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
@@ -11,6 +12,16 @@ const quoteItemSchema = z.object({
   unitPrice: z.number().min(0),
   optional: z.boolean().optional(),
   selected: z.boolean().optional(),
+  productId: z.number().optional(),
+  hsCode: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  depth: z.number().optional(),
+  dimensionUnit: z.string().optional(),
+  netWeight: z.number().optional(),
+  grossWeight: z.number().optional(),
+  weightUnit: z.string().optional(),
+  originCountry: z.string().optional(),
 });
 
 const createQuoteBody = z.object({
@@ -20,9 +31,10 @@ const createQuoteBody = z.object({
   items: z.array(quoteItemSchema).min(1),
   discount: z.number().min(0).optional().default(0),
   discountType: z.enum(["percent", "fixed"]).optional().default("percent"),
-  currency: z.enum(["TRY", "USD", "EUR"]).optional().default("TRY"),
+  currency: z.enum(["TRY", "USD", "EUR", "GBP"]).optional().default("TRY"),
   notes: z.string().nullable().optional(),
   status: z.enum(["draft", "sent"]).optional().default("draft"),
+  bankAccountId: z.number().nullable().optional(),
 });
 
 function generatePublicId(): string {
@@ -33,6 +45,8 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  // ── Quotes ──
 
   app.get("/api/quotes", async (_req, res) => {
     try {
@@ -50,7 +64,7 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
-      const { clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status } = parsed.data;
+      const { clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status, bankAccountId } = parsed.data;
       const quoteItems = items;
       const subtotal = quoteItems.reduce((sum: number, item: any) => {
         if (item.optional && !item.selected) return sum;
@@ -62,6 +76,12 @@ export async function registerRoutes(
         discountAmount = discountType === "percent" ? subtotal * (discount / 100) : discount;
       }
       const total = subtotal - discountAmount;
+
+      let resolvedBankId = bankAccountId;
+      if (bankAccountId === undefined) {
+        const defaultBank = await storage.getDefaultBankAccount();
+        if (defaultBank) resolvedBankId = defaultBank.id;
+      }
 
       const quote = await storage.createQuote({
         publicId: generatePublicId(),
@@ -76,6 +96,7 @@ export async function registerRoutes(
         currency: currency || "TRY",
         status: status || "draft",
         notes: notes || null,
+        bankAccountId: resolvedBankId || null,
       });
 
       res.status(201).json(quote);
@@ -92,7 +113,11 @@ export async function registerRoutes(
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
       const views = await storage.getQuoteViews(id);
-      res.json({ ...quote, views });
+      let bankAccount = null;
+      if (quote.bankAccountId) {
+        bankAccount = await storage.getBankAccount(quote.bankAccountId);
+      }
+      res.json({ ...quote, views, bankAccount });
     } catch (error) {
       console.error("Error fetching quote:", error);
       res.status(500).json({ error: "Failed to fetch quote" });
@@ -102,7 +127,7 @@ export async function registerRoutes(
   app.patch("/api/quotes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status } = req.body;
+      const { clientName, clientEmail, clientPhone, items, discount, discountType, currency, notes, status, bankAccountId } = req.body;
 
       const updateData: any = {};
       if (clientName !== undefined) updateData.clientName = clientName;
@@ -111,6 +136,7 @@ export async function registerRoutes(
       if (notes !== undefined) updateData.notes = notes;
       if (currency !== undefined) updateData.currency = currency;
       if (status !== undefined) updateData.status = status;
+      if (bankAccountId !== undefined) updateData.bankAccountId = bankAccountId;
 
       if (items !== undefined) {
         updateData.items = items;
@@ -163,7 +189,12 @@ export async function registerRoutes(
       const ua = req.headers["user-agent"] || "";
       await storage.trackView(quote.id, ip, ua);
 
-      res.json(quote);
+      let bankAccount = null;
+      if (quote.bankAccountId) {
+        bankAccount = await storage.getBankAccount(quote.bankAccountId);
+      }
+
+      res.json({ ...quote, bankAccount });
     } catch (error) {
       console.error("Error fetching public quote:", error);
       res.status(500).json({ error: "Failed to fetch quote" });
@@ -205,6 +236,159 @@ export async function registerRoutes(
     }
   });
 
+  // ── Products / Catalog ──
+
+  app.get("/api/products", async (_req, res) => {
+    try {
+      const allProducts = await storage.getAllProducts();
+      res.json(allProducts);
+    } catch (error) {
+      console.error("Error fetching products:", error);
+      res.status(500).json({ error: "Failed to fetch products" });
+    }
+  });
+
+  app.get("/api/products/search", async (req, res) => {
+    try {
+      const q = (req.query.q as string) || "";
+      const results = await storage.searchProducts(q);
+      res.json(results);
+    } catch (error) {
+      console.error("Error searching products:", error);
+      res.status(500).json({ error: "Failed to search products" });
+    }
+  });
+
+  app.get("/api/products/low-stock", async (_req, res) => {
+    try {
+      const lowStock = await storage.getLowStockProducts();
+      res.json(lowStock);
+    } catch (error) {
+      console.error("Error fetching low stock:", error);
+      res.status(500).json({ error: "Failed to fetch low stock products" });
+    }
+  });
+
+  app.post("/api/products", async (req, res) => {
+    try {
+      const parsed = insertProductSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid product data", details: parsed.error.flatten() });
+      }
+      const product = await storage.createProduct(parsed.data);
+      res.status(201).json(product);
+    } catch (error) {
+      console.error("Error creating product:", error);
+      res.status(500).json({ error: "Failed to create product" });
+    }
+  });
+
+  app.get("/api/products/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const product = await storage.getProduct(id);
+      if (!product) return res.status(404).json({ error: "Product not found" });
+      res.json(product);
+    } catch (error) {
+      console.error("Error fetching product:", error);
+      res.status(500).json({ error: "Failed to fetch product" });
+    }
+  });
+
+  app.patch("/api/products/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const parsed = insertProductSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid product data", details: parsed.error.flatten() });
+      }
+      const product = await storage.updateProduct(id, parsed.data);
+      if (!product) return res.status(404).json({ error: "Product not found" });
+      res.json(product);
+    } catch (error) {
+      console.error("Error updating product:", error);
+      res.status(500).json({ error: "Failed to update product" });
+    }
+  });
+
+  app.delete("/api/products/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteProduct(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting product:", error);
+      res.status(500).json({ error: "Failed to delete product" });
+    }
+  });
+
+  // ── Bank Accounts ──
+
+  app.get("/api/bank-accounts", async (_req, res) => {
+    try {
+      const accounts = await storage.getAllBankAccounts();
+      res.json(accounts);
+    } catch (error) {
+      console.error("Error fetching bank accounts:", error);
+      res.status(500).json({ error: "Failed to fetch bank accounts" });
+    }
+  });
+
+  app.post("/api/bank-accounts", async (req, res) => {
+    try {
+      const parsed = insertBankAccountSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid bank account data", details: parsed.error.flatten() });
+      }
+      const account = await storage.createBankAccount(parsed.data);
+      res.status(201).json(account);
+    } catch (error) {
+      console.error("Error creating bank account:", error);
+      res.status(500).json({ error: "Failed to create bank account" });
+    }
+  });
+
+  app.get("/api/bank-accounts/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const account = await storage.getBankAccount(id);
+      if (!account) return res.status(404).json({ error: "Bank account not found" });
+      res.json(account);
+    } catch (error) {
+      console.error("Error fetching bank account:", error);
+      res.status(500).json({ error: "Failed to fetch bank account" });
+    }
+  });
+
+  app.patch("/api/bank-accounts/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const parsed = insertBankAccountSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid bank account data", details: parsed.error.flatten() });
+      }
+      const account = await storage.updateBankAccount(id, parsed.data);
+      if (!account) return res.status(404).json({ error: "Bank account not found" });
+      res.json(account);
+    } catch (error) {
+      console.error("Error updating bank account:", error);
+      res.status(500).json({ error: "Failed to update bank account" });
+    }
+  });
+
+  app.delete("/api/bank-accounts/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteBankAccount(id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting bank account:", error);
+      res.status(500).json({ error: "Failed to delete bank account" });
+    }
+  });
+
+  // ── AI ──
+
   app.post("/api/ai/generate-quote", async (req, res) => {
     try {
       const { prompt } = req.body;
@@ -230,11 +414,14 @@ export async function registerRoutes(
     }
   });
 
+  // ── Dashboard ──
+
   app.get("/api/dashboard/stats", async (_req, res) => {
     try {
       const stats = await storage.getDashboardStats();
       const recentQuotes = (await storage.getAllQuotes()).slice(0, 5);
-      res.json({ ...stats, recentQuotes });
+      const lowStockProducts = await storage.getLowStockProducts();
+      res.json({ ...stats, recentQuotes, lowStockProducts });
     } catch (error) {
       console.error("Error fetching stats:", error);
       res.status(500).json({ error: "Failed to fetch dashboard stats" });

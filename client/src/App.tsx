@@ -13,6 +13,8 @@ import QuoteDetail from "@/pages/quote-detail";
 import QuotePDF from "@/pages/quote-pdf";
 import AIAssistant from "@/pages/ai-assistant";
 import PublicQuote from "@/pages/public-quote";
+import Products from "@/pages/products";
+import BankAccounts from "@/pages/bank-accounts";
 
 function AppRouter() {
   return (
@@ -23,6 +25,8 @@ function AppRouter() {
       <Route path="/quotes/:id/pdf" component={QuotePDF} />
       <Route path="/quotes/:id" component={QuoteDetail} />
       <Route path="/ai" component={AIAssistant} />
+      <Route path="/products" component={Products} />
+      <Route path="/bank-accounts" component={BankAccounts} />
       <Route component={NotFound} />
     </Switch>
   );

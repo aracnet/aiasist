@@ -1,7 +1,40 @@
 import { sql } from "drizzle-orm";
-import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+
+export const products = pgTable("products", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  hsCode: varchar("hs_code", { length: 20 }),
+  listPrice: numeric("list_price", { precision: 12, scale: 2 }).notNull(),
+  priceCurrency: varchar("price_currency", { length: 3 }).default("TRY").notNull(),
+  taxType: varchar("tax_type", { length: 30 }).default("KDV %18"),
+  stockQuantity: integer("stock_quantity").default(0).notNull(),
+  minStockQuantity: integer("min_stock_quantity").default(0).notNull(),
+  width: real("width"),
+  height: real("height"),
+  depth: real("depth"),
+  dimensionUnit: varchar("dimension_unit", { length: 5 }).default("cm"),
+  netWeight: real("net_weight"),
+  grossWeight: real("gross_weight"),
+  weightUnit: varchar("weight_unit", { length: 5 }).default("kg"),
+  originCountry: varchar("origin_country", { length: 60 }),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const bankAccounts = pgTable("bank_accounts", {
+  id: serial("id").primaryKey(),
+  bankName: text("bank_name").notNull(),
+  branchName: text("branch_name"),
+  iban: varchar("iban", { length: 34 }).notNull(),
+  swiftCode: varchar("swift_code", { length: 11 }),
+  accountNumber: varchar("account_number", { length: 30 }),
+  currency: varchar("currency", { length: 3 }).default("TRY").notNull(),
+  isDefault: boolean("is_default").default(false).notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
 
 export const quotes = pgTable("quotes", {
   id: serial("id").primaryKey(),
@@ -17,6 +50,7 @@ export const quotes = pgTable("quotes", {
   currency: varchar("currency", { length: 3 }).default("TRY"),
   status: varchar("status", { length: 20 }).default("draft").notNull(),
   notes: text("notes"),
+  bankAccountId: integer("bank_account_id"),
   viewedAt: timestamp("viewed_at"),
   approvedAt: timestamp("approved_at"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
@@ -50,7 +84,27 @@ export interface QuoteItem {
   unitPrice: number;
   optional?: boolean;
   selected?: boolean;
+  productId?: number;
+  hsCode?: string;
+  width?: number;
+  height?: number;
+  depth?: number;
+  dimensionUnit?: string;
+  netWeight?: number;
+  grossWeight?: number;
+  weightUnit?: string;
+  originCountry?: string;
 }
+
+export const insertProductSchema = createInsertSchema(products).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertBankAccountSchema = createInsertSchema(bankAccounts).omit({
+  id: true,
+  createdAt: true,
+});
 
 export const insertQuoteSchema = createInsertSchema(quotes).omit({
   id: true,
@@ -74,6 +128,10 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   createdAt: true,
 });
 
+export type Product = typeof products.$inferSelect;
+export type InsertProduct = z.infer<typeof insertProductSchema>;
+export type BankAccount = typeof bankAccounts.$inferSelect;
+export type InsertBankAccount = z.infer<typeof insertBankAccountSchema>;
 export type Quote = typeof quotes.$inferSelect;
 export type InsertQuote = z.infer<typeof insertQuoteSchema>;
 export type QuoteView = typeof quoteViews.$inferSelect;
