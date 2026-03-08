@@ -1,0 +1,50 @@
+Build a full-stack, mobile-first, responsive 'AI-Powered Quote & Invoice' application. Use Next.js (App Router), Tailwind CSS, Shadcn UI, and Lucide Icons. For the backend, use Replit PostgreSQL (with Drizzle ORM).
+
+🧠 AI Core: Google Gemini Integration
+Instead of OpenAI, integrate Google Gemini (using @google/generative-ai SDK).
+
+Model: Use gemini-2.0-flash for high speed and accuracy.
+
+AI Quote Assistant: Create a chat input where I can type natural language (e.g., 'Ahmet'e 10 adet web tasarım hizmeti için %10 indirimli teklif hazırla').
+
+JSON Output: The Gemini system prompt must strictly return a JSON object that maps to our Quotes database schema (Client, Items, Price, Discount).
+
+Smart Suggestions: Gemini should analyze previous quotes to suggest pricing or product descriptions when the user starts typing.
+
+🛠️ Core Features:
+Interactive Dashboard: Mobile-optimized overview of 'Total Pending', 'Approval Rate', and 'Recent Activity'.
+
+Tracking System: Generate a unique public URL for each quote. Track 'Viewed' status when the client opens the link.
+
+Interactive Web-Quotes: Clients should be able to view the quote as a web page, select optional services, and click 'Approve' to trigger a status change.
+
+PDF Engine: Use react-pdf/renderer to generate professional Proforma Invoices from approved quotes.
+
+WhatsApp Integration: A button to share the quote link via WhatsApp with a pre-formatted business message.
+
+📱 UX/UI Guidelines:
+Design must be Progressive Web App (PWA) ready. Add manifest.json and service workers.
+
+Modern, clean, and professional UI (inspired by Invoice2go).
+
+Thumb-friendly navigation and large touch targets.
+
+🚀 Replit Specifics:
+Use Replit Secrets for GEMINI_API_KEY.
+
+Scaffold the database using Replit Postgres and Drizzle.
+
+Add a 'System Prompt' for Gemini that ensures it understands Turkish and English business terminology.
+
+Please start by setting up the project structure and the Gemini AI utility file."
+
+🔑 Replit'te Gemini Kurulumu İçin Yapman Gerekenler:
+API Key Al: Google AI Studio adresinden ücretsiz bir API Key al.
+
+Secrets'a Ekle: Replit'in sol panelindeki Tools -> Secrets kısmına gel.
+
+Key: GEMINI_API_KEY
+
+Value: (Aldığın anahtarı buraya yapıştır)
+
+Modeller: Prompt içinde gemini-2.0-flash belirttim çünkü çok hızlıdır ve hata payı düşüktür. Eğer çok karmaşık raporlamalar istersen ileride gemini-1.5-pro modeline geçebilirsin.
