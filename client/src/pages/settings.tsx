@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package } from "lucide-react";
-import type { AppSettings } from "@shared/schema";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload } from "lucide-react";
+import type { AppSettings, CompanyProfile } from "@shared/schema";
 
 export default function Settings() {
   const { toast } = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+
   const [taxTypes, setTaxTypes] = useState<string[]>([]);
   const [defaultCurrency, setDefaultCurrency] = useState("TRY");
   const [customerTags, setCustomerTags] = useState<string[]>([]);
@@ -22,8 +24,23 @@ export default function Settings() {
   const [newTag, setNewTag] = useState("");
   const [newProductTag, setNewProductTag] = useState("");
 
-  const { data: settings, isLoading } = useQuery<AppSettings>({
+  const [companyName, setCompanyName] = useState("");
+  const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [country, setCountry] = useState("");
+  const [postalCode, setPostalCode] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [taxId, setTaxId] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+
+  const { data: settings, isLoading: settingsLoading } = useQuery<AppSettings>({
     queryKey: ["/api/settings"],
+  });
+
+  const { data: profile, isLoading: profileLoading } = useQuery<CompanyProfile | null>({
+    queryKey: ["/api/profile"],
   });
 
   useEffect(() => {
@@ -35,7 +52,22 @@ export default function Settings() {
     }
   }, [settings]);
 
-  const saveMutation = useMutation({
+  useEffect(() => {
+    if (profile) {
+      setCompanyName(profile.companyName || "");
+      setAddress(profile.address || "");
+      setCity(profile.city || "");
+      setCountry(profile.country || "");
+      setPostalCode(profile.postalCode || "");
+      setPhone(profile.phone || "");
+      setEmail(profile.email || "");
+      setWebsite(profile.website || "");
+      setTaxId(profile.taxId || "");
+      setLogoUrl(profile.logoUrl || "");
+    }
+  }, [profile]);
+
+  const saveSettingsMutation = useMutation({
     mutationFn: async () => {
       await apiRequest("POST", "/api/settings", {
         taxTypes,
@@ -47,6 +79,30 @@ export default function Settings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/settings"] });
       toast({ title: "Settings saved" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const saveProfileMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/profile", {
+        companyName,
+        address: address || null,
+        city: city || null,
+        country: country || null,
+        postalCode: postalCode || null,
+        phone: phone || null,
+        email: email || null,
+        website: website || null,
+        taxId: taxId || null,
+        logoUrl: logoUrl || null,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      toast({ title: "Company profile saved" });
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -89,150 +145,267 @@ export default function Settings() {
     setProductTags(productTags.filter(x => x !== t));
   };
 
-  if (isLoading) {
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Max 2MB", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setLogoUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  if (settingsLoading || profileLoading) {
     return <div className="p-4 max-w-2xl mx-auto space-y-4"><Skeleton className="h-64 w-full" /></div>;
   }
 
   return (
-    <div className="p-4 space-y-4 max-w-2xl mx-auto">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold" data-testid="text-settings-title">Settings</h1>
-        <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} data-testid="button-save-settings">
-          <Save className="w-4 h-4 mr-1" />
-          {saveMutation.isPending ? "Saving..." : "Save"}
-        </Button>
+    <div className="p-4 space-y-6 max-w-2xl mx-auto pb-8">
+      <h1 className="text-2xl font-bold" data-testid="text-settings-title">Settings</h1>
+
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            <Building2 className="w-5 h-5" />
+            Company Profile
+          </h2>
+          <Button size="sm" onClick={() => saveProfileMutation.mutate()} disabled={!companyName || saveProfileMutation.isPending} data-testid="button-save-profile">
+            <Save className="w-4 h-4 mr-1" />
+            {saveProfileMutation.isPending ? "Saving..." : "Save Profile"}
+          </Button>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Logo</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center gap-4">
+              {logoUrl ? (
+                <div className="relative">
+                  <img src={logoUrl} alt="Company logo" className="h-16 w-auto max-w-[160px] object-contain border rounded-md p-1" data-testid="img-logo" />
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-destructive text-destructive-foreground"
+                    onClick={() => setLogoUrl("")}
+                    data-testid="button-remove-logo"
+                  >
+                    <X className="w-3 h-3" />
+                  </Button>
+                </div>
+              ) : (
+                <div className="h-16 w-28 border-2 border-dashed rounded-md flex items-center justify-center text-muted-foreground">
+                  <Building2 className="w-6 h-6" />
+                </div>
+              )}
+              <div>
+                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} />
+                <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} data-testid="button-upload-logo">
+                  <Upload className="w-4 h-4 mr-1" />
+                  Upload Logo
+                </Button>
+                <p className="text-xs text-muted-foreground mt-1">PNG, JPG - Max 2MB</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Company Information</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div>
+              <Label>Company Name *</Label>
+              <Input value={companyName} onChange={e => setCompanyName(e.target.value)} placeholder="Your company name" data-testid="input-company-name" />
+            </div>
+            <div>
+              <Label>Tax ID / VKN</Label>
+              <Input value={taxId} onChange={e => setTaxId(e.target.value)} placeholder="Tax ID" data-testid="input-tax-id" />
+            </div>
+            <div>
+              <Label>Address</Label>
+              <Input value={address} onChange={e => setAddress(e.target.value)} placeholder="Full address" data-testid="input-address" />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label>City</Label>
+                <Input value={city} onChange={e => setCity(e.target.value)} placeholder="City" data-testid="input-city" />
+              </div>
+              <div>
+                <Label>Country</Label>
+                <Input value={country} onChange={e => setCountry(e.target.value)} placeholder="Country" data-testid="input-country" />
+              </div>
+              <div>
+                <Label>Postal Code</Label>
+                <Input value={postalCode} onChange={e => setPostalCode(e.target.value)} placeholder="Zip" data-testid="input-postal" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label>Phone</Label>
+                <Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+90 212 123 4567" data-testid="input-profile-phone" />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="info@company.com" data-testid="input-profile-email" />
+              </div>
+            </div>
+            <div>
+              <Label>Website</Label>
+              <Input value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://www.company.com" data-testid="input-website" />
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      <div className="border-t pt-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold">App Settings</h2>
+          <Button size="sm" onClick={() => saveSettingsMutation.mutate()} disabled={saveSettingsMutation.isPending} data-testid="button-save-settings">
+            <Save className="w-4 h-4 mr-1" />
+            {saveSettingsMutation.isPending ? "Saving..." : "Save Settings"}
+          </Button>
+        </div>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Receipt className="w-5 h-5" />
+                Tax Types
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Define the tax types available when creating products and quotes.</p>
+              <div className="flex flex-wrap gap-2">
+                {taxTypes.map(t => (
+                  <Badge key={t} variant="secondary" className="text-sm py-1 px-2 gap-1">
+                    {t}
+                    <button onClick={() => removeTaxType(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-tax-${t.replace(/\s/g, "-")}`}>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={newTaxType}
+                  onChange={e => setNewTaxType(e.target.value)}
+                  placeholder="e.g. KDV %8"
+                  onKeyDown={e => e.key === "Enter" && addTaxType()}
+                  data-testid="input-new-tax-type"
+                />
+                <Button variant="outline" size="sm" onClick={addTaxType} disabled={!newTaxType.trim()} data-testid="button-add-tax-type">
+                  <Plus className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Coins className="w-5 h-5" />
+                Default Currency
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground mb-3">The default currency used for new products and quotes.</p>
+              <Select value={defaultCurrency} onValueChange={setDefaultCurrency}>
+                <SelectTrigger className="w-40" data-testid="select-default-currency">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="TRY">TRY - Turkish Lira</SelectItem>
+                  <SelectItem value="USD">USD - US Dollar</SelectItem>
+                  <SelectItem value="EUR">EUR - Euro</SelectItem>
+                  <SelectItem value="GBP">GBP - British Pound</SelectItem>
+                </SelectContent>
+              </Select>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Tag className="w-5 h-5" />
+                Customer Tags
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Define tags you can assign to customers for categorization.</p>
+              <div className="flex flex-wrap gap-2">
+                {customerTags.map(t => (
+                  <Badge key={t} variant="outline" className="text-sm py-1 px-2 gap-1">
+                    {t}
+                    <button onClick={() => removeTag(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-tag-${t.replace(/\s/g, "-")}`}>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </Badge>
+                ))}
+                {customerTags.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No tags defined yet.</p>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={newTag}
+                  onChange={e => setNewTag(e.target.value)}
+                  placeholder="e.g. VIP, Wholesale, Retail"
+                  onKeyDown={e => e.key === "Enter" && addTag()}
+                  data-testid="input-new-tag"
+                />
+                <Button variant="outline" size="sm" onClick={addTag} disabled={!newTag.trim()} data-testid="button-add-tag">
+                  <Plus className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Package className="w-5 h-5" />
+                Product Tags
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Define tags you can assign to products for categorization.</p>
+              <div className="flex flex-wrap gap-2">
+                {productTags.map(t => (
+                  <Badge key={t} variant="outline" className="text-sm py-1 px-2 gap-1">
+                    {t}
+                    <button onClick={() => removeProductTag(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-product-tag-${t.replace(/\s/g, "-")}`}>
+                      <X className="w-3 h-3" />
+                    </button>
+                  </Badge>
+                ))}
+                {productTags.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No product tags defined yet.</p>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={newProductTag}
+                  onChange={e => setNewProductTag(e.target.value)}
+                  placeholder="e.g. Featured, New Arrival, Clearance"
+                  onKeyDown={e => e.key === "Enter" && addProductTag()}
+                  data-testid="input-new-product-tag"
+                />
+                <Button variant="outline" size="sm" onClick={addProductTag} disabled={!newProductTag.trim()} data-testid="button-add-product-tag">
+                  <Plus className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Receipt className="w-5 h-5" />
-            Tax Types
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">Define the tax types available when creating products and quotes.</p>
-          <div className="flex flex-wrap gap-2">
-            {taxTypes.map(t => (
-              <Badge key={t} variant="secondary" className="text-sm py-1 px-2 gap-1">
-                {t}
-                <button onClick={() => removeTaxType(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-tax-${t.replace(/\s/g, "-")}`}>
-                  <X className="w-3 h-3" />
-                </button>
-              </Badge>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={newTaxType}
-              onChange={e => setNewTaxType(e.target.value)}
-              placeholder="e.g. KDV %8"
-              onKeyDown={e => e.key === "Enter" && addTaxType()}
-              data-testid="input-new-tax-type"
-            />
-            <Button variant="outline" size="sm" onClick={addTaxType} disabled={!newTaxType.trim()} data-testid="button-add-tax-type">
-              <Plus className="w-4 h-4" />
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Coins className="w-5 h-5" />
-            Default Currency
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground mb-3">The default currency used for new products and quotes.</p>
-          <Select value={defaultCurrency} onValueChange={setDefaultCurrency}>
-            <SelectTrigger className="w-40" data-testid="select-default-currency">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="TRY">TRY - Turkish Lira</SelectItem>
-              <SelectItem value="USD">USD - US Dollar</SelectItem>
-              <SelectItem value="EUR">EUR - Euro</SelectItem>
-              <SelectItem value="GBP">GBP - British Pound</SelectItem>
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Tag className="w-5 h-5" />
-            Customer Tags
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">Define tags you can assign to customers for categorization.</p>
-          <div className="flex flex-wrap gap-2">
-            {customerTags.map(t => (
-              <Badge key={t} variant="outline" className="text-sm py-1 px-2 gap-1">
-                {t}
-                <button onClick={() => removeTag(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-tag-${t.replace(/\s/g, "-")}`}>
-                  <X className="w-3 h-3" />
-                </button>
-              </Badge>
-            ))}
-            {customerTags.length === 0 && (
-              <p className="text-sm text-muted-foreground">No tags defined yet.</p>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={newTag}
-              onChange={e => setNewTag(e.target.value)}
-              placeholder="e.g. VIP, Wholesale, Retail"
-              onKeyDown={e => e.key === "Enter" && addTag()}
-              data-testid="input-new-tag"
-            />
-            <Button variant="outline" size="sm" onClick={addTag} disabled={!newTag.trim()} data-testid="button-add-tag">
-              <Plus className="w-4 h-4" />
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Package className="w-5 h-5" />
-            Product Tags
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">Define tags you can assign to products for categorization.</p>
-          <div className="flex flex-wrap gap-2">
-            {productTags.map(t => (
-              <Badge key={t} variant="outline" className="text-sm py-1 px-2 gap-1">
-                {t}
-                <button onClick={() => removeProductTag(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-product-tag-${t.replace(/\s/g, "-")}`}>
-                  <X className="w-3 h-3" />
-                </button>
-              </Badge>
-            ))}
-            {productTags.length === 0 && (
-              <p className="text-sm text-muted-foreground">No product tags defined yet.</p>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={newProductTag}
-              onChange={e => setNewProductTag(e.target.value)}
-              placeholder="e.g. Featured, New Arrival, Clearance"
-              onKeyDown={e => e.key === "Enter" && addProductTag()}
-              data-testid="input-new-product-tag"
-            />
-            <Button variant="outline" size="sm" onClick={addProductTag} disabled={!newProductTag.trim()} data-testid="button-add-product-tag">
-              <Plus className="w-4 h-4" />
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

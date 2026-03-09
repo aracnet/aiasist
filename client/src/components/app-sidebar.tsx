@@ -11,7 +11,7 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, Building2, Settings, LogOut } from "lucide-react";
+import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, User, Settings, LogOut } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ const items = [
   { title: "Products", url: "/products", icon: Package },
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Bank Accounts", url: "/bank-accounts", icon: Landmark },
-  { title: "Profile", url: "/profile", icon: Building2 },
+  { title: "Profile", url: "/profile", icon: User },
   { title: "Settings", url: "/settings", icon: Settings },
   { title: "AI Assistant", url: "/ai", icon: Sparkles },
 ];

@@ -167,6 +167,45 @@ export async function registerRoutes(
     res.json({ id: user.id, email: user.email, name: user.name });
   });
 
+  app.patch("/api/auth/me", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    try {
+      const user = await storage.getUserById(req.session.userId);
+      if (!user) return res.status(401).json({ error: "User not found" });
+
+      const { name, email, currentPassword, newPassword } = req.body;
+      const updates: Partial<{ name: string; email: string; password: string }> = {};
+
+      if (name && typeof name === "string") updates.name = name.trim();
+      if (email && typeof email === "string") {
+        const lower = email.toLowerCase().trim();
+        if (lower !== user.email) {
+          const existing = await storage.getUserByEmail(lower);
+          if (existing) return res.status(400).json({ error: "Email already in use" });
+          updates.email = lower;
+        }
+      }
+      if (newPassword && typeof newPassword === "string") {
+        if (!currentPassword) return res.status(400).json({ error: "Current password is required" });
+        const valid = await bcrypt.compare(currentPassword, user.password);
+        if (!valid) return res.status(400).json({ error: "Current password is incorrect" });
+        if (newPassword.length < 6) return res.status(400).json({ error: "New password must be at least 6 characters" });
+        updates.password = await bcrypt.hash(newPassword, 10);
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return res.json({ id: user.id, email: user.email, name: user.name });
+      }
+
+      const updated = await storage.updateUser(req.session.userId, updates);
+      res.json({ id: updated.id, email: updated.email, name: updated.name });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // Protect all /api routes except auth and public quote endpoints
   app.use("/api", (req, res, next) => {
     if (req.path.startsWith("/auth/") || req.path.startsWith("/quotes/public/")) {

@@ -23,9 +23,10 @@ client/src/
     products.tsx        - Product/Service catalog: CRUD, image upload, SKU, stock unit, 3-decimal pricing
     bank-accounts.tsx   - Bank account management: IBAN, SWIFT, default account
     customers.tsx       - Customer CRM: corporate/individual, address, tax ID
-    profile.tsx         - Company profile: name, address, contacts, logo upload
-  components/
+    settings.tsx        - Settings: company profile + app settings (tax types, currency, tags)
+    profile.tsx         - User profile: name, email, password change
     auth.tsx            - Login/Register page (email + password auth)
+  components/
     app-sidebar.tsx     - Navigation sidebar with user info and logout
     ui/                 - Shadcn UI components
 server/
