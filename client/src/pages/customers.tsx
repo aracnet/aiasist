@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -11,8 +11,23 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Users, Pencil, Trash2, Building2, User } from "lucide-react";
-import type { Customer } from "@shared/schema";
+import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X } from "lucide-react";
+import { SiLinkedin, SiInstagram, SiFacebook } from "react-icons/si";
+import type { Customer, AppSettings } from "@shared/schema";
+
+const COUNTRIES = [
+  "Turkey", "United States", "United Kingdom", "Germany", "France", "Italy", "Spain",
+  "Netherlands", "Belgium", "Austria", "Switzerland", "Sweden", "Norway", "Denmark",
+  "Finland", "Poland", "Czech Republic", "Romania", "Greece", "Portugal",
+  "Russia", "Ukraine", "China", "Japan", "South Korea", "India", "Indonesia",
+  "Thailand", "Vietnam", "Philippines", "Malaysia", "Singapore", "Taiwan",
+  "Australia", "New Zealand", "Canada", "Mexico", "Brazil", "Argentina", "Colombia",
+  "Chile", "Saudi Arabia", "UAE", "Qatar", "Kuwait", "Israel", "Egypt",
+  "South Africa", "Nigeria", "Kenya", "Morocco", "Tunisia",
+];
+
+type SortField = "name" | "type" | "created";
+type SortDir = "asc" | "desc";
 
 function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () => void }) {
   const { toast } = useToast();
@@ -26,7 +41,19 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
   const [country, setCountry] = useState(customer?.country || "");
   const [postalCode, setPostalCode] = useState(customer?.postalCode || "");
   const [taxId, setTaxId] = useState(customer?.taxId || "");
+  const [website, setWebsite] = useState(customer?.website || "");
+  const [linkedin, setLinkedin] = useState(customer?.linkedin || "");
+  const [instagram, setInstagram] = useState(customer?.instagram || "");
+  const [facebook, setFacebook] = useState(customer?.facebook || "");
+  const [tags, setTags] = useState<string[]>(customer?.tags || []);
   const [notes, setNotes] = useState(customer?.notes || "");
+
+  const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
+  const availableTags = settings?.customerTags || [];
+
+  const toggleTag = (tag: string) => {
+    setTags(tags.includes(tag) ? tags.filter(t => t !== tag) : [...tags, tag]);
+  };
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -37,6 +64,11 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
         address: address || null, city: city || null,
         country: country || null, postalCode: postalCode || null,
         taxId: taxId || null, notes: notes || null,
+        website: website || null,
+        linkedin: linkedin || null,
+        instagram: instagram || null,
+        facebook: facebook || null,
+        tags,
       };
       if (customer) {
         await apiRequest("PATCH", `/api/customers/${customer.id}`, data);
@@ -101,13 +133,60 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
         </div>
         <div>
           <Label>Country</Label>
-          <Input value={country} onChange={e => setCountry(e.target.value)} placeholder="Country" data-testid="input-customer-country" />
+          <Select value={country || "none"} onValueChange={v => setCountry(v === "none" ? "" : v)}>
+            <SelectTrigger data-testid="select-customer-country"><SelectValue placeholder="Select" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">-- Select --</SelectItem>
+              {COUNTRIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
         <div>
           <Label>Postal Code</Label>
           <Input value={postalCode} onChange={e => setPostalCode(e.target.value)} placeholder="Zip" data-testid="input-customer-postal" />
         </div>
       </div>
+
+      <p className="text-sm font-medium text-muted-foreground pt-2 border-t">Web & Social</p>
+      <div>
+        <Label>Website</Label>
+        <Input value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://example.com" data-testid="input-customer-website" />
+      </div>
+      <div>
+        <Label>LinkedIn</Label>
+        <Input value={linkedin} onChange={e => setLinkedin(e.target.value)} placeholder="https://linkedin.com/company/..." data-testid="input-customer-linkedin" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label>Instagram</Label>
+          <Input value={instagram} onChange={e => setInstagram(e.target.value)} placeholder="@username" data-testid="input-customer-instagram" />
+        </div>
+        <div>
+          <Label>Facebook</Label>
+          <Input value={facebook} onChange={e => setFacebook(e.target.value)} placeholder="facebook.com/..." data-testid="input-customer-facebook" />
+        </div>
+      </div>
+
+      {availableTags.length > 0 && (
+        <>
+          <p className="text-sm font-medium text-muted-foreground pt-2 border-t">Tags</p>
+          <div className="flex flex-wrap gap-2">
+            {availableTags.map(tag => (
+              <Badge
+                key={tag}
+                variant={tags.includes(tag) ? "default" : "outline"}
+                className="cursor-pointer text-sm py-1 px-2"
+                onClick={() => toggleTag(tag)}
+                data-testid={`tag-toggle-${tag.replace(/\s/g, "-")}`}
+              >
+                {tag}
+                {tags.includes(tag) && <X className="w-3 h-3 ml-1" />}
+              </Badge>
+            ))}
+          </div>
+        </>
+      )}
+
       <div>
         <Label>Notes</Label>
         <Textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Additional notes..." data-testid="input-customer-notes" />
@@ -124,11 +203,18 @@ export default function Customers() {
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editCustomer, setEditCustomer] = useState<Customer | undefined>();
+  const [sortField, setSortField] = useState<SortField>("created");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [filterType, setFilterType] = useState("all");
+  const [filterTag, setFilterTag] = useState("all");
   const { toast } = useToast();
 
   const { data: allCustomers, isLoading } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
   });
+
+  const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
+  const availableTags = settings?.customerTags || [];
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -140,11 +226,48 @@ export default function Customers() {
     },
   });
 
-  const filtered = (allCustomers || []).filter(c =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    (c.contactPerson && c.contactPerson.toLowerCase().includes(search.toLowerCase())) ||
-    (c.email && c.email.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filtered = useMemo(() => {
+    let list = allCustomers || [];
+
+    if (search) {
+      const q = search.toLowerCase();
+      list = list.filter(c =>
+        c.name.toLowerCase().includes(q) ||
+        (c.contactPerson && c.contactPerson.toLowerCase().includes(q)) ||
+        (c.email && c.email.toLowerCase().includes(q)) ||
+        (c.phone && c.phone.includes(search))
+      );
+    }
+
+    if (filterType !== "all") {
+      list = list.filter(c => c.type === filterType);
+    }
+
+    if (filterTag !== "all") {
+      list = list.filter(c => c.tags && c.tags.includes(filterTag));
+    }
+
+    list = [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (sortField) {
+        case "name": cmp = a.name.localeCompare(b.name); break;
+        case "type": cmp = a.type.localeCompare(b.type); break;
+        case "created": cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(); break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    return list;
+  }, [allCustomers, search, filterType, filterTag, sortField, sortDir]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+  };
 
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto">
@@ -178,13 +301,54 @@ export default function Customers() {
         />
       </div>
 
+      <div className="flex flex-wrap gap-2 items-center">
+        <Select value={filterType} onValueChange={setFilterType}>
+          <SelectTrigger className="w-32 h-8 text-xs" data-testid="filter-type">
+            <SelectValue placeholder="Type" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="corporate">Corporate</SelectItem>
+            <SelectItem value="individual">Individual</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {availableTags.length > 0 && (
+          <Select value={filterTag} onValueChange={setFilterTag}>
+            <SelectTrigger className="w-32 h-8 text-xs" data-testid="filter-tag">
+              <SelectValue placeholder="Tag" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Tags</SelectItem>
+              {availableTags.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+
+        <div className="flex gap-1 ml-auto">
+          {(["name", "type", "created"] as SortField[]).map(f => (
+            <Button
+              key={f}
+              variant={sortField === f ? "default" : "ghost"}
+              size="sm"
+              className="h-8 text-xs px-2"
+              onClick={() => toggleSort(f)}
+              data-testid={`sort-${f}`}
+            >
+              {f === "created" ? "Date" : f.charAt(0).toUpperCase() + f.slice(1)}
+              {sortField === f && <ArrowUpDown className="w-3 h-3 ml-1" />}
+            </Button>
+          ))}
+        </div>
+      </div>
+
       {isLoading ? (
         <div className="space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}</div>
       ) : filtered.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center">
             <Users className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-            <p className="text-muted-foreground">No customers yet. Add your first customer!</p>
+            <p className="text-muted-foreground">No customers found.</p>
           </CardContent>
         </Card>
       ) : (
@@ -194,10 +358,13 @@ export default function Customers() {
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {customer.type === "corporate" ? <Building2 className="w-4 h-4 text-muted-foreground flex-shrink-0" /> : <User className="w-4 h-4 text-muted-foreground flex-shrink-0" />}
                       <p className="font-medium" data-testid={`text-customer-name-${customer.id}`}>{customer.name}</p>
                       <Badge variant="secondary" className="text-xs">{customer.type === "corporate" ? "Corporate" : "Individual"}</Badge>
+                      {customer.tags && customer.tags.map(tag => (
+                        <Badge key={tag} variant="outline" className="text-xs">{tag}</Badge>
+                      ))}
                     </div>
                     <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-3">
                       {customer.contactPerson && <span>{customer.contactPerson}</span>}
@@ -207,6 +374,28 @@ export default function Customers() {
                     {customer.address && (
                       <p className="text-xs text-muted-foreground mt-1">{[customer.address, customer.city, customer.country].filter(Boolean).join(", ")}</p>
                     )}
+                    <div className="flex items-center gap-2 mt-1">
+                      {customer.website && (
+                        <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary">
+                          <Globe className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      {customer.linkedin && (
+                        <a href={customer.linkedin.startsWith("http") ? customer.linkedin : `https://${customer.linkedin}`} target="_blank" rel="noopener noreferrer" className="text-[#0A66C2]">
+                          <SiLinkedin className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      {customer.instagram && (
+                        <a href={customer.instagram.startsWith("http") ? customer.instagram : `https://instagram.com/${customer.instagram.replace("@", "")}`} target="_blank" rel="noopener noreferrer" className="text-[#E4405F]">
+                          <SiInstagram className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      {customer.facebook && (
+                        <a href={customer.facebook.startsWith("http") ? customer.facebook : `https://facebook.com/${customer.facebook}`} target="_blank" rel="noopener noreferrer" className="text-[#1877F2]">
+                          <SiFacebook className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
                     <Button size="icon" variant="ghost" onClick={() => { setEditCustomer(customer); setDialogOpen(true); }} data-testid={`button-edit-customer-${customer.id}`}>

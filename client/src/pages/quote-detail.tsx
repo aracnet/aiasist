@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
@@ -138,21 +139,27 @@ export default function QuoteDetail() {
         </Badge>
       </div>
 
-      <div className="flex gap-2 flex-wrap">
-        {quote.status === "draft" && (
-          <Button
-            size="sm"
-            onClick={() => {
-              updateMutation.mutate({ status: "sent" });
-              toast({ title: "Quote marked as sent" });
-            }}
-            disabled={updateMutation.isPending}
-            data-testid="button-mark-sent"
-          >
-            <Send className="w-4 h-4 mr-1" />
-            Mark Sent
-          </Button>
-        )}
+      <div className="flex gap-2 flex-wrap items-center">
+        <Select
+          value={quote.status}
+          onValueChange={(val) => {
+            const updates: any = { status: val };
+            if (val === "approved") updates.approvedAt = new Date().toISOString();
+            updateMutation.mutate(updates);
+            toast({ title: `Status changed to ${val}` });
+          }}
+        >
+          <SelectTrigger className="w-36 h-8 text-xs" data-testid="select-quote-status">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="sent">Sent</SelectItem>
+            <SelectItem value="viewed">Viewed</SelectItem>
+            <SelectItem value="approved">Approved</SelectItem>
+            <SelectItem value="rejected">Rejected</SelectItem>
+          </SelectContent>
+        </Select>
         <Button size="sm" variant="outline" onClick={copyLink} data-testid="button-copy-link">
           <Copy className="w-4 h-4 mr-1" />
           Copy Link

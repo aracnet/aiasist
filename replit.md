@@ -38,10 +38,11 @@ shared/
 ```
 
 ## Database Schema
+- **app_settings**: id, taxTypes (jsonb string[]), defaultCurrency, customerTags (jsonb string[])
 - **company_profile**: id, companyName, address, city, country, postalCode, phone, email, website, taxId, logoUrl (base64)
-- **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, notes
-- **products**: id, name, description, sku, hsCode, imageUrl (base64), listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
-- **bank_accounts**: id, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault
+- **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, website, linkedin, instagram, facebook, tags (jsonb string[]), notes
+- **products**: id, name, description, sku, hsCode, imageUrl (base64), productUrl, listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
+- **bank_accounts**: id, nickname, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault
 - **quotes**: id, publicId, clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId
 - **quote_views**: id, quoteId, viewedAt, ipAddress, userAgent
 - **conversations / messages**: AI chat history

@@ -3,6 +3,14 @@ import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boo
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const appSettings = pgTable("app_settings", {
+  id: serial("id").primaryKey(),
+  taxTypes: jsonb("tax_types").$type<string[]>().default(["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"]).notNull(),
+  defaultCurrency: varchar("default_currency", { length: 3 }).default("TRY").notNull(),
+  customerTags: jsonb("customer_tags").$type<string[]>().default([]).notNull(),
+  updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
 export const companyProfile = pgTable("company_profile", {
   id: serial("id").primaryKey(),
   companyName: text("company_name").notNull(),
@@ -30,6 +38,11 @@ export const customers = pgTable("customers", {
   country: text("country"),
   postalCode: varchar("postal_code", { length: 20 }),
   taxId: varchar("tax_id", { length: 30 }),
+  website: text("website"),
+  linkedin: text("linkedin"),
+  instagram: text("instagram"),
+  facebook: text("facebook"),
+  tags: jsonb("tags").$type<string[]>().default([]),
   notes: text("notes"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
@@ -41,6 +54,7 @@ export const products = pgTable("products", {
   sku: varchar("sku", { length: 50 }),
   hsCode: varchar("hs_code", { length: 20 }),
   imageUrl: text("image_url"),
+  productUrl: text("product_url"),
   listPrice: numeric("list_price", { precision: 12, scale: 3 }).notNull(),
   priceCurrency: varchar("price_currency", { length: 3 }).default("TRY").notNull(),
   taxType: varchar("tax_type", { length: 30 }).default("KDV %18"),
@@ -60,6 +74,7 @@ export const products = pgTable("products", {
 
 export const bankAccounts = pgTable("bank_accounts", {
   id: serial("id").primaryKey(),
+  nickname: text("nickname"),
   bankName: text("bank_name").notNull(),
   branchName: text("branch_name"),
   iban: varchar("iban", { length: 34 }).notNull(),
@@ -153,6 +168,11 @@ export interface QuoteItem {
   taxLabel?: string;
 }
 
+export const insertAppSettingsSchema = createInsertSchema(appSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+
 export const insertCompanyProfileSchema = createInsertSchema(companyProfile).omit({
   id: true,
   updatedAt: true,
@@ -195,6 +215,8 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   createdAt: true,
 });
 
+export type AppSettings = typeof appSettings.$inferSelect;
+export type InsertAppSettings = z.infer<typeof insertAppSettingsSchema>;
 export type CompanyProfile = typeof companyProfile.$inferSelect;
 export type InsertCompanyProfile = z.infer<typeof insertCompanyProfileSchema>;
 export type Customer = typeof customers.$inferSelect;

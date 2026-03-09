@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -11,8 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Package, Pencil, Trash2, AlertTriangle, Upload, X, ImageIcon } from "lucide-react";
-import type { Product } from "@shared/schema";
+import { Plus, Search, Package, Pencil, Trash2, Upload, X, ImageIcon, ArrowUpDown, ExternalLink } from "lucide-react";
+import type { Product, AppSettings } from "@shared/schema";
 
 const COUNTRIES = [
   "Turkey", "China", "Germany", "USA", "Italy", "France", "Japan", "South Korea",
@@ -20,6 +20,9 @@ const COUNTRIES = [
 ];
 
 const STOCK_UNITS = ["Adet", "Metre", "Set", "Kg", "Litre", "Paket", "Kutu", "Palet", "Ton", "M2", "M3"];
+
+type SortField = "name" | "price" | "stock" | "created";
+type SortDir = "asc" | "desc";
 
 function ProductForm({ product, onClose }: { product?: Product; onClose: () => void }) {
   const { toast } = useToast();
@@ -29,6 +32,7 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
   const [sku, setSku] = useState(product?.sku || "");
   const [hsCode, setHsCode] = useState(product?.hsCode || "");
   const [imageUrl, setImageUrl] = useState(product?.imageUrl || "");
+  const [productUrl, setProductUrl] = useState(product?.productUrl || "");
   const [listPrice, setListPrice] = useState(product ? Number(product.listPrice) : 0);
   const [priceCurrency, setPriceCurrency] = useState(product?.priceCurrency || "TRY");
   const [taxType, setTaxType] = useState(product?.taxType || "KDV %18");
@@ -43,6 +47,9 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
   const [grossWeight, setGrossWeight] = useState(product?.grossWeight || 0);
   const [weightUnit, setWeightUnit] = useState(product?.weightUnit || "kg");
   const [originCountry, setOriginCountry] = useState(product?.originCountry || "");
+
+  const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
+  const taxTypes = settings?.taxTypes || ["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"];
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -60,7 +67,7 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
     mutationFn: async () => {
       const data = {
         name, description: description || null, sku: sku || null, hsCode: hsCode || null,
-        imageUrl: imageUrl || null,
+        imageUrl: imageUrl || null, productUrl: productUrl || null,
         listPrice: listPrice.toFixed(3), priceCurrency, taxType,
         stockQuantity, minStockQuantity, stockUnit,
         width: width || null, height: height || null, depth: depth || null, dimensionUnit,
@@ -117,6 +124,10 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
         <Label>Description</Label>
         <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Product description..." data-testid="input-product-desc" />
       </div>
+      <div>
+        <Label>Product URL</Label>
+        <Input value={productUrl} onChange={e => setProductUrl(e.target.value)} placeholder="https://example.com/product" data-testid="input-product-url" />
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label>SKU (Stock Code)</Label>
@@ -133,13 +144,7 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
           <Select value={taxType} onValueChange={setTaxType}>
             <SelectTrigger data-testid="select-product-tax"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="KDV %1">KDV %1</SelectItem>
-              <SelectItem value="KDV %10">KDV %10</SelectItem>
-              <SelectItem value="KDV %18">KDV %18</SelectItem>
-              <SelectItem value="KDV %20">KDV %20</SelectItem>
-              <SelectItem value="Stopaj %10">Stopaj %10</SelectItem>
-              <SelectItem value="Stopaj %20">Stopaj %20</SelectItem>
-              <SelectItem value="Tax Free">Tax Free</SelectItem>
+              {taxTypes.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -248,10 +253,28 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
   );
 }
 
+function StockIndicator({ quantity, minQuantity }: { quantity: number; minQuantity: number }) {
+  if (minQuantity <= 0) return null;
+  if (quantity <= 0) {
+    return <span className="inline-block w-3 h-3 rounded-full bg-red-500 flex-shrink-0" title="Out of stock" data-testid="indicator-stock-critical" />;
+  }
+  if (quantity < minQuantity) {
+    return <span className="inline-block w-3 h-3 rounded-full bg-red-500 flex-shrink-0" title="Below minimum stock" data-testid="indicator-stock-critical" />;
+  }
+  if (quantity === minQuantity) {
+    return <span className="inline-block w-3 h-3 rounded-full bg-yellow-500 flex-shrink-0" title="At minimum stock level" data-testid="indicator-stock-warning" />;
+  }
+  return null;
+}
+
 export default function Products() {
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editProduct, setEditProduct] = useState<Product | undefined>();
+  const [sortField, setSortField] = useState<SortField>("created");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [filterCurrency, setFilterCurrency] = useState("all");
+  const [filterStock, setFilterStock] = useState("all");
   const { toast } = useToast();
 
   const { data: allProducts, isLoading } = useQuery<Product[]>({
@@ -269,11 +292,52 @@ export default function Products() {
     },
   });
 
-  const filtered = (allProducts || []).filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    (p.sku && p.sku.toLowerCase().includes(search.toLowerCase())) ||
-    (p.hsCode && p.hsCode.includes(search))
-  );
+  const filtered = useMemo(() => {
+    let list = allProducts || [];
+
+    if (search) {
+      const q = search.toLowerCase();
+      list = list.filter(p =>
+        p.name.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        (p.hsCode && p.hsCode.includes(search))
+      );
+    }
+
+    if (filterCurrency !== "all") {
+      list = list.filter(p => p.priceCurrency === filterCurrency);
+    }
+
+    if (filterStock === "low") {
+      list = list.filter(p => p.minStockQuantity > 0 && p.stockQuantity <= p.minStockQuantity);
+    } else if (filterStock === "instock") {
+      list = list.filter(p => p.stockQuantity > 0);
+    } else if (filterStock === "outofstock") {
+      list = list.filter(p => p.stockQuantity <= 0);
+    }
+
+    list = [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (sortField) {
+        case "name": cmp = a.name.localeCompare(b.name); break;
+        case "price": cmp = Number(a.listPrice) - Number(b.listPrice); break;
+        case "stock": cmp = a.stockQuantity - b.stockQuantity; break;
+        case "created": cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(); break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    return list;
+  }, [allProducts, search, filterCurrency, filterStock, sortField, sortDir]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+  };
 
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto">
@@ -307,65 +371,105 @@ export default function Products() {
         />
       </div>
 
+      <div className="flex flex-wrap gap-2 items-center">
+        <Select value={filterCurrency} onValueChange={setFilterCurrency}>
+          <SelectTrigger className="w-32 h-8 text-xs" data-testid="filter-currency">
+            <SelectValue placeholder="Currency" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Currencies</SelectItem>
+            <SelectItem value="TRY">TRY</SelectItem>
+            <SelectItem value="USD">USD</SelectItem>
+            <SelectItem value="EUR">EUR</SelectItem>
+            <SelectItem value="GBP">GBP</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select value={filterStock} onValueChange={setFilterStock}>
+          <SelectTrigger className="w-32 h-8 text-xs" data-testid="filter-stock">
+            <SelectValue placeholder="Stock" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Stock</SelectItem>
+            <SelectItem value="low">Low Stock</SelectItem>
+            <SelectItem value="instock">In Stock</SelectItem>
+            <SelectItem value="outofstock">Out of Stock</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <div className="flex gap-1 ml-auto">
+          {(["name", "price", "stock", "created"] as SortField[]).map(f => (
+            <Button
+              key={f}
+              variant={sortField === f ? "default" : "ghost"}
+              size="sm"
+              className="h-8 text-xs px-2"
+              onClick={() => toggleSort(f)}
+              data-testid={`sort-${f}`}
+            >
+              {f === "created" ? "Date" : f.charAt(0).toUpperCase() + f.slice(1)}
+              {sortField === f && <ArrowUpDown className="w-3 h-3 ml-1" />}
+            </Button>
+          ))}
+        </div>
+      </div>
+
       {isLoading ? (
         <div className="space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-24 w-full" />)}</div>
       ) : filtered.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center">
             <Package className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-            <p className="text-muted-foreground">No products yet. Add your first product or service!</p>
+            <p className="text-muted-foreground">No products found.</p>
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-2">
-          {filtered.map(product => {
-            const isLowStock = product.minStockQuantity > 0 && product.stockQuantity <= product.minStockQuantity;
-            return (
-              <Card key={product.id}>
-                <CardContent className="p-4">
-                  <div className="flex items-start gap-3">
-                    {product.imageUrl ? (
-                      <img src={product.imageUrl} alt="" className="h-12 w-12 object-cover rounded-md border flex-shrink-0" />
-                    ) : (
-                      <div className="h-12 w-12 rounded-md border bg-muted flex items-center justify-center flex-shrink-0">
-                        <Package className="w-5 h-5 text-muted-foreground" />
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-medium" data-testid={`text-product-name-${product.id}`}>{product.name}</p>
-                        {product.sku && <Badge variant="outline" className="text-xs font-mono">{product.sku}</Badge>}
-                        {product.hsCode && <Badge variant="secondary" className="text-xs">HS: {product.hsCode}</Badge>}
-                        {isLowStock && (
-                          <Badge variant="destructive" className="text-xs">
-                            <AlertTriangle className="w-3 h-3 mr-1" />
-                            Low Stock
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-3 gap-y-0">
-                        <span>{Number(product.listPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.priceCurrency}</span>
-                        <span>Stock: {product.stockQuantity} {product.stockUnit}</span>
-                        {product.originCountry && product.originCountry !== "none" && <span>Origin: {product.originCountry}</span>}
-                        {product.taxType && <span>{product.taxType}</span>}
-                      </div>
-                      {product.description && (
-                        <p className="text-sm text-muted-foreground mt-1 line-clamp-1">{product.description}</p>
+          {filtered.map(product => (
+            <Card key={product.id}>
+              <CardContent className="p-4">
+                <div className="flex items-start gap-3">
+                  {product.imageUrl ? (
+                    <img src={product.imageUrl} alt="" className="h-12 w-12 object-cover rounded-md border flex-shrink-0" />
+                  ) : (
+                    <div className="h-12 w-12 rounded-md border bg-muted flex items-center justify-center flex-shrink-0">
+                      <Package className="w-5 h-5 text-muted-foreground" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-medium" data-testid={`text-product-name-${product.id}`}>{product.name}</p>
+                      {product.sku && <Badge variant="outline" className="text-xs font-mono">{product.sku}</Badge>}
+                      {product.hsCode && <Badge variant="secondary" className="text-xs">HS: {product.hsCode}</Badge>}
+                      <StockIndicator quantity={product.stockQuantity} minQuantity={product.minStockQuantity} />
+                      {product.productUrl && /^https?:\/\//i.test(product.productUrl) && (
+                        <a href={product.productUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
                       )}
                     </div>
-                    <div className="flex gap-1 flex-shrink-0">
-                      <Button size="icon" variant="ghost" onClick={() => { setEditProduct(product); setDialogOpen(true); }} data-testid={`button-edit-product-${product.id}`}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(product.id); }} data-testid={`button-delete-product-${product.id}`}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                    <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-3 gap-y-0">
+                      <span>{Number(product.listPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.priceCurrency}</span>
+                      <span>Stock: {product.stockQuantity} {product.stockUnit}</span>
+                      {product.originCountry && product.originCountry !== "none" && <span>Origin: {product.originCountry}</span>}
+                      {product.taxType && <span>{product.taxType}</span>}
                     </div>
+                    {product.description && (
+                      <p className="text-sm text-muted-foreground mt-1 line-clamp-1">{product.description}</p>
+                    )}
                   </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+                  <div className="flex gap-1 flex-shrink-0">
+                    <Button size="icon" variant="ghost" onClick={() => { setEditProduct(product); setDialogOpen(true); }} data-testid={`button-edit-product-${product.id}`}>
+                      <Pencil className="w-4 h-4" />
+                    </Button>
+                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(product.id); }} data-testid={`button-delete-product-${product.id}`}>
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       )}
     </div>

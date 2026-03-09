@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { quotes, quoteViews, conversations, messages, products, bankAccounts, companyProfile, customers } from "@shared/schema";
+import { quotes, quoteViews, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   Conversation, Message,
@@ -7,10 +7,14 @@ import type {
   BankAccount, InsertBankAccount,
   CompanyProfile, InsertCompanyProfile,
   Customer, InsertCustomer,
+  AppSettings, InsertAppSettings,
 } from "@shared/schema";
 import { eq, desc, ilike, or } from "drizzle-orm";
 
 export interface IStorage {
+  getAppSettings(): Promise<AppSettings | undefined>;
+  upsertAppSettings(data: InsertAppSettings): Promise<AppSettings>;
+
   getCompanyProfile(): Promise<CompanyProfile | undefined>;
   upsertCompanyProfile(data: InsertCompanyProfile): Promise<CompanyProfile>;
 
@@ -55,6 +59,21 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  async getAppSettings(): Promise<AppSettings | undefined> {
+    const [settings] = await db.select().from(appSettings);
+    return settings;
+  }
+
+  async upsertAppSettings(data: InsertAppSettings): Promise<AppSettings> {
+    const existing = await this.getAppSettings();
+    if (existing) {
+      const [updated] = await db.update(appSettings).set({ ...data, updatedAt: new Date() }).where(eq(appSettings.id, existing.id)).returning();
+      return updated;
+    }
+    const [created] = await db.insert(appSettings).values(data).returning();
+    return created;
+  }
+
   async getCompanyProfile(): Promise<CompanyProfile | undefined> {
     const [profile] = await db.select().from(companyProfile);
     return profile;

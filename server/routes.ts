@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { generateQuoteFromPrompt, getSmartSuggestions } from "./ai";
 import { randomBytes } from "crypto";
 import { z } from "zod";
-import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema } from "@shared/schema";
+import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema, insertAppSettingsSchema } from "@shared/schema";
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
@@ -97,6 +97,36 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  // ── App Settings ──
+
+  app.get("/api/settings", async (_req, res) => {
+    try {
+      const settings = await storage.getAppSettings();
+      res.json(settings || {
+        taxTypes: ["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"],
+        defaultCurrency: "TRY",
+        customerTags: [],
+      });
+    } catch (error) {
+      console.error("Error fetching settings:", error);
+      res.status(500).json({ error: "Failed to fetch settings" });
+    }
+  });
+
+  app.post("/api/settings", async (req, res) => {
+    try {
+      const parsed = insertAppSettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid settings data", details: parsed.error.flatten() });
+      }
+      const settings = await storage.upsertAppSettings(parsed.data);
+      res.json(settings);
+    } catch (error) {
+      console.error("Error saving settings:", error);
+      res.status(500).json({ error: "Failed to save settings" });
+    }
+  });
 
   // ── Company Profile ──
 
@@ -290,7 +320,13 @@ export async function registerRoutes(
       if (shipTo !== undefined) updateData.shipTo = shipTo;
       if (notes !== undefined) updateData.notes = notes;
       if (currency !== undefined) updateData.currency = currency;
-      if (status !== undefined) updateData.status = status;
+      if (status !== undefined) {
+        const validStatuses = ["draft", "sent", "viewed", "approved", "rejected"];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: "Invalid status value" });
+        }
+        updateData.status = status;
+      }
       if (bankAccountId !== undefined) updateData.bankAccountId = bankAccountId;
       if (deliveryTerms !== undefined) updateData.deliveryTerms = deliveryTerms;
       if (paymentTerms !== undefined) updateData.paymentTerms = paymentTerms;

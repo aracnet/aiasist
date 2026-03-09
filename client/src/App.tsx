@@ -17,6 +17,7 @@ import Products from "@/pages/products";
 import BankAccounts from "@/pages/bank-accounts";
 import Profile from "@/pages/profile";
 import Customers from "@/pages/customers";
+import Settings from "@/pages/settings";
 
 function AppRouter() {
   return (
@@ -31,6 +32,7 @@ function AppRouter() {
       <Route path="/bank-accounts" component={BankAccounts} />
       <Route path="/customers" component={Customers} />
       <Route path="/profile" component={Profile} />
+      <Route path="/settings" component={Settings} />
       <Route component={NotFound} />
     </Switch>
   );

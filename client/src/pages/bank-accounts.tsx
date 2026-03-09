@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -11,11 +11,15 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Landmark, Pencil, Trash2, Star } from "lucide-react";
+import { Plus, Landmark, Pencil, Trash2, Star, Search, ArrowUpDown } from "lucide-react";
 import type { BankAccount } from "@shared/schema";
+
+type SortField = "name" | "currency" | "created";
+type SortDir = "asc" | "desc";
 
 function BankAccountForm({ account, onClose }: { account?: BankAccount; onClose: () => void }) {
   const { toast } = useToast();
+  const [nickname, setNickname] = useState(account?.nickname || "");
   const [bankName, setBankName] = useState(account?.bankName || "");
   const [branchName, setBranchName] = useState(account?.branchName || "");
   const [iban, setIban] = useState(account?.iban || "");
@@ -27,6 +31,7 @@ function BankAccountForm({ account, onClose }: { account?: BankAccount; onClose:
   const mutation = useMutation({
     mutationFn: async () => {
       const data = {
+        nickname: nickname || null,
         bankName, branchName: branchName || null,
         iban, swiftCode: swiftCode || null,
         accountNumber: accountNumber || null,
@@ -50,6 +55,10 @@ function BankAccountForm({ account, onClose }: { account?: BankAccount; onClose:
 
   return (
     <div className="space-y-4">
+      <div>
+        <Label>Nickname</Label>
+        <Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="e.g. Main TRY Account" data-testid="input-bank-nickname" />
+      </div>
       <div>
         <Label>Bank Name *</Label>
         <Input value={bankName} onChange={e => setBankName(e.target.value)} placeholder="e.g. Ziraat Bankasi" data-testid="input-bank-name" />
@@ -101,6 +110,10 @@ function BankAccountForm({ account, onClose }: { account?: BankAccount; onClose:
 export default function BankAccounts() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editAccount, setEditAccount] = useState<BankAccount | undefined>();
+  const [search, setSearch] = useState("");
+  const [sortField, setSortField] = useState<SortField>("name");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [filterCurrency, setFilterCurrency] = useState("all");
   const { toast } = useToast();
 
   const { data: accounts, isLoading } = useQuery<BankAccount[]>({
@@ -116,6 +129,45 @@ export default function BankAccounts() {
       toast({ title: "Account deleted" });
     },
   });
+
+  const filtered = useMemo(() => {
+    let list = accounts || [];
+
+    if (search) {
+      const q = search.toLowerCase();
+      list = list.filter(a =>
+        a.bankName.toLowerCase().includes(q) ||
+        (a.nickname && a.nickname.toLowerCase().includes(q)) ||
+        a.iban.toLowerCase().includes(q) ||
+        (a.branchName && a.branchName.toLowerCase().includes(q))
+      );
+    }
+
+    if (filterCurrency !== "all") {
+      list = list.filter(a => a.currency === filterCurrency);
+    }
+
+    list = [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (sortField) {
+        case "name": cmp = a.bankName.localeCompare(b.bankName); break;
+        case "currency": cmp = a.currency.localeCompare(b.currency); break;
+        case "created": cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(); break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    return list;
+  }, [accounts, search, filterCurrency, sortField, sortDir]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir(sortDir === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+  };
 
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto">
@@ -137,24 +189,68 @@ export default function BankAccounts() {
         </Dialog>
       </div>
 
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Input
+          type="search"
+          placeholder="Search bank accounts..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="pl-9"
+          data-testid="input-search-banks"
+        />
+      </div>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <Select value={filterCurrency} onValueChange={setFilterCurrency}>
+          <SelectTrigger className="w-32 h-8 text-xs" data-testid="filter-bank-currency">
+            <SelectValue placeholder="Currency" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Currencies</SelectItem>
+            <SelectItem value="TRY">TRY</SelectItem>
+            <SelectItem value="USD">USD</SelectItem>
+            <SelectItem value="EUR">EUR</SelectItem>
+            <SelectItem value="GBP">GBP</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <div className="flex gap-1 ml-auto">
+          {(["name", "currency", "created"] as SortField[]).map(f => (
+            <Button
+              key={f}
+              variant={sortField === f ? "default" : "ghost"}
+              size="sm"
+              className="h-8 text-xs px-2"
+              onClick={() => toggleSort(f)}
+              data-testid={`sort-bank-${f}`}
+            >
+              {f === "created" ? "Date" : f.charAt(0).toUpperCase() + f.slice(1)}
+              {sortField === f && <ArrowUpDown className="w-3 h-3 ml-1" />}
+            </Button>
+          ))}
+        </div>
+      </div>
+
       {isLoading ? (
         <div className="space-y-2">{[1, 2].map(i => <Skeleton key={i} className="h-24 w-full" />)}</div>
-      ) : (!accounts || accounts.length === 0) ? (
+      ) : filtered.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center">
             <Landmark className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-            <p className="text-muted-foreground">No bank accounts yet. Add your payment details!</p>
+            <p className="text-muted-foreground">No bank accounts found.</p>
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-2">
-          {accounts.map(acc => (
+          {filtered.map(acc => (
             <Card key={acc.id}>
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <p className="font-medium" data-testid={`text-bank-name-${acc.id}`}>{acc.bankName}</p>
+                      {acc.nickname && <p className="font-medium text-primary" data-testid={`text-bank-nickname-${acc.id}`}>{acc.nickname}</p>}
+                      <p className={acc.nickname ? "text-sm text-muted-foreground" : "font-medium"} data-testid={`text-bank-name-${acc.id}`}>{acc.bankName}</p>
                       {acc.isDefault && <Badge variant="default" className="text-xs"><Star className="w-3 h-3 mr-1" />Default</Badge>}
                       <Badge variant="secondary" className="text-xs">{acc.currency}</Badge>
                     </div>

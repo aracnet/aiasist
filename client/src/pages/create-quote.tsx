@@ -11,16 +11,16 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Plus, Trash2, ArrowLeft, Save, Package, ChevronDown, ChevronUp } from "lucide-react";
-import type { QuoteItem, Product, BankAccount, Customer, QuoteAddress } from "@shared/schema";
+import type { QuoteItem, Product, BankAccount, Customer, QuoteAddress, AppSettings } from "@shared/schema";
 
 const INCOTERMS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"];
-const TAX_OPTIONS = [
-  { label: "Tax Free", rate: 0 },
-  { label: "KDV %1", rate: 1 },
-  { label: "KDV %10", rate: 10 },
-  { label: "KDV %18", rate: 18 },
-  { label: "KDV %20", rate: 20 },
-];
+
+function parseTaxRate(label: string): number {
+  const match = label.match(/%(\d+)/);
+  return match ? parseInt(match[1], 10) : 0;
+}
+
+const DEFAULT_TAX_TYPES = ["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Tax Free"];
 
 function ProductAutocomplete({ value, onChange, onSelect }: {
   value: string;
@@ -159,6 +159,10 @@ export default function CreateQuote() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
 
+  const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
+  const taxTypes = settings?.taxTypes || DEFAULT_TAX_TYPES;
+  const TAX_OPTIONS = taxTypes.map(label => ({ label, rate: parseTaxRate(label) }));
+
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [clientPhone, setClientPhone] = useState("");
@@ -167,6 +171,7 @@ export default function CreateQuote() {
   const [shipTo, setShipTo] = useState<QuoteAddress>({});
   const [shipSameAsBill, setShipSameAsBill] = useState(true);
   const [currency, setCurrency] = useState("TRY");
+  const [currencyInitialized, setCurrencyInitialized] = useState(false);
   const [notes, setNotes] = useState("");
   const [bankAccountId, setBankAccountId] = useState<number | null>(null);
   const [deliveryTerms, setDeliveryTerms] = useState("");
@@ -178,6 +183,13 @@ export default function CreateQuote() {
   const [expandedItem, setExpandedItem] = useState<number | null>(0);
 
   const { data: bankAccounts } = useQuery<BankAccount[]>({ queryKey: ["/api/bank-accounts"] });
+
+  useEffect(() => {
+    if (settings?.defaultCurrency && !currencyInitialized) {
+      setCurrency(settings.defaultCurrency);
+      setCurrencyInitialized(true);
+    }
+  }, [settings, currencyInitialized]);
 
   useEffect(() => {
     if (bankAccounts && bankAccounts.length > 0 && bankAccountId === null) {
