@@ -1,7 +1,8 @@
 import { db } from "./db";
-import { quotes, quoteViews, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
+  QuoteComment, InsertQuoteComment,
   Conversation, Message,
   Product, InsertProduct,
   BankAccount, InsertBankAccount,
@@ -39,6 +40,9 @@ export interface IStorage {
   deleteQuote(id: number): Promise<void>;
   trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView>;
   getQuoteViews(quoteId: number): Promise<QuoteView[]>;
+  getQuoteComments(quoteId: number): Promise<QuoteComment[]>;
+  addQuoteComment(data: InsertQuoteComment): Promise<QuoteComment>;
+  deleteQuoteComment(id: number): Promise<void>;
   getDashboardStats(): Promise<{ total: number; pending: number; approved: number; rejected: number; approvalRate: number }>;
 
   createProduct(data: InsertProduct): Promise<Product>;
@@ -185,6 +189,19 @@ export class DatabaseStorage implements IStorage {
 
   async getQuoteViews(quoteId: number): Promise<QuoteView[]> {
     return db.select().from(quoteViews).where(eq(quoteViews.quoteId, quoteId)).orderBy(desc(quoteViews.viewedAt));
+  }
+
+  async getQuoteComments(quoteId: number): Promise<QuoteComment[]> {
+    return db.select().from(quoteComments).where(eq(quoteComments.quoteId, quoteId)).orderBy(desc(quoteComments.createdAt));
+  }
+
+  async addQuoteComment(data: InsertQuoteComment): Promise<QuoteComment> {
+    const [comment] = await db.insert(quoteComments).values(data).returning();
+    return comment;
+  }
+
+  async deleteQuoteComment(id: number): Promise<void> {
+    await db.delete(quoteComments).where(eq(quoteComments.id, id));
   }
 
   async getDashboardStats() {

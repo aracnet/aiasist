@@ -59,6 +59,7 @@ const createQuoteBody = z.object({
   discount: z.number().min(0).optional().default(0),
   discountType: z.enum(["percent", "fixed"]).optional().default("percent"),
   currency: z.enum(["TRY", "USD", "EUR", "GBP"]).optional().default("TRY"),
+  type: z.enum(["proforma", "invoice"]).optional().default("proforma"),
   notes: z.string().nullable().optional(),
   status: z.enum(["draft", "sent"]).optional().default("draft"),
   bankAccountId: z.number().nullable().optional(),
@@ -365,7 +366,7 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
-      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = parsed.data;
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = parsed.data;
 
       const { subtotal, taxTotal, total } = calculateQuoteTotals(items, discount, discountType);
 
@@ -377,6 +378,7 @@ export async function registerRoutes(
 
       const quote = await storage.createQuote({
         publicId: generatePublicId(),
+        type: type || "proforma",
         clientName,
         clientEmail: clientEmail || null,
         clientPhone: clientPhone || null,
@@ -426,7 +428,7 @@ export async function registerRoutes(
   app.patch("/api/quotes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = req.body;
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = req.body;
 
       const updateData: any = {};
       if (clientName !== undefined) updateData.clientName = clientName;
@@ -437,6 +439,13 @@ export async function registerRoutes(
       if (shipTo !== undefined) updateData.shipTo = shipTo;
       if (notes !== undefined) updateData.notes = notes;
       if (currency !== undefined) updateData.currency = currency;
+      if (type !== undefined) {
+        const validTypes = ["proforma", "invoice"];
+        if (!validTypes.includes(type)) {
+          return res.status(400).json({ error: "Invalid type value" });
+        }
+        updateData.type = type;
+      }
       if (status !== undefined) {
         const validStatuses = ["draft", "sent", "viewed", "approved", "rejected"];
         if (!validStatuses.includes(status)) {
@@ -483,6 +492,47 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting quote:", error);
       res.status(500).json({ error: "Failed to delete quote" });
+    }
+  });
+
+  app.get("/api/quotes/:id/comments", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const comments = await storage.getQuoteComments(id);
+      res.json(comments);
+    } catch (error) {
+      console.error("Error fetching comments:", error);
+      res.status(500).json({ error: "Failed to fetch comments" });
+    }
+  });
+
+  app.post("/api/quotes/:id/comments", async (req, res) => {
+    try {
+      const quoteId = parseInt(req.params.id);
+      const { content } = req.body;
+      if (!content || typeof content !== "string" || !content.trim()) {
+        return res.status(400).json({ error: "Comment content is required" });
+      }
+      const comment = await storage.addQuoteComment({ quoteId, content: content.trim() });
+      res.json(comment);
+    } catch (error) {
+      console.error("Error adding comment:", error);
+      res.status(500).json({ error: "Failed to add comment" });
+    }
+  });
+
+  app.delete("/api/quotes/:id/comments/:commentId", async (req, res) => {
+    try {
+      const quoteId = parseInt(req.params.id);
+      const commentId = parseInt(req.params.commentId);
+      const comments = await storage.getQuoteComments(quoteId);
+      const comment = comments.find(c => c.id === commentId);
+      if (!comment) return res.status(404).json({ error: "Comment not found" });
+      await storage.deleteQuoteComment(commentId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting comment:", error);
+      res.status(500).json({ error: "Failed to delete comment" });
     }
   });
 

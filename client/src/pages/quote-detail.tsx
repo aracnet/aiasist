@@ -1,18 +1,20 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Send, Share2, Download, Trash2, Eye, CheckCircle, Clock, Copy,
-  MapPin, CreditCard, CalendarDays, Truck, Mail,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, Plus, X,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
-import type { Quote, QuoteView, BankAccount, QuoteAddress } from "@shared/schema";
+import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment } from "@shared/schema";
 
 function statusColor(status: string) {
   switch (status) {
@@ -54,9 +56,15 @@ export default function QuoteDetail() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const id = params?.id;
+  const [newComment, setNewComment] = useState("");
 
   const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
     queryKey: ["/api/quotes", id],
+    enabled: !!id,
+  });
+
+  const { data: comments = [] } = useQuery<QuoteComment[]>({
+    queryKey: ["/api/quotes", id, "comments"],
     enabled: !!id,
   });
 
@@ -81,6 +89,29 @@ export default function QuoteDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
       toast({ title: "Quote deleted" });
       navigate("/quotes");
+    },
+  });
+
+  const addCommentMutation = useMutation({
+    mutationFn: async (content: string) => {
+      await apiRequest("POST", `/api/quotes/${id}/comments`, { content });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes", id, "comments"] });
+      setNewComment("");
+      toast({ title: "Comment added" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteCommentMutation = useMutation({
+    mutationFn: async (commentId: number) => {
+      await apiRequest("DELETE", `/api/quotes/${id}/comments/${commentId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes", id, "comments"] });
     },
   });
 
@@ -133,6 +164,8 @@ export default function QuoteDetail() {
     toast({ title: "Link copied to clipboard" });
   };
 
+  const quoteTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma";
+
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto pb-8">
       <div className="flex items-center gap-2">
@@ -141,14 +174,30 @@ export default function QuoteDetail() {
         </Button>
         <div className="flex-1 min-w-0">
           <h1 className="text-xl font-bold truncate" data-testid="text-detail-client">{quote.clientName}</h1>
-          <p className="text-sm text-muted-foreground">Quote #{quote.id}</p>
+          <p className="text-sm text-muted-foreground">{quoteTypeLabel} #{quote.id}</p>
         </div>
+        <Badge variant="outline" data-testid="badge-quote-type">{quoteTypeLabel}</Badge>
         <Badge variant={statusColor(quote.status)} data-testid="badge-detail-status">
           {statusLabel(quote.status)}
         </Badge>
       </div>
 
       <div className="flex gap-2 flex-wrap items-center">
+        <Select
+          value={quote.type || "proforma"}
+          onValueChange={(val) => {
+            updateMutation.mutate({ type: val });
+            toast({ title: `Type changed to ${val}` });
+          }}
+        >
+          <SelectTrigger className="w-32 h-8 text-xs" data-testid="select-quote-type-detail">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="proforma">Proforma</SelectItem>
+            <SelectItem value="invoice">Invoice</SelectItem>
+          </SelectContent>
+        </Select>
         <Select
           value={quote.status}
           onValueChange={(val) => {
@@ -339,6 +388,56 @@ export default function QuoteDetail() {
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <MessageSquare className="w-4 h-4" />
+            Comments ({comments.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2">
+            <Textarea
+              value={newComment}
+              onChange={e => setNewComment(e.target.value)}
+              placeholder="Add a comment..."
+              className="min-h-[60px]"
+              data-testid="input-new-comment"
+            />
+          </div>
+          <Button
+            size="sm"
+            onClick={() => addCommentMutation.mutate(newComment)}
+            disabled={!newComment.trim() || addCommentMutation.isPending}
+            data-testid="button-add-comment"
+          >
+            <Plus className="w-4 h-4 mr-1" />
+            Add Comment
+          </Button>
+          {comments.length > 0 && (
+            <div className="space-y-2 pt-2 border-t">
+              {comments.map(c => (
+                <div key={c.id} className="flex items-start gap-2 p-2 rounded-md bg-muted/50" data-testid={`comment-${c.id}`}>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm whitespace-pre-wrap" data-testid={`text-comment-${c.id}`}>{c.content}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{new Date(c.createdAt).toLocaleString()}</p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 flex-shrink-0"
+                    onClick={() => deleteCommentMutation.mutate(c.id)}
+                    data-testid={`button-delete-comment-${c.id}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {quote.views && quote.views.length > 0 && (
         <Card>

@@ -108,6 +108,7 @@ export interface QuoteAddress {
 export const quotes = pgTable("quotes", {
   id: serial("id").primaryKey(),
   publicId: varchar("public_id", { length: 12 }).notNull().unique(),
+  type: varchar("type", { length: 20 }).default("proforma").notNull(),
   clientName: text("client_name").notNull(),
   clientEmail: text("client_email"),
   clientPhone: text("client_phone"),
@@ -138,6 +139,13 @@ export const quoteViews = pgTable("quote_views", {
   viewedAt: timestamp("viewed_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
+});
+
+export const quoteComments = pgTable("quote_comments", {
+  id: serial("id").primaryKey(),
+  quoteId: integer("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
 export const conversations = pgTable("conversations", {
@@ -219,6 +227,11 @@ export const insertQuoteViewSchema = createInsertSchema(quoteViews).omit({
   viewedAt: true,
 });
 
+export const insertQuoteCommentSchema = createInsertSchema(quoteComments).omit({
+  id: true,
+  createdAt: true,
+});
+
 export const insertConversationSchema = createInsertSchema(conversations).omit({
   id: true,
   createdAt: true,
@@ -245,6 +258,8 @@ export type Quote = typeof quotes.$inferSelect;
 export type InsertQuote = z.infer<typeof insertQuoteSchema>;
 export type QuoteView = typeof quoteViews.$inferSelect;
 export type InsertQuoteView = z.infer<typeof insertQuoteViewSchema>;
+export type QuoteComment = typeof quoteComments.$inferSelect;
+export type InsertQuoteComment = z.infer<typeof insertQuoteCommentSchema>;
 export type Conversation = typeof conversations.$inferSelect;
 export type InsertConversation = z.infer<typeof insertConversationSchema>;
 export type Message = typeof messages.$inferSelect;

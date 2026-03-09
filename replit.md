@@ -46,8 +46,9 @@ shared/
 - **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, website, linkedin, instagram, facebook, tags (jsonb string[]), notes
 - **products**: id, name, description, sku, hsCode, imageUrl (base64), productUrl, listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
 - **bank_accounts**: id, nickname, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault
-- **quotes**: id, publicId, clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId
+- **quotes**: id, publicId, type (proforma/invoice), clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId
 - **quote_views**: id, quoteId, viewedAt, ipAddress, userAgent
+- **quote_comments**: id, quoteId, content, createdAt
 - **conversations / messages**: AI chat history
 
 ## QuoteItem Interface
@@ -60,12 +61,14 @@ name, contactPerson, address, city, country, postalCode, phone, email
 1. **Company Profile**: Logo upload (base64), company info for invoices
 2. **Customer CRM**: Corporate/individual records with full address details
 3. **Product Catalog**: Images, SKU, HS codes, 3-decimal pricing, stock units (Adet/Metre/Set/Kg), stock alerts
-4. **Quote Creation**: Customer autocomplete -> auto-fill bill to, product autocomplete, per-item discount & tax, delivery terms (Incoterms), payment terms, delivery date
-5. **Bill To / Ship To**: Separate addresses with "same as bill to" toggle
-6. **Per-Item Pricing**: Individual discount (% or fixed) and tax rate per line item
-7. **AI Quote Generation**: Natural language in Turkish/English
-8. **Public URLs / View Tracking / Client Approval**
-9. **PDF/Print**: Professional proforma with company logo, addresses, HS codes, logistics, bank info
+4. **Quote Creation**: Customer autocomplete -> read-only address display, product autocomplete, per-item discount & tax, delivery terms (Incoterms), payment terms, delivery date
+5. **Bill To / Ship To**: Customer selection via autocomplete (read-only display), "same as bill to" toggle
+6. **Quote Type**: Proforma or Invoice classification, selectable at creation and detail view
+7. **Quote Comments**: Add/delete comments on individual quotes
+8. **Per-Item Pricing**: Individual discount (% or fixed) and tax rate per line item
+9. **AI Quote Generation**: Natural language in Turkish/English
+10. **Public URLs / View Tracking / Client Approval**
+11. **PDF/Print**: Professional proforma with company logo, addresses, HS codes, logistics, bank info
 10. **WhatsApp Sharing / Bank Accounts / Low Stock Alerts / PWA**
 
 ## API Routes

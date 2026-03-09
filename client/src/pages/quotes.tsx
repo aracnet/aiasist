@@ -116,6 +116,9 @@ export default function Quotes() {
                       <span className="font-semibold text-sm" data-testid={`text-list-total-${quote.id}`}>
                         {Number(quote.total).toLocaleString()} {quote.currency}
                       </span>
+                      <Badge variant="outline" className="text-xs" data-testid={`badge-list-type-${quote.id}`}>
+                        {quote.type === "invoice" ? "Invoice" : "Proforma"}
+                      </Badge>
                       <Badge variant={statusColor(quote.status)} data-testid={`badge-list-status-${quote.id}`}>
                         {statusLabel(quote.status)}
                       </Badge>

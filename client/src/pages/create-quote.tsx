@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Trash2, ArrowLeft, Save, Package, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, Trash2, ArrowLeft, Save, Package, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { QuoteItem, Product, BankAccount, Customer, QuoteAddress, AppSettings } from "@shared/schema";
 
 const INCOTERMS = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"];
@@ -81,7 +81,7 @@ function ProductAutocomplete({ value, onChange, onSelect }: {
   );
 }
 
-function CustomerAutocomplete({ onSelect }: { onSelect: (c: Customer) => void }) {
+function CustomerAutocomplete({ onSelect, placeholder }: { onSelect: (c: Customer) => void; placeholder?: string }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -106,7 +106,7 @@ function CustomerAutocomplete({ onSelect }: { onSelect: (c: Customer) => void })
   return (
     <div ref={ref} className="relative">
       <Input
-        placeholder="Search customers..."
+        placeholder={placeholder || "Search customers..."}
         value={q}
         onChange={e => { setQ(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
@@ -131,26 +131,19 @@ function CustomerAutocomplete({ onSelect }: { onSelect: (c: Customer) => void })
   );
 }
 
-function AddressFields({ label, addr, onChange }: {
-  label: string;
-  addr: QuoteAddress;
-  onChange: (a: QuoteAddress) => void;
-}) {
+function AddressDisplay({ addr }: { addr: QuoteAddress }) {
+  if (!Object.values(addr).some(v => v)) return null;
   return (
-    <div className="space-y-2">
-      <p className="text-sm font-medium">{label}</p>
-      <Input placeholder="Name / Company" value={addr.name || ""} onChange={e => onChange({ ...addr, name: e.target.value })} data-testid={`input-${label.toLowerCase().replace(/\s/g, "-")}-name`} />
-      <Input placeholder="Contact Person" value={addr.contactPerson || ""} onChange={e => onChange({ ...addr, contactPerson: e.target.value })} />
-      <Input placeholder="Address" value={addr.address || ""} onChange={e => onChange({ ...addr, address: e.target.value })} />
-      <div className="grid grid-cols-3 gap-2">
-        <Input placeholder="City" value={addr.city || ""} onChange={e => onChange({ ...addr, city: e.target.value })} />
-        <Input placeholder="Country" value={addr.country || ""} onChange={e => onChange({ ...addr, country: e.target.value })} />
-        <Input placeholder="Postal Code" value={addr.postalCode || ""} onChange={e => onChange({ ...addr, postalCode: e.target.value })} />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Input placeholder="Phone" value={addr.phone || ""} onChange={e => onChange({ ...addr, phone: e.target.value })} />
-        <Input placeholder="Email" value={addr.email || ""} onChange={e => onChange({ ...addr, email: e.target.value })} />
-      </div>
+    <div className="text-sm space-y-0.5 mt-2 p-3 bg-muted/50 rounded-md" data-testid="display-address">
+      {addr.name && <p className="font-medium">{addr.name}</p>}
+      {addr.contactPerson && <p className="text-muted-foreground">{addr.contactPerson}</p>}
+      {addr.address && <p>{addr.address}</p>}
+      {(addr.city || addr.country || addr.postalCode) && (
+        <p>{[addr.city, addr.postalCode, addr.country].filter(Boolean).join(", ")}</p>
+      )}
+      {(addr.phone || addr.email) && (
+        <p className="text-muted-foreground">{[addr.phone, addr.email].filter(Boolean).join(" | ")}</p>
+      )}
     </div>
   );
 }
@@ -163,6 +156,7 @@ export default function CreateQuote() {
   const taxTypes = settings?.taxTypes || DEFAULT_TAX_TYPES;
   const TAX_OPTIONS = taxTypes.map(label => ({ label, rate: parseTaxRate(label) }));
 
+  const [quoteType, setQuoteType] = useState("proforma");
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [clientPhone, setClientPhone] = useState("");
@@ -198,7 +192,7 @@ export default function CreateQuote() {
     }
   }, [bankAccounts, bankAccountId]);
 
-  const selectCustomer = useCallback((c: Customer) => {
+  const selectBillToCustomer = useCallback((c: Customer) => {
     setCustomerId(c.id);
     setClientName(c.name);
     setClientEmail(c.email || "");
@@ -214,6 +208,31 @@ export default function CreateQuote() {
       email: c.email || undefined,
     });
   }, []);
+
+  const selectShipToCustomer = useCallback((c: Customer) => {
+    setShipTo({
+      name: c.name,
+      contactPerson: c.contactPerson || undefined,
+      address: c.address || undefined,
+      city: c.city || undefined,
+      country: c.country || undefined,
+      postalCode: c.postalCode || undefined,
+      phone: c.phone || undefined,
+      email: c.email || undefined,
+    });
+  }, []);
+
+  const clearBillTo = () => {
+    setCustomerId(null);
+    setClientName("");
+    setClientEmail("");
+    setClientPhone("");
+    setBillTo({});
+  };
+
+  const clearShipTo = () => {
+    setShipTo({});
+  };
 
   const addItem = () => {
     const newItem: QuoteItem = { description: "", quantity: 1, unitPrice: 0, unit: "Adet", discount: 0, discountType: "percent", taxRate: 18, taxLabel: "KDV %18" };
@@ -289,6 +308,7 @@ export default function CreateQuote() {
         clientEmail: billTo.email || clientEmail,
         clientPhone: billTo.phone || clientPhone,
         customerId,
+        type: quoteType,
         billTo: Object.values(billTo).some(v => v) ? billTo : null,
         shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
         items, discount: 0, discountType: "percent", currency, notes, status,
@@ -317,24 +337,52 @@ export default function CreateQuote() {
           <ArrowLeft className="w-4 h-4" />
         </Button>
         <h1 className="text-2xl font-bold" data-testid="text-create-title">New Quote</h1>
+        <div className="ml-auto">
+          <Select value={quoteType} onValueChange={setQuoteType}>
+            <SelectTrigger className="w-36" data-testid="select-quote-type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="proforma">Proforma</SelectItem>
+              <SelectItem value="invoice">Invoice</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Bill To</CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-lg">Bill To</CardTitle>
+            {billTo.name && (
+              <Button variant="ghost" size="icon" onClick={clearBillTo} data-testid="button-clear-billto">
+                <X className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div>
-            <Label className="text-xs text-muted-foreground mb-1 block">Select from contacts</Label>
-            <CustomerAutocomplete onSelect={selectCustomer} />
-          </div>
-          <AddressFields label="Bill To" addr={billTo} onChange={setBillTo} />
+          {!billTo.name ? (
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Search and select a customer</Label>
+              <CustomerAutocomplete onSelect={selectBillToCustomer} placeholder="Type to search customers..." />
+            </div>
+          ) : (
+            <AddressDisplay addr={billTo} />
+          )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Ship To</CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-lg">Ship To</CardTitle>
+            {!shipSameAsBill && shipTo.name && (
+              <Button variant="ghost" size="icon" onClick={clearShipTo} data-testid="button-clear-shipto">
+                <X className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center gap-2">
@@ -343,7 +391,14 @@ export default function CreateQuote() {
           </div>
 
           {!shipSameAsBill && (
-            <AddressFields label="Ship To" addr={shipTo} onChange={setShipTo} />
+            !shipTo.name ? (
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">Search and select a customer</Label>
+                <CustomerAutocomplete onSelect={selectShipToCustomer} placeholder="Type to search customers..." />
+              </div>
+            ) : (
+              <AddressDisplay addr={shipTo} />
+            )
           )}
         </CardContent>
       </Card>
