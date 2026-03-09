@@ -106,6 +106,7 @@ export async function registerRoutes(
       res.json(settings || {
         taxTypes: ["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"],
         defaultCurrency: "TRY",
+        productTags: [],
         customerTags: [],
       });
     } catch (error) {

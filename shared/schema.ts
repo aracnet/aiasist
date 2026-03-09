@@ -8,6 +8,7 @@ export const appSettings = pgTable("app_settings", {
   taxTypes: jsonb("tax_types").$type<string[]>().default(["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"]).notNull(),
   defaultCurrency: varchar("default_currency", { length: 3 }).default("TRY").notNull(),
   customerTags: jsonb("customer_tags").$type<string[]>().default([]).notNull(),
+  productTags: jsonb("product_tags").$type<string[]>().default([]).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

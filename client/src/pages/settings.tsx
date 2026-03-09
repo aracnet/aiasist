@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package } from "lucide-react";
 import type { AppSettings } from "@shared/schema";
 
 export default function Settings() {
@@ -17,8 +17,10 @@ export default function Settings() {
   const [taxTypes, setTaxTypes] = useState<string[]>([]);
   const [defaultCurrency, setDefaultCurrency] = useState("TRY");
   const [customerTags, setCustomerTags] = useState<string[]>([]);
+  const [productTags, setProductTags] = useState<string[]>([]);
   const [newTaxType, setNewTaxType] = useState("");
   const [newTag, setNewTag] = useState("");
+  const [newProductTag, setNewProductTag] = useState("");
 
   const { data: settings, isLoading } = useQuery<AppSettings>({
     queryKey: ["/api/settings"],
@@ -29,6 +31,7 @@ export default function Settings() {
       setTaxTypes(settings.taxTypes || []);
       setDefaultCurrency(settings.defaultCurrency || "TRY");
       setCustomerTags(settings.customerTags || []);
+      setProductTags(settings.productTags || []);
     }
   }, [settings]);
 
@@ -38,6 +41,7 @@ export default function Settings() {
         taxTypes,
         defaultCurrency,
         customerTags,
+        productTags,
       });
     },
     onSuccess: () => {
@@ -71,6 +75,18 @@ export default function Settings() {
 
   const removeTag = (t: string) => {
     setCustomerTags(customerTags.filter(x => x !== t));
+  };
+
+  const addProductTag = () => {
+    const trimmed = newProductTag.trim();
+    if (trimmed && !productTags.includes(trimmed)) {
+      setProductTags([...productTags, trimmed]);
+      setNewProductTag("");
+    }
+  };
+
+  const removeProductTag = (t: string) => {
+    setProductTags(productTags.filter(x => x !== t));
   };
 
   if (isLoading) {
@@ -175,6 +191,43 @@ export default function Settings() {
               data-testid="input-new-tag"
             />
             <Button variant="outline" size="sm" onClick={addTag} disabled={!newTag.trim()} data-testid="button-add-tag">
+              <Plus className="w-4 h-4" />
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Package className="w-5 h-5" />
+            Product Tags
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">Define tags you can assign to products for categorization.</p>
+          <div className="flex flex-wrap gap-2">
+            {productTags.map(t => (
+              <Badge key={t} variant="outline" className="text-sm py-1 px-2 gap-1">
+                {t}
+                <button onClick={() => removeProductTag(t)} className="ml-1 hover:text-destructive" data-testid={`button-remove-product-tag-${t.replace(/\s/g, "-")}`}>
+                  <X className="w-3 h-3" />
+                </button>
+              </Badge>
+            ))}
+            {productTags.length === 0 && (
+              <p className="text-sm text-muted-foreground">No product tags defined yet.</p>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Input
+              value={newProductTag}
+              onChange={e => setNewProductTag(e.target.value)}
+              placeholder="e.g. Featured, New Arrival, Clearance"
+              onKeyDown={e => e.key === "Enter" && addProductTag()}
+              data-testid="input-new-product-tag"
+            />
+            <Button variant="outline" size="sm" onClick={addProductTag} disabled={!newProductTag.trim()} data-testid="button-add-product-tag">
               <Plus className="w-4 h-4" />
             </Button>
           </div>
