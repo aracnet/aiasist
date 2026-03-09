@@ -285,7 +285,10 @@ export default function CreateQuote() {
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
       const res = await apiRequest("POST", "/api/quotes", {
-        clientName, clientEmail, clientPhone, customerId,
+        clientName: billTo.name || clientName,
+        clientEmail: billTo.email || clientEmail,
+        clientPhone: billTo.phone || clientPhone,
+        customerId,
         billTo: Object.values(billTo).some(v => v) ? billTo : null,
         shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
         items, discount: 0, discountType: "percent", currency, notes, status,
@@ -318,37 +321,25 @@ export default function CreateQuote() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Client</CardTitle>
+          <CardTitle className="text-lg">Bill To</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <CustomerAutocomplete onSelect={selectCustomer} />
           <div>
-            <Label>Client Name *</Label>
-            <Input value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client name" data-testid="input-client-name" />
+            <Label className="text-xs text-muted-foreground mb-1 block">Select from contacts</Label>
+            <CustomerAutocomplete onSelect={selectCustomer} />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <Label>Email</Label>
-              <Input type="email" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} placeholder="email@example.com" data-testid="input-client-email" />
-            </div>
-            <div>
-              <Label>Phone</Label>
-              <Input value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} placeholder="+90 555 123 4567" data-testid="input-client-phone" />
-            </div>
-          </div>
+          <AddressFields label="Bill To" addr={billTo} onChange={setBillTo} />
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Addresses</CardTitle>
+          <CardTitle className="text-lg">Ship To</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <AddressFields label="Bill To" addr={billTo} onChange={setBillTo} />
-
-          <div className="flex items-center gap-2 pt-2 border-t">
+          <div className="flex items-center gap-2">
             <Switch checked={shipSameAsBill} onCheckedChange={setShipSameAsBill} id="ship-same" data-testid="switch-ship-same" />
-            <Label htmlFor="ship-same" className="text-sm">Ship To same as Bill To</Label>
+            <Label htmlFor="ship-same" className="text-sm">Same as Bill To</Label>
           </div>
 
           {!shipSameAsBill && (
@@ -495,7 +486,7 @@ export default function CreateQuote() {
             </div>
             <div>
               <Label>Delivery Date</Label>
-              <Input type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)} data-testid="input-delivery-date" />
+              <Input value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)} placeholder="e.g. 2026-04-15 or 4 weeks" data-testid="input-delivery-date" />
             </div>
           </div>
           <div>
@@ -545,11 +536,11 @@ export default function CreateQuote() {
       </div>
 
       <div className="flex gap-2 pb-8">
-        <Button className="flex-1" variant="outline" onClick={() => createMutation.mutate("draft")} disabled={!clientName || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
+        <Button className="flex-1" variant="outline" onClick={() => createMutation.mutate("draft")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
           <Save className="w-4 h-4 mr-1" />
           Save Draft
         </Button>
-        <Button className="flex-1" onClick={() => createMutation.mutate("sent")} disabled={!clientName || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
+        <Button className="flex-1" onClick={() => createMutation.mutate("sent")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
           Send Quote
         </Button>
       </div>

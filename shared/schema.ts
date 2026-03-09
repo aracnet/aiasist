@@ -116,7 +116,7 @@ export const quotes = pgTable("quotes", {
   notes: text("notes"),
   deliveryTerms: varchar("delivery_terms", { length: 30 }),
   paymentTerms: text("payment_terms"),
-  deliveryDate: timestamp("delivery_date"),
+  deliveryDate: text("delivery_date"),
   bankAccountId: integer("bank_account_id"),
   viewedAt: timestamp("viewed_at"),
   approvedAt: timestamp("approved_at"),

@@ -229,7 +229,7 @@ export default function QuoteDetail() {
               <div className="flex items-center gap-1">
                 <CalendarDays className="w-4 h-4 text-muted-foreground" />
                 <span className="text-muted-foreground">Delivery Date:</span>
-                <span className="font-medium">{new Date(quote.deliveryDate).toLocaleDateString()}</span>
+                <span className="font-medium">{quote.deliveryDate}</span>
               </div>
             )}
           </CardContent>

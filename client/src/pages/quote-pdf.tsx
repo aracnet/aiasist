@@ -131,7 +131,7 @@ export default function QuotePDF() {
               <div><span className="text-gray-500">Payment: </span><span className="font-medium">{quote.paymentTerms}</span></div>
             )}
             {quote.deliveryDate && (
-              <div><span className="text-gray-500">Delivery Date: </span><span className="font-medium">{new Date(quote.deliveryDate).toLocaleDateString()}</span></div>
+              <div><span className="text-gray-500">Delivery Date: </span><span className="font-medium">{quote.deliveryDate}</span></div>
             )}
           </div>
         )}

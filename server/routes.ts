@@ -278,7 +278,7 @@ export async function registerRoutes(
         bankAccountId: resolvedBankId || null,
         deliveryTerms: deliveryTerms || null,
         paymentTerms: paymentTerms || null,
-        deliveryDate: deliveryDate ? new Date(deliveryDate) : null,
+        deliveryDate: deliveryDate || null,
       });
 
       res.status(201).json(quote);
@@ -330,7 +330,7 @@ export async function registerRoutes(
       if (bankAccountId !== undefined) updateData.bankAccountId = bankAccountId;
       if (deliveryTerms !== undefined) updateData.deliveryTerms = deliveryTerms;
       if (paymentTerms !== undefined) updateData.paymentTerms = paymentTerms;
-      if (deliveryDate !== undefined) updateData.deliveryDate = deliveryDate ? new Date(deliveryDate) : null;
+      if (deliveryDate !== undefined) updateData.deliveryDate = deliveryDate || null;
 
       if (items !== undefined) {
         updateData.items = items;
