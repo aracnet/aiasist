@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Send, Share2, Download, Trash2, Eye, CheckCircle, Clock, Copy,
-  MapPin, CreditCard, CalendarDays, Truck,
+  MapPin, CreditCard, CalendarDays, Truck, Mail,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress } from "@shared/schema";
@@ -119,6 +119,15 @@ export default function QuoteDetail() {
     window.open(`https://wa.me/?text=${message}`, "_blank");
   };
 
+  const sendEmail = () => {
+    const to = quote.clientEmail || "";
+    const subject = encodeURIComponent(`Quote #${quote.id} - ${quote.clientName}`);
+    const body = encodeURIComponent(
+      `Dear ${quote.clientName},\n\nPlease find your quotation details at the link below:\n${publicUrl}\n\nQuote Total: ${total.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${quote.currency}\n\nYou can review, approve, or download the PDF directly from the link above.\n\nBest regards`
+    );
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  };
+
   const copyLink = () => {
     navigator.clipboard.writeText(publicUrl);
     toast({ title: "Link copied to clipboard" });
@@ -163,6 +172,10 @@ export default function QuoteDetail() {
         <Button size="sm" variant="outline" onClick={copyLink} data-testid="button-copy-link">
           <Copy className="w-4 h-4 mr-1" />
           Copy Link
+        </Button>
+        <Button size="sm" variant="outline" onClick={sendEmail} data-testid="button-email">
+          <Mail className="w-4 h-4 mr-1" />
+          Email
         </Button>
         <Button size="sm" variant="outline" onClick={shareWhatsApp} data-testid="button-whatsapp">
           <SiWhatsapp className="w-4 h-4 mr-1" />

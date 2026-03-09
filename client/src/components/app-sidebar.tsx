@@ -9,8 +9,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarHeader,
+  SidebarFooter,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, Building2, Settings } from "lucide-react";
+import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, Building2, Settings, LogOut } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Button } from "@/components/ui/button";
 
 const items = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
@@ -20,12 +24,18 @@ const items = [
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Bank Accounts", url: "/bank-accounts", icon: Landmark },
   { title: "Profile", url: "/profile", icon: Building2 },
-  { title: "AI Assistant", url: "/ai", icon: Sparkles },
   { title: "Settings", url: "/settings", icon: Settings },
+  { title: "AI Assistant", url: "/ai", icon: Sparkles },
 ];
 
 export function AppSidebar() {
   const [location] = useLocation();
+  const { data: user } = useQuery<{ id: number; email: string; name: string }>({ queryKey: ["/api/auth/me"] });
+
+  const handleLogout = async () => {
+    await apiRequest("POST", "/api/auth/logout");
+    queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+  };
 
   return (
     <Sidebar>
@@ -58,6 +68,19 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter className="p-3 border-t">
+        {user && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-medium truncate" data-testid="text-user-name">{user.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+            </div>
+            <Button variant="ghost" size="icon" onClick={handleLogout} data-testid="button-logout" title="Sign out">
+              <LogOut className="w-4 h-4" />
+            </Button>
+          </div>
+        )}
+      </SidebarFooter>
     </Sidebar>
   );
 }

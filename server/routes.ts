@@ -1,10 +1,18 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateQuoteFromPrompt, getSmartSuggestions } from "./ai";
 import { randomBytes } from "crypto";
+import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema, insertAppSettingsSchema } from "@shared/schema";
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+  next();
+}
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
@@ -97,6 +105,75 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  // ── Auth ──
+
+  app.post("/api/auth/register", async (req, res) => {
+    try {
+      const { email, password, name } = req.body;
+      if (!email || !password || !name) {
+        return res.status(400).json({ error: "Email, password, and name are required" });
+      }
+      const existing = await storage.getUserByEmail(email.toLowerCase());
+      if (existing) {
+        return res.status(409).json({ error: "An account with this email already exists" });
+      }
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const user = await storage.createUser({ email: email.toLowerCase(), password: hashedPassword, name });
+      req.session.userId = user.id;
+      res.status(201).json({ id: user.id, email: user.email, name: user.name });
+    } catch (error) {
+      console.error("Register error:", error);
+      res.status(500).json({ error: "Registration failed" });
+    }
+  });
+
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { email, password } = req.body;
+      if (!email || !password) {
+        return res.status(400).json({ error: "Email and password are required" });
+      }
+      const user = await storage.getUserByEmail(email.toLowerCase());
+      if (!user) {
+        return res.status(401).json({ error: "Invalid email or password" });
+      }
+      const valid = await bcrypt.compare(password, user.password);
+      if (!valid) {
+        return res.status(401).json({ error: "Invalid email or password" });
+      }
+      req.session.userId = user.id;
+      res.json({ id: user.id, email: user.email, name: user.name });
+    } catch (error) {
+      console.error("Login error:", error);
+      res.status(500).json({ error: "Login failed" });
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    req.session.destroy(() => {
+      res.json({ ok: true });
+    });
+  });
+
+  app.get("/api/auth/me", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const user = await storage.getUserById(req.session.userId);
+    if (!user) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    res.json({ id: user.id, email: user.email, name: user.name });
+  });
+
+  // Protect all /api routes except auth and public quote endpoints
+  app.use("/api", (req, res, next) => {
+    if (req.path.startsWith("/auth/") || req.path.startsWith("/quotes/public/")) {
+      return next();
+    }
+    requireAuth(req, res, next);
+  });
 
   // ── App Settings ──
 

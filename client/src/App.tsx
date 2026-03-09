@@ -1,6 +1,6 @@
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -18,6 +18,8 @@ import BankAccounts from "@/pages/bank-accounts";
 import Profile from "@/pages/profile";
 import Customers from "@/pages/customers";
 import Settings from "@/pages/settings";
+import AuthPage from "@/pages/auth";
+import { Skeleton } from "@/components/ui/skeleton";
 
 function AppRouter() {
   return (
@@ -61,6 +63,27 @@ function AppLayout() {
   );
 }
 
+function AuthGate() {
+  const { data: user, isLoading, error } = useQuery({
+    queryKey: ["/api/auth/me"],
+    retry: false,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Skeleton className="h-12 w-48" />
+      </div>
+    );
+  }
+
+  if (error || !user) {
+    return <AuthPage onLogin={() => queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] })} />;
+  }
+
+  return <AppLayout />;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -68,7 +91,7 @@ function App() {
         <Switch>
           <Route path="/quote/:publicId" component={PublicQuote} />
           <Route>
-            <AppLayout />
+            <AuthGate />
           </Route>
         </Switch>
         <Toaster />

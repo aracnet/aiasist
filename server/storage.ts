@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { quotes, quoteViews, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings } from "@shared/schema";
+import { quotes, quoteViews, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   Conversation, Message,
@@ -8,10 +8,15 @@ import type {
   CompanyProfile, InsertCompanyProfile,
   Customer, InsertCustomer,
   AppSettings, InsertAppSettings,
+  User, InsertUser,
 } from "@shared/schema";
 import { eq, desc, ilike, or } from "drizzle-orm";
 
 export interface IStorage {
+  createUser(data: InsertUser): Promise<User>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  getUserById(id: number): Promise<User | undefined>;
+
   getAppSettings(): Promise<AppSettings | undefined>;
   upsertAppSettings(data: InsertAppSettings): Promise<AppSettings>;
 
@@ -59,6 +64,21 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  async createUser(data: InsertUser): Promise<User> {
+    const [user] = await db.insert(users).values(data).returning();
+    return user;
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email.toLowerCase()));
+    return user;
+  }
+
+  async getUserById(id: number): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
+  }
+
   async getAppSettings(): Promise<AppSettings | undefined> {
     const [settings] = await db.select().from(appSettings);
     return settings;

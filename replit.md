@@ -25,7 +25,8 @@ client/src/
     customers.tsx       - Customer CRM: corporate/individual, address, tax ID
     profile.tsx         - Company profile: name, address, contacts, logo upload
   components/
-    app-sidebar.tsx     - Navigation sidebar (Dashboard, Quotes, New Quote, Products, Customers, Bank Accounts, Profile, AI)
+    auth.tsx            - Login/Register page (email + password auth)
+    app-sidebar.tsx     - Navigation sidebar with user info and logout
     ui/                 - Shadcn UI components
 server/
   ai.ts               - Gemini AI integration
@@ -38,7 +39,8 @@ shared/
 ```
 
 ## Database Schema
-- **app_settings**: id, taxTypes (jsonb string[]), defaultCurrency, customerTags (jsonb string[])
+- **users**: id, email (unique), password (bcrypt hash), name, createdAt
+- **app_settings**: id, taxTypes (jsonb string[]), defaultCurrency, customerTags (jsonb string[]), productTags (jsonb string[])
 - **company_profile**: id, companyName, address, city, country, postalCode, phone, email, website, taxId, logoUrl (base64)
 - **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, website, linkedin, instagram, facebook, tags (jsonb string[]), notes
 - **products**: id, name, description, sku, hsCode, imageUrl (base64), productUrl, listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
