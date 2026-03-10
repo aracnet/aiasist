@@ -303,6 +303,12 @@ export default function CreateQuote() {
 
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
+      const validItems = items
+        .filter(item => item.description.trim() !== "")
+        .map(item => ({ ...item, description: item.description.trim() }));
+      if (validItems.length === 0) {
+        throw new Error("Please add at least one item with a description");
+      }
       const res = await apiRequest("POST", "/api/quotes", {
         clientName: billTo.name || clientName,
         clientEmail: billTo.email || clientEmail,
@@ -311,7 +317,7 @@ export default function CreateQuote() {
         type: quoteType,
         billTo: Object.values(billTo).some(v => v) ? billTo : null,
         shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
-        items, discount: 0, discountType: "percent", currency, notes, status,
+        items: validItems, discount: 0, discountType: "percent", currency, notes, status,
         bankAccountId,
         deliveryTerms: deliveryTerms || null,
         paymentTerms: paymentTerms || null,
