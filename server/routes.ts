@@ -207,6 +207,44 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/auth/forgot-password", async (req, res) => {
+    try {
+      await storage.deleteExpiredPasswordResetTokens();
+      const { email } = req.body;
+      if (!email) return res.status(400).json({ error: "Email is required" });
+      const user = await storage.getUserByEmail(email.toLowerCase());
+      if (!user) {
+        return res.status(404).json({ error: "No account found with this email address" });
+      }
+      const token = randomBytes(3).toString("hex").toUpperCase();
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+      await storage.createPasswordResetToken(user.id, token, expiresAt);
+      res.json({ token, message: "Reset code generated. Use this code to set your new password." });
+    } catch (error) {
+      console.error("Forgot password error:", error);
+      res.status(500).json({ error: "Failed to generate reset code" });
+    }
+  });
+
+  app.post("/api/auth/reset-password", async (req, res) => {
+    try {
+      const { token, newPassword } = req.body;
+      if (!token || !newPassword) return res.status(400).json({ error: "Token and new password are required" });
+      if (newPassword.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
+      const record = await storage.getPasswordResetToken(token.toUpperCase());
+      if (!record) return res.status(400).json({ error: "Invalid reset code" });
+      if (record.used) return res.status(400).json({ error: "This reset code has already been used" });
+      if (new Date() > record.expiresAt) return res.status(400).json({ error: "Reset code has expired. Please request a new one." });
+      const hashedPassword = await bcrypt.hash(newPassword, 10);
+      await storage.updateUser(record.userId, { password: hashedPassword });
+      await storage.markPasswordResetTokenUsed(token.toUpperCase());
+      res.json({ message: "Password reset successfully. You can now sign in." });
+    } catch (error) {
+      console.error("Reset password error:", error);
+      res.status(500).json({ error: "Failed to reset password" });
+    }
+  });
+
   // Protect all /api routes except auth and public quote endpoints
   app.use("/api", (req, res, next) => {
     if (req.path.startsWith("/auth/") || req.path.startsWith("/quotes/public/")) {

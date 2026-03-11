@@ -148,6 +148,15 @@ export const quoteComments = pgTable("quote_comments", {
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull(),
+  token: varchar("token", { length: 8 }).notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  used: boolean("used").default(false).notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
 export const conversations = pgTable("conversations", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
@@ -260,6 +269,7 @@ export type QuoteView = typeof quoteViews.$inferSelect;
 export type InsertQuoteView = z.infer<typeof insertQuoteViewSchema>;
 export type QuoteComment = typeof quoteComments.$inferSelect;
 export type InsertQuoteComment = z.infer<typeof insertQuoteCommentSchema>;
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type InsertConversation = z.infer<typeof insertConversationSchema>;
 export type Message = typeof messages.$inferSelect;

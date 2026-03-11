@@ -49,6 +49,7 @@ shared/
 - **quotes**: id, publicId, type (proforma/invoice), clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId
 - **quote_views**: id, quoteId, viewedAt, ipAddress, userAgent
 - **quote_comments**: id, quoteId, content, createdAt
+- **password_reset_tokens**: id, userId, token (6-char hex), expiresAt, used, createdAt
 - **conversations / messages**: AI chat history
 
 ## QuoteItem Interface

@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users, passwordResetTokens } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -10,8 +10,9 @@ import type {
   Customer, InsertCustomer,
   AppSettings, InsertAppSettings,
   User, InsertUser,
+  PasswordResetToken,
 } from "@shared/schema";
-import { eq, desc, ilike, or } from "drizzle-orm";
+import { eq, desc, ilike, or, lt } from "drizzle-orm";
 
 export interface IStorage {
   createUser(data: InsertUser): Promise<User>;
@@ -66,6 +67,11 @@ export interface IStorage {
   deleteConversation(id: number): Promise<void>;
   getMessagesByConversation(conversationId: number): Promise<Message[]>;
   createMessage(conversationId: number, role: string, content: string): Promise<Message>;
+
+  createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken>;
+  getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
+  markPasswordResetTokenUsed(token: string): Promise<void>;
+  deleteExpiredPasswordResetTokens(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -310,6 +316,25 @@ export class DatabaseStorage implements IStorage {
   async createMessage(conversationId: number, role: string, content: string): Promise<Message> {
     const [message] = await db.insert(messages).values({ conversationId, role, content }).returning();
     return message;
+  }
+
+  async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
+    await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId));
+    const [record] = await db.insert(passwordResetTokens).values({ userId, token, expiresAt }).returning();
+    return record;
+  }
+
+  async getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined> {
+    const [record] = await db.select().from(passwordResetTokens).where(eq(passwordResetTokens.token, token));
+    return record;
+  }
+
+  async markPasswordResetTokenUsed(token: string): Promise<void> {
+    await db.update(passwordResetTokens).set({ used: true }).where(eq(passwordResetTokens.token, token));
+  }
+
+  async deleteExpiredPasswordResetTokens(): Promise<void> {
+    await db.delete(passwordResetTokens).where(lt(passwordResetTokens.expiresAt, new Date()));
   }
 }
 
