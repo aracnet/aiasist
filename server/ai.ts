@@ -325,48 +325,85 @@ export async function processSalesNote(rawText: string): Promise<SalesNoteResult
       parts: [{
         text: `You are a CRM assistant. Today is ${now}.
 
-Parse this sales note and extract a structured summary plus any follow-up action item.
+Parse this sales note and return a JSON object.
 
 Input note: "${rawText}"
 
-Respond with ONLY a valid JSON object (no markdown, no explanation):
-{
-  "title": "Brief 5-8 word title for this note",
-  "content": "Clean, professional summary of the note (2-4 sentences)",
-  "actionItem": null or {
-    "title": "Short action title (e.g., Call NID Global with new Proforma)",
-    "description": "Description of what needs to be done",
-    "scheduledAt": "ISO 8601 datetime string for when this should happen (compute relative dates like 'next Wednesday' from today ${now})"
-  }
-}
+Step 1 — Detect if there is a follow-up action needed. Look for ANY of these signals:
+- Words like: remind, follow up, call, email, meeting, schedule, send, contact, check in
+- Any date/time reference: tomorrow, next Monday, Friday, next week, at 10am, by end of day
+- Any task: "prepare a quote", "send pricing", "review contract"
 
-Rules:
-- If no action item / follow-up / reminder is mentioned, set actionItem to null
-- scheduledAt must be a valid ISO 8601 string
+Step 2 — Return ONLY this JSON (no markdown, no explanation, no extra text):
+
+If there IS a follow-up action:
+{"title":"<5-8 word title>","content":"<2-4 sentence professional summary>","hasAction":true,"actionItem":{"title":"<short action title>","description":"<what needs to be done>","scheduledAt":"<ISO 8601 datetime, compute relative dates from ${now}>"}}
+
+If there is NO follow-up action:
+{"title":"<5-8 word title>","content":"<2-4 sentence professional summary>","hasAction":false,"actionItem":null}
+
+Important rules:
+- scheduledAt must always be a future date and a valid ISO 8601 string
+- If time is not specified, default to 09:00 local time
+- If only a day is mentioned (e.g. "next Thursday"), set time to 09:00
 - Detect language automatically (Turkish or English)
-- Always respond with ONLY the JSON object`
+- Return ONLY the raw JSON object, nothing else`
       }]
     }],
     config: { maxOutputTokens: 1024 },
   });
 
   const text = response.text || "";
-  const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
 
-  try {
-    const parsed = JSON.parse(cleaned);
-    return {
-      title: parsed.title || "Sales Note",
-      content: parsed.content || rawText,
-      actionItem: parsed.actionItem ? {
-        title: parsed.actionItem.title || "Follow-up",
-        description: parsed.actionItem.description || "",
-        scheduledAt: parsed.actionItem.scheduledAt || new Date(Date.now() + 86400000).toISOString(),
-      } : null,
-    };
-  } catch {
-    throw new Error("Failed to parse sales note. Please try again.");
+  // Try multiple extraction strategies
+  let parsed: any = null;
+
+  // Strategy 1: strip markdown fences and parse directly
+  const stripped = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+  try { parsed = JSON.parse(stripped); } catch {}
+
+  // Strategy 2: extract first {...} block
+  if (!parsed) {
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) {
+      try { parsed = JSON.parse(match[0]); } catch {}
+    }
   }
+
+  // Strategy 3: fallback — build a safe default from raw text
+  if (!parsed) {
+    const firstLine = rawText.split(/[.\n]/)[0].trim();
+    const title = firstLine.length > 60 ? firstLine.slice(0, 60) + "…" : firstLine || "Sales Note";
+    parsed = { title, content: rawText, actionItem: null };
+  }
+
+  let actionItem = parsed.actionItem ? {
+    title: parsed.actionItem.title || "Follow-up",
+    description: parsed.actionItem.description || "",
+    scheduledAt: parsed.actionItem.scheduledAt || new Date(Date.now() + 86400000).toISOString(),
+  } : null;
+
+  // Safety net: if AI missed an action item but text contains clear follow-up signals, build a basic one
+  if (!actionItem) {
+    const followUpKeywords = /\b(remind|follow.?up|call|email|meeting|schedule|kontrol|ara(y?|n)|hat.rlat|toplant|g.r.?m)\b/i;
+    const dateKeywords = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next week|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar|yarın|gelecek hafta|\d{1,2}:\d{2})\b/i;
+
+    if (followUpKeywords.test(rawText) && dateKeywords.test(rawText)) {
+      const sevenDays = new Date(Date.now() + 7 * 86400000);
+      sevenDays.setHours(9, 0, 0, 0);
+      actionItem = {
+        title: `Follow-up: ${parsed.title || "Sales Note"}`,
+        description: rawText.slice(0, 200),
+        scheduledAt: sevenDays.toISOString(),
+      };
+    }
+  }
+
+  return {
+    title: parsed.title || "Sales Note",
+    content: parsed.content || rawText,
+    actionItem,
+  };
 }
 
 export async function generateMeetingBrief(

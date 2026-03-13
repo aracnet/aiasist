@@ -19,6 +19,8 @@ import Profile from "@/pages/profile";
 import Customers from "@/pages/customers";
 import Settings from "@/pages/settings";
 import AuthPage from "@/pages/auth";
+import NotesPage from "@/pages/notes";
+import CalendarPage from "@/pages/calendar";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AppRouter() {
@@ -35,6 +37,8 @@ function AppRouter() {
       <Route path="/customers" component={Customers} />
       <Route path="/profile" component={Profile} />
       <Route path="/settings" component={Settings} />
+      <Route path="/notes" component={NotesPage} />
+      <Route path="/calendar" component={CalendarPage} />
       <Route component={NotFound} />
     </Switch>
   );

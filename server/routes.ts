@@ -931,13 +931,17 @@ export async function registerRoutes(
 
         let briefing = event.briefing;
         if (!briefing) {
-          briefing = await generateMeetingBrief(
-            event.title,
-            new Date(event.startTime),
-            customer ?? null,
-            openQuotes.map((q: any) => ({ docNumber: q.docNumber ?? null, total: String(q.total), status: q.status })),
-            recentNotes.slice(0, 3).map((n: any) => ({ title: n.title, content: n.content })),
-          );
+          try {
+            briefing = await generateMeetingBrief(
+              event.title,
+              new Date(event.startTime),
+              customer ?? null,
+              openQuotes.map((q: any) => ({ docNumber: q.docNumber ?? null, total: String(q.total), status: q.status })),
+              recentNotes.slice(0, 3).map((n: any) => ({ title: n.title, content: n.content })),
+            );
+          } catch {
+            briefing = null;
+          }
         }
 
         return { ...event, customer, openQuotes, recentNotes: recentNotes.slice(0, 3), briefing };
