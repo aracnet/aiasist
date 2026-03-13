@@ -1,0 +1,34 @@
+Implement the following 3 interconnected features using our existing tech stack.
+
+1. Actionable Smart Notes (Natural Language to DB)
+Create an AI-powered input component (e.g., a "Quick Note" text area on the Dashboard or Company Profile).
+
+Workflow: The user types or speaks a natural language note. Example: "Just finished the meeting with NID Global regarding the i-Control project. They are interested but requested a slight discount. Remind me to call them next Wednesday at 14:00 with a new Proforma Invoice."
+
+Backend Logic: Use an AI tool process_sales_note. The AI must parse this unstructured text and perform two database operations via Drizzle ORM in a single transaction:
+
+Insert the summarized text into a Notes table (linked to the respective company_id).
+
+Extract the action item (call next Wednesday at 14:00) and insert a new record into the CalendarEvents table.
+
+UI (React/Shadcn): Return a success state and display a Shadcn Toast notification: "Note saved. Follow-up added to Calendar for Next Wednesday."
+
+2. Pre-Meeting AI Briefing (Smart Dashboard Cards)
+Build a system that prepares the user for upcoming meetings.
+
+Backend Logic: Create an Express endpoint that checks the CalendarEvents table for meetings happening within the next 24 hours. When a meeting is imminent, pass the related company_id to the AI. The AI must read the company's past Notes and check for any open Proforma Invoices.
+
+UI (React/Shadcn): On the Dashboard, render a prominent "Upcoming Meeting Brief" using a Shadcn Card.
+
+Card Content Example: "Meeting with NID Global in 15 mins. Context: They have 1 open Proforma (PI2026031401). Last note: Discussed the i-Control unit discount. Suggested approach: Offer a 5% discount to close the deal."
+
+3. Proactive "Follow-up" Engine
+Create a background mechanism to prevent lost sales opportunities.
+
+Backend Logic: Implement a scheduled task (e.g., using node-cron in Express) that runs daily. It should scan the database via Drizzle for Proforma Invoices created more than 3 days ago that have NOT been converted to an Invoice.
+
+UI (React/Shadcn): Display these as "Suggested Actions" on the Dashboard. Use a clean list UI with Shadcn Badges indicating the delay (e.g., Badge variant="destructive">3 Days Pending</Badge>).
+
+Interactive AI Action: Next to each pending item, add a button: "Draft Follow-up". When clicked, the AI generates a polite, contextual WhatsApp or Email message referencing the specific Proforma Document Number and Total Amount, which the user can copy with one click.
+
+Please start by providing the updated Drizzle ORM Schema for Notes and CalendarEvents, and then proceed to the Express route for the Actionable Smart Notes feature.

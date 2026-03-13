@@ -61,20 +61,21 @@ name, contactPerson, address, city, country, postalCode, phone, email
 ## Key Features
 1. **Company Profile**: Logo upload (base64), company info for invoices
 2. **Customer CRM**: Corporate/individual records with full address details
-3. **Product Catalog**: Images, SKU, HS codes, 3-decimal pricing, stock units (Adet/Metre/Set/Kg), stock alerts
-4. **Quote Creation**: Customer autocomplete -> read-only address display, product autocomplete, per-item discount & tax, delivery terms (Incoterms), payment terms, delivery date
-5. **Bill To / Ship To**: Customer selection via autocomplete (read-only display), "same as bill to" toggle
-6. **Quote Type**: Proforma or Invoice classification, selectable at creation and detail view
-7. **Quote Comments**: Add/delete comments on individual quotes
-8. **Per-Item Pricing**: Individual discount (% or fixed) and tax rate per line item
-9. **In-App AI Assistant**: Multi-intent natural language chat (Turkish/English + voice input):
-   - Customer/company creation: "Müşteri ekle: Acme Ltd, İstanbul, info@acme.com"
-   - Product catalog addition: "Add product: Web Design Service, 5000 TRY, KDV %18"
-   - Quote generation: "Ahmet'e 3 aylık danışmanlık teklifi hazırla"
-   - Previews extracted data, user confirms and saves in one click
-10. **Public URLs / View Tracking / Client Approval**
-11. **PDF/Print**: Professional proforma with company logo, addresses, HS codes, logistics, bank info
-10. **WhatsApp Sharing / Bank Accounts / Low Stock Alerts / PWA**
+3. **Product Catalog**: Images, SKU, HS codes, 3-decimal pricing, stock units, stock alerts
+4. **Quote Creation**: Customer/product autocomplete, per-item discount & tax, Incoterms, payment terms
+5. **Quote Type**: Proforma or Invoice, selectable at creation and detail view
+6. **Quote Comments**: Add/delete comments on individual quotes
+7. **In-App AI Assistant**: Multi-intent natural language chat (Turkish/English + voice input)
+8. **Public URLs / View Tracking / Client Approval / PDF Print**
+9. **WhatsApp Sharing / Bank Accounts / Low Stock Alerts**
+10. **Actionable Smart Notes** (Dashboard): Type/speak notes → AI summarizes + extracts calendar follow-ups automatically
+    - `POST /api/notes` processes raw text via AI (title, content summary, action item extraction)
+    - Action items become calendar events in `calendar_events` table
+11. **Pre-Meeting AI Briefing** (Dashboard): Shows upcoming meetings (next 24h) with AI-generated context
+    - `GET /api/calendar-events/upcoming` returns events enriched with AI briefings, open proformas, recent notes
+12. **Proactive Follow-up Engine** (Dashboard): Shows proformas >3 days old not converted to invoice
+    - `GET /api/dashboard/follow-ups` returns overdue proformas
+    - `POST /api/ai/draft-followup` generates WhatsApp or email copy for one-click copying
 
 ## API Routes
 - `GET/POST /api/profile` - Company profile (singleton upsert)
@@ -84,7 +85,14 @@ name, contactPerson, address, city, country, postalCode, phone, email
 - `GET/POST /api/quotes`, `GET/PATCH/DELETE /api/quotes/:id`
 - `GET /api/quotes/public/:publicId`, `POST /api/quotes/public/:publicId/approve`
 - `POST /api/ai/generate-quote`, `POST /api/ai/suggestions`, `POST /api/ai/chat` (unified multi-intent)
-- `GET /api/dashboard/stats`
+- `POST /api/notes`, `GET /api/notes` - Smart sales notes with AI parsing
+- `GET /api/calendar-events`, `GET /api/calendar-events/upcoming` - Calendar events with AI briefings
+- `GET /api/dashboard/stats`, `GET /api/dashboard/follow-ups`
+- `POST /api/ai/draft-followup` - AI-generated WhatsApp/email follow-up messages
+
+## Database Tables (new)
+- `notes` (id, customer_id, title, content, raw_input, created_at)
+- `calendar_events` (id, customer_id, quote_id, note_id, title, description, start_time, end_time, briefing, created_at)
 
 ## Design Notes
 - Zoho Books-inspired theme: dark navy sidebar (`218 38% 17%`), bright blue primary (`213 72% 52%`), light gray-blue content area (`220 30% 97%`), white cards

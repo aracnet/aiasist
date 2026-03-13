@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { generateQuoteFromPrompt, getSmartSuggestions, processChatMessage } from "./ai";
+import { generateQuoteFromPrompt, getSmartSuggestions, processChatMessage, processSalesNote, generateMeetingBrief, draftFollowUpMessage } from "./ai";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -845,6 +845,146 @@ export async function registerRoutes(
     } catch (error: any) {
       console.error("Error processing chat message:", error);
       res.status(500).json({ error: error.message || "Failed to process message" });
+    }
+  });
+
+  // ── Notes ──
+
+  app.post("/api/notes", requireAuth, async (req, res) => {
+    try {
+      const { rawInput, customerId } = req.body;
+      if (!rawInput) return res.status(400).json({ error: "Note text is required" });
+
+      const parsed = await processSalesNote(rawInput);
+
+      const note = await storage.createNote({
+        title: parsed.title,
+        content: parsed.content,
+        rawInput,
+        customerId: customerId || null,
+      });
+
+      let calendarEvent = null;
+      if (parsed.actionItem) {
+        calendarEvent = await storage.createCalendarEvent({
+          title: parsed.actionItem.title,
+          description: parsed.actionItem.description,
+          startTime: new Date(parsed.actionItem.scheduledAt),
+          customerId: customerId || null,
+          noteId: note.id,
+          quoteId: null,
+          endTime: null,
+          briefing: null,
+        });
+      }
+
+      res.status(201).json({ note, calendarEvent, parsed });
+    } catch (error: any) {
+      console.error("Error creating note:", error);
+      res.status(500).json({ error: error.message || "Failed to create note" });
+    }
+  });
+
+  app.get("/api/notes", requireAuth, async (req, res) => {
+    try {
+      const customerId = req.query.customerId ? Number(req.query.customerId) : null;
+      const notesList = customerId
+        ? await storage.getNotesByCustomer(customerId)
+        : await storage.getAllNotes();
+      res.json(notesList);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch notes" });
+    }
+  });
+
+  // ── Calendar Events ──
+
+  app.get("/api/calendar-events", requireAuth, async (_req, res) => {
+    try {
+      const events = await storage.getAllCalendarEvents();
+      res.json(events);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch calendar events" });
+    }
+  });
+
+  app.get("/api/calendar-events/upcoming", requireAuth, async (req, res) => {
+    try {
+      const hours = req.query.hours ? Number(req.query.hours) : 24;
+      const events = await storage.getUpcomingCalendarEvents(hours);
+
+      const enriched = await Promise.all(events.map(async (event) => {
+        let customer = null;
+        let openQuotes: any[] = [];
+        let recentNotes: any[] = [];
+
+        if (event.customerId) {
+          customer = await storage.getCustomer(event.customerId);
+          const allQuotes = await storage.getAllQuotes();
+          openQuotes = allQuotes.filter(q =>
+            q.customerId === event.customerId &&
+            q.type === "proforma" &&
+            !["approved", "rejected"].includes(q.status)
+          );
+          recentNotes = await storage.getNotesByCustomer(event.customerId);
+        }
+
+        let briefing = event.briefing;
+        if (!briefing) {
+          briefing = await generateMeetingBrief(
+            event.title,
+            new Date(event.startTime),
+            customer ?? null,
+            openQuotes.map((q: any) => ({ docNumber: q.docNumber ?? null, total: String(q.total), status: q.status })),
+            recentNotes.slice(0, 3).map((n: any) => ({ title: n.title, content: n.content })),
+          );
+        }
+
+        return { ...event, customer, openQuotes, recentNotes: recentNotes.slice(0, 3), briefing };
+      }));
+
+      res.json(enriched);
+    } catch (error: any) {
+      console.error("Error fetching upcoming events:", error);
+      res.status(500).json({ error: "Failed to fetch upcoming events" });
+    }
+  });
+
+  // ── Follow-up Engine ──
+
+  app.get("/api/dashboard/follow-ups", requireAuth, async (req, res) => {
+    try {
+      const days = req.query.days ? Number(req.query.days) : 3;
+      const overdue = await storage.getOverdueProformas(days);
+      res.json(overdue);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch follow-ups" });
+    }
+  });
+
+  app.post("/api/ai/draft-followup", requireAuth, async (req, res) => {
+    try {
+      const { quoteId, type } = req.body;
+      if (!quoteId) return res.status(400).json({ error: "quoteId is required" });
+
+      const quote = await storage.getQuote(quoteId);
+      if (!quote) return res.status(404).json({ error: "Quote not found" });
+
+      const message = await draftFollowUpMessage(
+        {
+          docNumber: quote.docNumber,
+          total: quote.total,
+          currency: quote.currency,
+          clientName: quote.clientName,
+          createdAt: quote.createdAt.toISOString(),
+        },
+        type === "email" ? "email" : "whatsapp",
+      );
+
+      res.json({ message });
+    } catch (error: any) {
+      console.error("Error drafting follow-up:", error);
+      res.status(500).json({ error: error.message || "Failed to draft follow-up" });
     }
   });
 

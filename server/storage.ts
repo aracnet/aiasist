@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users, passwordResetTokens } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users, passwordResetTokens, notes, calendarEvents } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -11,8 +11,10 @@ import type {
   AppSettings, InsertAppSettings,
   User, InsertUser,
   PasswordResetToken,
+  Note, InsertNote,
+  CalendarEvent, InsertCalendarEvent,
 } from "@shared/schema";
-import { eq, desc, ilike, or, lt } from "drizzle-orm";
+import { eq, desc, ilike, or, lt, gte, and, lte } from "drizzle-orm";
 
 export interface IStorage {
   createUser(data: InsertUser): Promise<User>;
@@ -60,6 +62,16 @@ export interface IStorage {
   getDefaultBankAccount(): Promise<BankAccount | undefined>;
   updateBankAccount(id: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined>;
   deleteBankAccount(id: number): Promise<void>;
+
+  createNote(data: InsertNote): Promise<Note>;
+  getNotesByCustomer(customerId: number): Promise<Note[]>;
+  getAllNotes(): Promise<Note[]>;
+
+  createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent>;
+  getUpcomingCalendarEvents(withinHours?: number): Promise<CalendarEvent[]>;
+  getAllCalendarEvents(): Promise<CalendarEvent[]>;
+
+  getOverdueProformas(olderThanDays: number): Promise<Quote[]>;
 
   getConversation(id: number): Promise<Conversation | undefined>;
   getAllConversations(): Promise<Conversation[]>;
@@ -290,6 +302,47 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBankAccount(id: number): Promise<void> {
     await db.delete(bankAccounts).where(eq(bankAccounts.id, id));
+  }
+
+  async createNote(data: InsertNote): Promise<Note> {
+    const [note] = await db.insert(notes).values(data).returning();
+    return note;
+  }
+
+  async getNotesByCustomer(customerId: number): Promise<Note[]> {
+    return db.select().from(notes).where(eq(notes.customerId, customerId)).orderBy(desc(notes.createdAt));
+  }
+
+  async getAllNotes(): Promise<Note[]> {
+    return db.select().from(notes).orderBy(desc(notes.createdAt));
+  }
+
+  async createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent> {
+    const [event] = await db.insert(calendarEvents).values(data).returning();
+    return event;
+  }
+
+  async getUpcomingCalendarEvents(withinHours: number = 24): Promise<CalendarEvent[]> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() + withinHours * 60 * 60 * 1000);
+    return db.select().from(calendarEvents)
+      .where(and(gte(calendarEvents.startTime, now), lte(calendarEvents.startTime, cutoff)))
+      .orderBy(calendarEvents.startTime);
+  }
+
+  async getAllCalendarEvents(): Promise<CalendarEvent[]> {
+    return db.select().from(calendarEvents).orderBy(calendarEvents.startTime);
+  }
+
+  async getOverdueProformas(olderThanDays: number): Promise<Quote[]> {
+    const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
+    return db.select().from(quotes)
+      .where(and(
+        eq(quotes.type, "proforma"),
+        lt(quotes.createdAt, cutoff),
+        or(eq(quotes.status, "draft"), eq(quotes.status, "sent"), eq(quotes.status, "viewed"))!
+      ))
+      .orderBy(quotes.createdAt);
   }
 
   async getConversation(id: number): Promise<Conversation | undefined> {

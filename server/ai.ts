@@ -306,6 +306,131 @@ export async function processChatMessage(
   }
 }
 
+export interface SalesNoteResult {
+  title: string;
+  content: string;
+  actionItem: {
+    title: string;
+    description: string;
+    scheduledAt: string;
+  } | null;
+}
+
+export async function processSalesNote(rawText: string): Promise<SalesNoteResult> {
+  const now = new Date().toISOString();
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: [{
+      role: "user",
+      parts: [{
+        text: `You are a CRM assistant. Today is ${now}.
+
+Parse this sales note and extract a structured summary plus any follow-up action item.
+
+Input note: "${rawText}"
+
+Respond with ONLY a valid JSON object (no markdown, no explanation):
+{
+  "title": "Brief 5-8 word title for this note",
+  "content": "Clean, professional summary of the note (2-4 sentences)",
+  "actionItem": null or {
+    "title": "Short action title (e.g., Call NID Global with new Proforma)",
+    "description": "Description of what needs to be done",
+    "scheduledAt": "ISO 8601 datetime string for when this should happen (compute relative dates like 'next Wednesday' from today ${now})"
+  }
+}
+
+Rules:
+- If no action item / follow-up / reminder is mentioned, set actionItem to null
+- scheduledAt must be a valid ISO 8601 string
+- Detect language automatically (Turkish or English)
+- Always respond with ONLY the JSON object`
+      }]
+    }],
+    config: { maxOutputTokens: 1024 },
+  });
+
+  const text = response.text || "";
+  const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return {
+      title: parsed.title || "Sales Note",
+      content: parsed.content || rawText,
+      actionItem: parsed.actionItem ? {
+        title: parsed.actionItem.title || "Follow-up",
+        description: parsed.actionItem.description || "",
+        scheduledAt: parsed.actionItem.scheduledAt || new Date(Date.now() + 86400000).toISOString(),
+      } : null,
+    };
+  } catch {
+    throw new Error("Failed to parse sales note. Please try again.");
+  }
+}
+
+export async function generateMeetingBrief(
+  eventTitle: string,
+  startTime: Date,
+  customer: { name: string } | null,
+  openQuotes: Array<{ docNumber: string | null; total: string; status: string }>,
+  recentNotes: Array<{ title: string; content: string }>,
+): Promise<string> {
+  const minutesUntil = Math.round((startTime.getTime() - Date.now()) / 60000);
+  const timeLabel = minutesUntil <= 0 ? "now" : minutesUntil < 60 ? `in ${minutesUntil} minutes` : `in ${Math.round(minutesUntil / 60)} hours`;
+
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: [{
+      role: "user",
+      parts: [{
+        text: `You are a sales briefing assistant. Generate a concise pre-meeting briefing card.
+
+Meeting: ${eventTitle}
+Time: ${timeLabel}
+Customer: ${customer?.name || "Unknown"}
+Open Proforma Invoices: ${openQuotes.length > 0 ? openQuotes.map(q => `${q.docNumber || "Draft"} (${q.total})`).join(", ") : "None"}
+Recent Notes: ${recentNotes.length > 0 ? recentNotes.map(n => `"${n.title}: ${n.content}"`).join(" | ") : "None"}
+
+Write a brief (2-3 sentence) meeting context + 1 suggested approach. Be specific and actionable. Output plain text, no markdown.`
+      }]
+    }],
+    config: { maxOutputTokens: 512 },
+  });
+
+  return response.text?.trim() || "Review recent communications before the meeting.";
+}
+
+export async function draftFollowUpMessage(
+  quote: { docNumber: string | null; total: string; currency: string | null; clientName: string; createdAt: string },
+  type: "whatsapp" | "email",
+): Promise<string> {
+  const daysAgo = Math.floor((Date.now() - new Date(quote.createdAt).getTime()) / 86400000);
+
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: [{
+      role: "user",
+      parts: [{
+        text: `You are a professional sales follow-up assistant.
+
+Draft a polite, warm follow-up ${type === "whatsapp" ? "WhatsApp message" : "email"} for:
+- Client: ${quote.clientName}
+- Document: ${quote.docNumber || "Proforma Invoice"}
+- Total: ${Number(quote.total).toLocaleString()} ${quote.currency}
+- Sent: ${daysAgo} days ago
+
+${type === "email" ? "Include a brief subject line on the first line, then blank line, then body." : "Keep it conversational and brief (2-3 short paragraphs)."}
+
+Be professional but friendly. Reference the specific document number and amount. Offer to answer questions or discuss further. Output only the message text, no extra explanation.`
+      }]
+    }],
+    config: { maxOutputTokens: 512 },
+  });
+
+  return response.text?.trim() || "";
+}
+
 export async function getSmartSuggestions(previousQuotes: any[], partialInput: string): Promise<string[]> {
   const context = previousQuotes.slice(0, 5).map(q => ({
     client: q.clientName,
