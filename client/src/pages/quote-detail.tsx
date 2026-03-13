@@ -7,14 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Send, Share2, Download, Trash2, Eye, CheckCircle, Clock, Copy,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, Plus, X, Receipt,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, Plus, X, Receipt, ExternalLink,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
-import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment } from "@shared/schema";
+import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
 
 function statusColor(status: string) {
   switch (status) {
@@ -57,6 +58,7 @@ export default function QuoteDetail() {
   const { toast } = useToast();
   const id = params?.id;
   const [newComment, setNewComment] = useState("");
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false);
 
   const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
     queryKey: ["/api/quotes", id],
@@ -66,6 +68,10 @@ export default function QuoteDetail() {
   const { data: comments = [] } = useQuery<QuoteComment[]>({
     queryKey: ["/api/quotes", id, "comments"],
     enabled: !!id,
+  });
+
+  const { data: profile } = useQuery<CompanyProfile | null>({
+    queryKey: ["/api/profile"],
   });
 
   const updateMutation = useMutation({
@@ -158,28 +164,105 @@ export default function QuoteDetail() {
   const globalDiscount = Number(quote.discount || 0);
   const total = Number(quote.total);
 
-  const shareWhatsApp = () => {
-    const message = encodeURIComponent(
-      `Hello ${quote.clientName},\n\nPlease find your quote here:\n${publicUrl}\n\nTotal: ${total.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${quote.currency}\n\nThank you for your business!`
-    );
-    window.open(`https://wa.me/?text=${message}`, "_blank");
+  const quoteTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma Invoice";
+  const companyName = profile?.companyName || "QuoteAI";
+  const docNum = quote.docNumber || `#${quote.id}`;
+  const totalStr = total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const buildHtmlEmail = () => `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${quoteTypeLabel} — ${docNum}</title></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;background:#f1f5f9;">
+    <tr><td align="center">
+      <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:10px;border:1px solid #e2e8f0;overflow:hidden;">
+        <tr><td style="background:#1d4ed8;padding:28px 36px;">
+          <p style="margin:0;font-size:11px;font-weight:600;letter-spacing:1.5px;color:#bfdbfe;text-transform:uppercase;">${quoteTypeLabel}</p>
+          <p style="margin:6px 0 0;font-size:20px;font-weight:700;color:#ffffff;">${docNum}</p>
+        </td></tr>
+        <tr><td style="padding:32px 36px;">
+          <p style="margin:0 0 8px;font-size:15px;color:#0f172a;">Dear <strong>${quote.clientName}</strong>,</p>
+          <p style="margin:0 0 24px;font-size:14px;color:#475569;line-height:1.7;">Please find your ${quoteTypeLabel.toLowerCase()} document ready for your review. You can view all details, approve the document, and download a PDF copy directly from the link below.</p>
+          <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:28px;">
+            <tr><td style="padding:20px 24px;">
+              <table width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="font-size:12px;color:#94a3b8;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;padding-bottom:12px;">Document Details</td>
+                </tr>
+                <tr>
+                  <td style="font-size:13px;color:#64748b;padding-bottom:6px;">Document No</td>
+                  <td style="font-size:13px;color:#0f172a;font-weight:600;text-align:right;padding-bottom:6px;">${docNum}</td>
+                </tr>
+                ${quote.deliveryTerms && quote.deliveryTerms !== "none" ? `<tr><td style="font-size:13px;color:#64748b;padding-bottom:6px;">Delivery Terms</td><td style="font-size:13px;color:#0f172a;font-weight:600;text-align:right;padding-bottom:6px;">${quote.deliveryTerms}</td></tr>` : ""}
+                ${quote.deliveryDate ? `<tr><td style="font-size:13px;color:#64748b;padding-bottom:6px;">Delivery Date</td><td style="font-size:13px;color:#0f172a;font-weight:600;text-align:right;padding-bottom:6px;">${quote.deliveryDate}</td></tr>` : ""}
+                <tr>
+                  <td style="font-size:13px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;">Total Amount</td>
+                  <td style="font-size:18px;color:#1d4ed8;font-weight:700;text-align:right;border-top:1px solid #e2e8f0;padding-top:12px;">${totalStr} ${quote.currency}</td>
+                </tr>
+              </table>
+            </td></tr>
+          </table>
+          <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
+            <tr><td align="center">
+              <a href="${publicUrl}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;padding:14px 40px;border-radius:7px;font-size:15px;font-weight:700;letter-spacing:0.2px;">View Document</a>
+            </td></tr>
+          </table>
+          <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center;line-height:1.6;">
+            If the button does not work, copy and paste this link into your browser:<br>
+            <a href="${publicUrl}" style="color:#1d4ed8;word-break:break-all;font-size:11px;">${publicUrl}</a>
+          </p>
+        </td></tr>
+        <tr><td style="border-top:1px solid #e2e8f0;padding:16px 36px;background:#f8fafc;">
+          <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center;">Kind regards &mdash; <strong style="color:#475569;">${companyName}</strong></p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+
+  const handleCopyHtml = async () => {
+    await navigator.clipboard.writeText(buildHtmlEmail());
+    toast({ title: "HTML copied to clipboard", description: "Paste it into your email editor." });
   };
 
-  const sendEmail = () => {
+  const handleOpenEmailClient = () => {
     const to = quote.clientEmail || "";
-    const subject = encodeURIComponent(`Quote #${quote.id} - ${quote.clientName}`);
+    const subject = encodeURIComponent(`${quoteTypeLabel} ${docNum} — ${quote.clientName}`);
     const body = encodeURIComponent(
-      `Dear ${quote.clientName},\n\nPlease find your quotation details at the link below:\n${publicUrl}\n\nQuote Total: ${total.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${quote.currency}\n\nYou can review, approve, or download the PDF directly from the link above.\n\nBest regards`
+      `Dear ${quote.clientName},\n\nPlease find your ${quoteTypeLabel.toLowerCase()} document ready for review.\n\nDocument No: ${docNum}\nTotal Amount: ${totalStr} ${quote.currency}${quote.deliveryDate ? `\nDelivery Date: ${quote.deliveryDate}` : ""}\n\nView and approve your document here:\n${publicUrl}\n\nKind regards,\n${companyName}`
     );
     window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
   };
+
+  const shareWhatsApp = () => {
+    const lines = [
+      `📄 *${quoteTypeLabel} — ${docNum}*`,
+      ``,
+      `Dear *${quote.clientName}*,`,
+      ``,
+      `Your ${quoteTypeLabel.toLowerCase()} document has been prepared and is ready for your review.`,
+      ``,
+      `*Document No:* ${docNum}`,
+      `*Total Amount:* ${totalStr} ${quote.currency}`,
+      ...(quote.deliveryTerms && quote.deliveryTerms !== "none" ? [`*Delivery Terms:* ${quote.deliveryTerms}`] : []),
+      ...(quote.deliveryDate ? [`*Delivery Date:* ${quote.deliveryDate}`] : []),
+      ``,
+      `Please use the link below to view, approve, or download your document as PDF:`,
+      ``,
+      publicUrl,
+      ``,
+      `Kind regards,`,
+      `*${companyName}*`,
+    ];
+    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
+  };
+
+  const sendEmail = () => setEmailDialogOpen(true);
 
   const copyLink = () => {
     navigator.clipboard.writeText(publicUrl);
     toast({ title: "Link copied to clipboard" });
   };
-
-  const quoteTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma";
 
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto pb-8">
@@ -502,6 +585,35 @@ export default function QuoteDetail() {
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
+        <DialogContent className="max-w-2xl w-full">
+          <DialogHeader>
+            <DialogTitle>Email Template</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Copy the HTML below and paste it into your email editor, or open your email client with a plain-text version.
+          </p>
+          <div className="border rounded-lg overflow-hidden" style={{ height: 360 }}>
+            <iframe
+              srcDoc={buildHtmlEmail()}
+              title="Email Preview"
+              className="w-full h-full border-0"
+              sandbox="allow-same-origin"
+            />
+          </div>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button variant="outline" onClick={handleOpenEmailClient} data-testid="button-open-email-client" className="gap-2">
+              <ExternalLink className="w-4 h-4" />
+              Open Email App
+            </Button>
+            <Button onClick={handleCopyHtml} data-testid="button-copy-html-email" className="gap-2">
+              <Copy className="w-4 h-4" />
+              Copy HTML
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
