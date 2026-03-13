@@ -170,9 +170,12 @@ export default function BankAccounts() {
   };
 
   return (
-    <div className="p-4 space-y-4 max-w-4xl mx-auto">
+    <div className="p-6 md:p-8 space-y-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold" data-testid="text-bank-title">Bank Accounts</h1>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-bank-title">Bank Accounts</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">Payment information for your invoices</p>
+        </div>
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditAccount(undefined); }}>
           <DialogTrigger asChild>
             <Button size="sm" data-testid="button-add-bank">
@@ -233,18 +236,21 @@ export default function BankAccounts() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">{[1, 2].map(i => <Skeleton key={i} className="h-24 w-full" />)}</div>
+        <div className="space-y-2.5">{[1, 2].map(i => <Skeleton key={i} className="h-24 w-full rounded-lg" />)}</div>
       ) : filtered.length === 0 ? (
         <Card>
-          <CardContent className="p-8 text-center">
-            <Landmark className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-            <p className="text-muted-foreground">No bank accounts found.</p>
+          <CardContent className="p-12 text-center">
+            <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
+              <Landmark className="w-7 h-7 text-muted-foreground" />
+            </div>
+            <p className="font-medium mb-1">No bank accounts found</p>
+            <p className="text-sm text-muted-foreground">Add a bank account to include payment info in your documents.</p>
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {filtered.map(acc => (
-            <Card key={acc.id}>
+            <Card key={acc.id} className="transition-all duration-200 hover:shadow-md">
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">

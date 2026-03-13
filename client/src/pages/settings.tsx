@@ -164,8 +164,11 @@ export default function Settings() {
   }
 
   return (
-    <div className="p-4 space-y-6 max-w-2xl mx-auto pb-8">
-      <h1 className="text-2xl font-bold" data-testid="text-settings-title">Settings</h1>
+    <div className="p-6 md:p-8 space-y-8 max-w-2xl mx-auto pb-8">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight" data-testid="text-settings-title">Settings</h1>
+        <p className="text-sm text-muted-foreground mt-0.5">Manage your company profile and app preferences</p>
+      </div>
 
       <section className="space-y-4">
         <div className="flex items-center justify-between">

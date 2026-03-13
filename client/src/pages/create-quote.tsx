@@ -339,7 +339,7 @@ export default function CreateQuote() {
   });
 
   return (
-    <div className="p-4 space-y-4 max-w-4xl mx-auto">
+    <div className="p-6 md:p-8 space-y-5 max-w-4xl mx-auto">
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" onClick={() => navigate("/quotes")} data-testid="button-back">
           <ArrowLeft className="w-4 h-4" />

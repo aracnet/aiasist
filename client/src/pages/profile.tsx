@@ -74,8 +74,11 @@ export default function Profile() {
   }
 
   return (
-    <div className="p-4 space-y-4 max-w-2xl mx-auto pb-8">
-      <h1 className="text-2xl font-bold" data-testid="text-profile-title">My Profile</h1>
+    <div className="p-6 md:p-8 space-y-6 max-w-2xl mx-auto pb-8">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight" data-testid="text-profile-title">My Profile</h1>
+        <p className="text-sm text-muted-foreground mt-0.5">Manage your account and security settings</p>
+      </div>
 
       <Card>
         <CardHeader>

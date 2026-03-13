@@ -340,9 +340,12 @@ export default function Products() {
   };
 
   return (
-    <div className="p-4 space-y-4 max-w-4xl mx-auto">
+    <div className="p-6 md:p-8 space-y-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold" data-testid="text-products-title">Products & Services</h1>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-products-title">Products & Services</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">Your product catalog and inventory</p>
+        </div>
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditProduct(undefined); }}>
           <DialogTrigger asChild>
             <Button size="sm" data-testid="button-add-product">
@@ -415,18 +418,21 @@ export default function Products() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-24 w-full" />)}</div>
+        <div className="space-y-2.5">{[1, 2, 3].map(i => <Skeleton key={i} className="h-24 w-full rounded-lg" />)}</div>
       ) : filtered.length === 0 ? (
         <Card>
-          <CardContent className="p-8 text-center">
-            <Package className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-            <p className="text-muted-foreground">No products found.</p>
+          <CardContent className="p-12 text-center">
+            <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
+              <Package className="w-7 h-7 text-muted-foreground" />
+            </div>
+            <p className="font-medium mb-1">No products found</p>
+            <p className="text-sm text-muted-foreground">Add your first product or service.</p>
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {filtered.map(product => (
-            <Card key={product.id}>
+            <Card key={product.id} className="transition-all duration-200 hover:shadow-md">
               <CardContent className="p-4">
                 <div className="flex items-start gap-3">
                   {product.imageUrl ? (
