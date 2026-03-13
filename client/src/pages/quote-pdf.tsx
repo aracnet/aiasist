@@ -69,7 +69,7 @@ export default function QuotePDF() {
         <Button variant="ghost" size="icon" onClick={() => navigate(`/quotes/${id}`)} data-testid="button-back-pdf">
           <ArrowLeft className="w-4 h-4" />
         </Button>
-        <h1 className="text-xl font-bold flex-1">Proforma Invoice</h1>
+        <h1 className="text-xl font-bold flex-1">{quote.type === "invoice" ? "Invoice" : "Proforma Invoice"}</h1>
         <Button onClick={() => window.print()} data-testid="button-print-pdf">
           <Download className="w-4 h-4 mr-1" />
           Print / Save PDF
@@ -84,7 +84,7 @@ export default function QuotePDF() {
                 <img src={profile.logoUrl} alt="" className="h-14 w-auto max-w-[120px] object-contain" />
               )}
               <div>
-                <h1 className="text-2xl font-bold text-gray-900">PROFORMA INVOICE</h1>
+                <h1 className="text-2xl font-bold text-gray-900">{quote.type === "invoice" ? "INVOICE" : "PROFORMA INVOICE"}</h1>
                 {profile?.companyName && <p className="font-medium mt-1">{profile.companyName}</p>}
                 {profile?.address && <p className="text-sm text-gray-500">{profile.address}</p>}
                 {(profile?.city || profile?.country) && (
@@ -96,7 +96,7 @@ export default function QuotePDF() {
               </div>
             </div>
             <div className="text-right">
-              <p className="text-sm text-gray-500">Quote #{quote.id}</p>
+              <p className="text-sm font-mono font-semibold text-gray-800" data-testid="text-pdf-docnumber">{quote.docNumber || `#${quote.id}`}</p>
               <p className="font-medium">{new Date(quote.createdAt).toLocaleDateString()}</p>
               {quote.status === "approved" && quote.approvedAt && (
                 <>
@@ -216,38 +216,32 @@ export default function QuotePDF() {
 
         {bankAccount && (
           <div className="mt-8 pt-4 border-t border-gray-200">
-            <p className="text-sm text-gray-500 uppercase tracking-wider mb-3">Payment Information</p>
-            <div className="bg-gray-50 rounded-md p-4">
-              <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
-                <div>
-                  <span className="text-gray-500">Bank</span>
-                  <p className="font-medium">{bankAccount.bankName}</p>
+            <p className="text-sm text-gray-500 uppercase tracking-wider mb-2">Payment Information</p>
+            <div className="bg-gray-50 rounded-md p-3 inline-block min-w-[260px] max-w-sm">
+              <div className="space-y-1 text-sm">
+                <div className="flex gap-2">
+                  <span className="text-gray-500 w-20 flex-shrink-0">Bank</span>
+                  <span className="font-medium">{bankAccount.bankName}{bankAccount.branchName ? ` / ${bankAccount.branchName}` : ""}</span>
                 </div>
-                {bankAccount.branchName && (
-                  <div>
-                    <span className="text-gray-500">Branch</span>
-                    <p className="font-medium">{bankAccount.branchName}</p>
-                  </div>
-                )}
-                <div className="col-span-2">
-                  <span className="text-gray-500">IBAN</span>
-                  <p className="font-medium font-mono">{bankAccount.iban}</p>
+                <div className="flex gap-2">
+                  <span className="text-gray-500 w-20 flex-shrink-0">IBAN</span>
+                  <span className="font-medium font-mono break-all">{bankAccount.iban}</span>
                 </div>
                 {bankAccount.swiftCode && (
-                  <div>
-                    <span className="text-gray-500">SWIFT</span>
-                    <p className="font-medium font-mono">{bankAccount.swiftCode}</p>
+                  <div className="flex gap-2">
+                    <span className="text-gray-500 w-20 flex-shrink-0">SWIFT</span>
+                    <span className="font-medium font-mono">{bankAccount.swiftCode}</span>
                   </div>
                 )}
                 {bankAccount.accountNumber && (
-                  <div>
-                    <span className="text-gray-500">Account No</span>
-                    <p className="font-medium">{bankAccount.accountNumber}</p>
+                  <div className="flex gap-2">
+                    <span className="text-gray-500 w-20 flex-shrink-0">Account</span>
+                    <span className="font-medium">{bankAccount.accountNumber}</span>
                   </div>
                 )}
-                <div>
-                  <span className="text-gray-500">Currency</span>
-                  <p className="font-medium">{bankAccount.currency}</p>
+                <div className="flex gap-2">
+                  <span className="text-gray-500 w-20 flex-shrink-0">Currency</span>
+                  <span className="font-medium">{bankAccount.currency}</span>
                 </div>
               </div>
             </div>
@@ -262,7 +256,10 @@ export default function QuotePDF() {
         )}
 
         <div className="mt-12 pt-4 border-t border-gray-200 text-center text-xs text-gray-400">
-          <p>This is a proforma invoice and is not a demand for payment.</p>
+          {quote.type === "invoice"
+            ? <p>This is an official invoice. Please retain for your records.</p>
+            : <p>This is a proforma invoice and is not a demand for payment.</p>
+          }
         </div>
       </div>
     </div>

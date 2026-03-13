@@ -66,6 +66,7 @@ const createQuoteBody = z.object({
   deliveryTerms: z.string().nullable().optional(),
   paymentTerms: z.string().nullable().optional(),
   deliveryDate: z.string().nullable().optional(),
+  docNumber: z.string().max(16).nullable().optional(),
   subtotal: z.number().optional(),
   taxTotal: z.number().optional(),
   total: z.number().optional(),
@@ -73,6 +74,15 @@ const createQuoteBody = z.object({
 
 function generatePublicId(): string {
   return randomBytes(6).toString("hex");
+}
+
+async function generateDocNumber(type: string): Promise<string> {
+  const today = new Date();
+  const dateStr = today.toISOString().slice(0, 10).replace(/-/g, "");
+  const docType = type === "invoice" ? "INV" : "PRF";
+  const prefix = type === "invoice" ? "I" : "PI";
+  const seq = await storage.getNextDocumentSequence(docType, dateStr);
+  return `${prefix}${dateStr}${String(seq).padStart(3, "0")}`;
 }
 
 function calculateQuoteTotals(items: any[], globalDiscount = 0, globalDiscountType = "percent") {
@@ -404,7 +414,7 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
-      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = parsed.data;
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber: reqDocNumber } = parsed.data;
 
       const { subtotal, taxTotal, total } = calculateQuoteTotals(items, discount, discountType);
 
@@ -414,9 +424,13 @@ export async function registerRoutes(
         if (defaultBank) resolvedBankId = defaultBank.id;
       }
 
+      const resolvedType = type || "proforma";
+      const autoDocNumber = reqDocNumber || await generateDocNumber(resolvedType);
+
       const quote = await storage.createQuote({
         publicId: generatePublicId(),
-        type: type || "proforma",
+        type: resolvedType,
+        docNumber: autoDocNumber,
         clientName,
         clientEmail: clientEmail || null,
         clientPhone: clientPhone || null,
@@ -466,9 +480,10 @@ export async function registerRoutes(
   app.patch("/api/quotes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate } = req.body;
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber } = req.body;
 
       const updateData: any = {};
+      if (docNumber !== undefined) updateData.docNumber = docNumber || null;
       if (clientName !== undefined) updateData.clientName = clientName;
       if (clientEmail !== undefined) updateData.clientEmail = clientEmail;
       if (clientPhone !== undefined) updateData.clientPhone = clientPhone;
@@ -530,6 +545,21 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting quote:", error);
       res.status(500).json({ error: "Failed to delete quote" });
+    }
+  });
+
+  app.post("/api/quotes/:id/convert-to-invoice", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const quote = await storage.getQuote(id);
+      if (!quote) return res.status(404).json({ error: "Document not found" });
+      if (quote.type === "invoice") return res.status(400).json({ error: "Already an invoice" });
+      const invoiceNumber = await generateDocNumber("invoice");
+      const updated = await storage.updateQuote(id, { type: "invoice", docNumber: invoiceNumber });
+      res.json(updated);
+    } catch (error) {
+      console.error("Error converting to invoice:", error);
+      res.status(500).json({ error: "Failed to convert to invoice" });
     }
   });
 

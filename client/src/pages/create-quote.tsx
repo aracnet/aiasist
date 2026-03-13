@@ -157,6 +157,7 @@ export default function CreateQuote() {
   const TAX_OPTIONS = taxTypes.map(label => ({ label, rate: parseTaxRate(label) }));
 
   const [quoteType, setQuoteType] = useState("proforma");
+  const [docNumber, setDocNumber] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [clientPhone, setClientPhone] = useState("");
@@ -315,6 +316,7 @@ export default function CreateQuote() {
         clientPhone: billTo.phone || clientPhone,
         customerId,
         type: quoteType,
+        docNumber: docNumber.trim() || undefined,
         billTo: Object.values(billTo).some(v => v) ? billTo : null,
         shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
         items: validItems, discount: 0, discountType: "percent", currency, notes, status,
@@ -328,7 +330,7 @@ export default function CreateQuote() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
-      toast({ title: "Quote created successfully" });
+      toast({ title: "Document created successfully" });
       navigate(`/quotes/${data.id}`);
     },
     onError: (error: Error) => {
@@ -342,8 +344,19 @@ export default function CreateQuote() {
         <Button variant="ghost" size="icon" onClick={() => navigate("/quotes")} data-testid="button-back">
           <ArrowLeft className="w-4 h-4" />
         </Button>
-        <h1 className="text-2xl font-bold" data-testid="text-create-title">New Quote</h1>
-        <div className="ml-auto">
+        <h1 className="text-2xl font-bold" data-testid="text-create-title">New Document</h1>
+        <div className="ml-auto flex items-center gap-2">
+          <div className="flex flex-col items-end">
+            <Input
+              value={docNumber}
+              onChange={e => setDocNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16))}
+              placeholder={quoteType === "invoice" ? "IYYYYMMDDXXX" : "PIYYYYMMDDXXX"}
+              className="w-44 h-9 text-sm font-mono"
+              maxLength={16}
+              data-testid="input-doc-number"
+            />
+            <span className="text-xs text-muted-foreground mt-0.5">Leave blank to auto-generate</span>
+          </div>
           <Select value={quoteType} onValueChange={setQuoteType}>
             <SelectTrigger className="w-36" data-testid="select-quote-type">
               <SelectValue />

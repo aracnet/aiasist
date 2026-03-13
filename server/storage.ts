@@ -1,4 +1,4 @@
-import { db } from "./db";
+import { db, pool } from "./db";
 import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users, passwordResetTokens } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
@@ -72,6 +72,8 @@ export interface IStorage {
   getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
   markPasswordResetTokenUsed(token: string): Promise<void>;
   deleteExpiredPasswordResetTokens(): Promise<void>;
+
+  getNextDocumentSequence(docType: string, date: string): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -335,6 +337,18 @@ export class DatabaseStorage implements IStorage {
 
   async deleteExpiredPasswordResetTokens(): Promise<void> {
     await db.delete(passwordResetTokens).where(lt(passwordResetTokens.expiresAt, new Date()));
+  }
+
+  async getNextDocumentSequence(docType: string, date: string): Promise<number> {
+    const result = await pool.query(
+      `INSERT INTO document_sequences (doc_type, date, sequence)
+       VALUES ($1, $2, 1)
+       ON CONFLICT (doc_type, date)
+       DO UPDATE SET sequence = document_sequences.sequence + 1
+       RETURNING sequence`,
+      [docType, date]
+    );
+    return result.rows[0].sequence;
   }
 }
 

@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Send, Share2, Download, Trash2, Eye, CheckCircle, Clock, Copy,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, Plus, X,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, Plus, X, Receipt,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment } from "@shared/schema";
@@ -87,8 +87,23 @@ export default function QuoteDetail() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
-      toast({ title: "Quote deleted" });
+      toast({ title: "Document deleted" });
       navigate("/quotes");
+    },
+  });
+
+  const convertMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/quotes/${id}/convert-to-invoice`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
+      toast({ title: "Converted to invoice successfully" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
 
@@ -174,7 +189,9 @@ export default function QuoteDetail() {
         </Button>
         <div className="flex-1 min-w-0">
           <h1 className="text-xl font-bold truncate" data-testid="text-detail-client">{quote.clientName}</h1>
-          <p className="text-sm text-muted-foreground">{quoteTypeLabel} #{quote.id}</p>
+          <p className="text-sm text-muted-foreground font-mono" data-testid="text-detail-docnumber">
+            {quote.docNumber || `${quoteTypeLabel} #${quote.id}`}
+          </p>
         </div>
         <Badge variant="outline" data-testid="badge-quote-type">{quoteTypeLabel}</Badge>
         <Badge variant={statusColor(quote.status)} data-testid="badge-detail-status">
@@ -234,11 +251,23 @@ export default function QuoteDetail() {
           <Download className="w-4 h-4 mr-1" />
           PDF
         </Button>
+        {quote.type === "proforma" && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => convertMutation.mutate()}
+            disabled={convertMutation.isPending}
+            data-testid="button-convert-to-invoice"
+          >
+            <Receipt className="w-4 h-4 mr-1" />
+            {convertMutation.isPending ? "Converting..." : "Convert to Invoice"}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="destructive"
           onClick={() => {
-            if (confirm("Delete this quote?")) deleteMutation.mutate();
+            if (confirm("Delete this document?")) deleteMutation.mutate();
           }}
           disabled={deleteMutation.isPending}
           data-testid="button-delete-quote"

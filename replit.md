@@ -1,7 +1,7 @@
 # QuoteAI - AI-Powered Quote & Invoice Application
 
 ## Overview
-A full-stack, mobile-first AI-Powered Quote & Invoice application. Features company profile management, customer CRM, product catalog with stock tracking, and comprehensive quote/invoice creation with per-item pricing, tax, discounts, delivery terms, and bank account integration.
+A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application. Features company profile management, customer CRM, product catalog with stock tracking, and comprehensive proforma/invoice creation with per-item pricing, tax, discounts, delivery terms, and bank account integration. Includes auto-generated document numbering (PI-prefixed for proformas, I-prefixed for invoices) with daily-resetting counters, and one-click conversion from proforma to invoice.
 
 ## Tech Stack
 - **Frontend**: React SPA with Wouter routing, Tailwind CSS, Shadcn UI, Lucide Icons
@@ -14,10 +14,10 @@ A full-stack, mobile-first AI-Powered Quote & Invoice application. Features comp
 client/src/
   pages/
     dashboard.tsx       - Stats cards, recent activity, low-stock alerts
-    quotes.tsx          - Quote list with search and status filtering
-    create-quote.tsx    - Quote creation: customer search, bill/ship to, product autocomplete, per-item discount/tax, delivery/payment terms
-    quote-detail.tsx    - Single quote view with addresses, terms, actions
-    quote-pdf.tsx       - Proforma invoice: company logo, bill/ship to, HS codes, logistics, bank info
+    quotes.tsx          - Document list (proformas & invoices) with search and status filtering
+    create-quote.tsx    - Document creation: customer search, bill/ship to, product autocomplete, per-item discount/tax, delivery/payment terms, custom or auto-generated docNumber
+    quote-detail.tsx    - Single document view with docNumber display, Convert to Invoice button, addresses, terms, actions
+    quote-pdf.tsx       - Dynamic PDF: PROFORMA INVOICE or INVOICE header based on type, compact payment info block, dynamic footer
     ai-assistant.tsx    - AI chat for natural language quote generation
     public-quote.tsx    - Public client-facing quote page
     products.tsx        - Product/Service catalog: CRUD, image upload, SKU, stock unit, 3-decimal pricing

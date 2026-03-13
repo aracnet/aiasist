@@ -48,7 +48,7 @@ export default function Quotes() {
   return (
     <div className="p-4 space-y-4 max-w-4xl mx-auto">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold" data-testid="text-quotes-title">Quotes</h1>
+        <h1 className="text-2xl font-bold" data-testid="text-quotes-title">Documents</h1>
         <Link href="/quotes/new">
           <Button size="sm" data-testid="button-create-quote">
             <Plus className="w-4 h-4 mr-1" />
@@ -93,7 +93,7 @@ export default function Quotes() {
           <CardContent className="p-8 text-center">
             <FileText className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
             <p className="text-muted-foreground">
-              {search || statusFilter !== "all" ? "No quotes match your filters." : "No quotes yet. Create your first quote!"}
+              {search || statusFilter !== "all" ? "No documents match your filters." : "No documents yet. Create your first one!"}
             </p>
           </CardContent>
         </Card>

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -105,9 +105,18 @@ export interface QuoteAddress {
   email?: string;
 }
 
+export const documentSequences = pgTable("document_sequences", {
+  docType: varchar("doc_type", { length: 10 }).notNull(),
+  date: varchar("date", { length: 8 }).notNull(),
+  sequence: integer("sequence").default(1).notNull(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.docType, t.date] }),
+}));
+
 export const quotes = pgTable("quotes", {
   id: serial("id").primaryKey(),
   publicId: varchar("public_id", { length: 12 }).notNull().unique(),
+  docNumber: varchar("doc_number", { length: 16 }).unique(),
   type: varchar("type", { length: 20 }).default("proforma").notNull(),
   clientName: text("client_name").notNull(),
   clientEmail: text("client_email"),
@@ -270,6 +279,7 @@ export type InsertQuoteView = z.infer<typeof insertQuoteViewSchema>;
 export type QuoteComment = typeof quoteComments.$inferSelect;
 export type InsertQuoteComment = z.infer<typeof insertQuoteCommentSchema>;
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
+export type DocumentSequence = typeof documentSequences.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type InsertConversation = z.infer<typeof insertConversationSchema>;
 export type Message = typeof messages.$inferSelect;

@@ -18,8 +18,8 @@ import { Button } from "@/components/ui/button";
 
 const items = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
-  { title: "Quotes", url: "/quotes", icon: FileText },
-  { title: "New Quote", url: "/quotes/new", icon: Plus },
+  { title: "Documents", url: "/quotes", icon: FileText },
+  { title: "New Document", url: "/quotes/new", icon: Plus },
   { title: "Products", url: "/products", icon: Package },
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Bank Accounts", url: "/bank-accounts", icon: Landmark },

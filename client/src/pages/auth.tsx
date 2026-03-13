@@ -9,6 +9,21 @@ import { FileText, LogIn, UserPlus, KeyRound, ArrowLeft, ShieldCheck, Copy, Chec
 
 type Mode = "login" | "register" | "forgot" | "reset";
 
+function parseApiError(err: any): string {
+  const msg: string = err?.message || "Unknown error";
+  const colonIdx = msg.indexOf(": ");
+  if (colonIdx > -1) {
+    const jsonStr = msg.slice(colonIdx + 2);
+    try {
+      const parsed = JSON.parse(jsonStr);
+      return parsed.error || jsonStr;
+    } catch {
+      return jsonStr;
+    }
+  }
+  return msg;
+}
+
 export default function AuthPage({ onLogin }: { onLogin: () => void }) {
   const { toast } = useToast();
   const [mode, setMode] = useState<Mode>("login");
@@ -18,6 +33,7 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
   const [loading, setLoading] = useState(false);
 
   const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotEmailError, setForgotEmailError] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [generatedCode, setGeneratedCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -42,7 +58,7 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       onLogin();
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Error", description: parseApiError(err), variant: "destructive" });
     } finally {
       setLoading(false);
     }
@@ -50,8 +66,9 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
 
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    setForgotEmailError("");
     if (!forgotEmail.trim()) {
-      toast({ title: "Please enter your email address", variant: "destructive" });
+      setForgotEmailError("Please enter your email address.");
       return;
     }
     setLoading(true);
@@ -61,7 +78,7 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
       setGeneratedCode(data.token);
       setMode("reset");
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      setForgotEmailError(parseApiError(err));
     } finally {
       setLoading(false);
     }
@@ -91,8 +108,9 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
       setNewPassword("");
       setConfirmPassword("");
       setForgotEmail("");
+      setForgotEmailError("");
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Error", description: parseApiError(err), variant: "destructive" });
     } finally {
       setLoading(false);
     }
@@ -111,6 +129,7 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
     setNewPassword("");
     setConfirmPassword("");
     setForgotEmail("");
+    setForgotEmailError("");
   };
 
   return (
@@ -121,7 +140,7 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
             <FileText className="w-8 h-8 text-primary" />
             <h1 className="text-3xl font-bold">QuoteAI</h1>
           </div>
-          <p className="text-muted-foreground">AI-Powered Quote & Invoice Management</p>
+          <p className="text-muted-foreground">AI-Powered Proforma & Invoice Management</p>
         </div>
 
         {(mode === "login" || mode === "register") && (
@@ -237,11 +256,15 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
                     id="forgot-email"
                     type="email"
                     value={forgotEmail}
-                    onChange={e => setForgotEmail(e.target.value)}
+                    onChange={e => { setForgotEmail(e.target.value); setForgotEmailError(""); }}
                     placeholder="you@example.com"
                     required
+                    className={forgotEmailError ? "border-destructive" : ""}
                     data-testid="input-forgot-email"
                   />
+                  {forgotEmailError && (
+                    <p className="text-sm text-destructive mt-1" data-testid="text-forgot-email-error">{forgotEmailError}</p>
+                  )}
                 </div>
                 <Button type="submit" className="w-full" disabled={loading} data-testid="button-send-reset">
                   <KeyRound className="w-4 h-4 mr-2" />
