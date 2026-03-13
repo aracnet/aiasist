@@ -12,47 +12,51 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
 
-  --background: 0 0% 100%;
-  --foreground: 222 47% 11%;
+  /* Content area: very light blue-gray like the screenshot */
+  --background: 220 30% 97%;
+  --foreground: 218 47% 11%;
 
-  --border: 214 20% 90%;
+  --border: 220 18% 88%;
 
+  /* Cards: pure white */
   --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-  --card-border: 214 20% 90%;
+  --card-foreground: 218 47% 11%;
+  --card-border: 220 18% 88%;
 
-  --sidebar: 210 20% 98%;
-  --sidebar-foreground: 222 47% 11%;
-  --sidebar-border: 214 20% 90%;
-  --sidebar-primary: 181 76% 37%;
+  /* Sidebar: dark navy like the screenshot */
+  --sidebar: 218 38% 17%;
+  --sidebar-foreground: 214 25% 90%;
+  --sidebar-border: 218 38% 23%;
+  --sidebar-primary: 213 72% 57%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 181 30% 94%;
-  --sidebar-accent-foreground: 222 47% 11%;
-  --sidebar-ring: 181 76% 37%;
+  --sidebar-accent: 218 38% 24%;
+  --sidebar-accent-foreground: 214 25% 95%;
+  --sidebar-ring: 213 72% 57%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
-  --popover-border: 214 20% 90%;
+  --popover-foreground: 218 47% 11%;
+  --popover-border: 220 18% 88%;
 
-  --primary: 181 76% 37%;
+  /* Primary: bright blue like the active nav item */
+  --primary: 213 72% 52%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 214 20% 96%;
-  --secondary-foreground: 222 47% 11%;
+  --secondary: 220 18% 93%;
+  --secondary-foreground: 218 47% 11%;
 
-  --muted: 214 20% 96%;
-  --muted-foreground: 215 16% 47%;
+  --muted: 220 18% 93%;
+  --muted-foreground: 218 12% 48%;
 
-  --accent: 214 20% 96%;
-  --accent-foreground: 222 47% 11%;
+  --accent: 220 18% 93%;
+  --accent-foreground: 218 47% 11%;
 
   --destructive: 0 84% 60%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 214 20% 85%;
-  --ring: 181 76% 37%;
-  --chart-1: 181 76% 37%;
-  --chart-2: 173 58% 39%;
+  --input: 220 18% 84%;
+  --ring: 213 72% 52%;
+  --chart-1: 213 72% 52%;
+  --chart-2: 142 60% 42%;
   --chart-3: 43 96% 56%;
   --chart-4: 271 76% 53%;
   --chart-5: 0 84% 60%;
@@ -103,50 +107,51 @@
   --elevate-1: rgba(255,255,255, .04);
   --elevate-2: rgba(255,255,255, .09);
 
-  --background: 222 47% 6%;
-  --foreground: 210 20% 98%;
+  --background: 218 38% 10%;
+  --foreground: 214 25% 93%;
 
-  --border: 217 19% 18%;
+  --border: 218 30% 20%;
 
-  --card: 222 47% 9%;
-  --card-foreground: 210 20% 98%;
-  --card-border: 217 19% 18%;
+  --card: 218 38% 13%;
+  --card-foreground: 214 25% 93%;
+  --card-border: 218 30% 20%;
 
-  --sidebar: 222 47% 7%;
-  --sidebar-foreground: 210 20% 98%;
-  --sidebar-border: 217 19% 18%;
-  --sidebar-primary: 181 70% 48%;
+  /* Sidebar: even darker navy in dark mode */
+  --sidebar: 218 40% 10%;
+  --sidebar-foreground: 214 25% 90%;
+  --sidebar-border: 218 40% 16%;
+  --sidebar-primary: 213 72% 60%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 217 19% 14%;
-  --sidebar-accent-foreground: 210 20% 98%;
-  --sidebar-ring: 181 70% 48%;
+  --sidebar-accent: 218 40% 17%;
+  --sidebar-accent-foreground: 214 25% 95%;
+  --sidebar-ring: 213 72% 60%;
 
-  --popover: 222 47% 9%;
-  --popover-foreground: 210 20% 98%;
-  --popover-border: 217 19% 18%;
+  --popover: 218 38% 13%;
+  --popover-foreground: 214 25% 93%;
+  --popover-border: 218 30% 20%;
 
-  --primary: 181 70% 48%;
+  --primary: 213 72% 60%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 217 19% 14%;
-  --secondary-foreground: 210 20% 98%;
+  --secondary: 218 30% 17%;
+  --secondary-foreground: 214 25% 93%;
 
-  --muted: 217 19% 14%;
-  --muted-foreground: 215 16% 57%;
+  --muted: 218 30% 17%;
+  --muted-foreground: 218 15% 57%;
 
-  --accent: 217 19% 14%;
-  --accent-foreground: 210 20% 98%;
+  --accent: 218 30% 17%;
+  --accent-foreground: 214 25% 93%;
 
   --destructive: 0 62% 50%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 217 19% 22%;
-  --ring: 181 70% 48%;
-  --chart-1: 181 70% 48%;
-  --chart-2: 173 58% 39%;
+  --input: 218 30% 22%;
+  --ring: 213 72% 60%;
+  --chart-1: 213 72% 60%;
+  --chart-2: 142 60% 48%;
   --chart-3: 43 96% 56%;
-  --chart-4: 271 76% 53%;
-  --chart-5: 0 62% 50%;
+  --chart-4: 271 76% 60%;
+  --chart-5: 0 62% 55%;
 
   --shadow-2xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.15);
   --shadow-xs: 0px 1px 3px 0px hsl(0 0% 0% / 0.20);

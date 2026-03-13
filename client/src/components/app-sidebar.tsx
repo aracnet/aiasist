@@ -39,20 +39,25 @@ export function AppSidebar() {
 
   return (
     <Sidebar>
-      <SidebarHeader className="p-4 border-b">
+      <SidebarHeader className="p-4" style={{ borderBottom: "1px solid hsl(var(--sidebar-border))" }}>
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center flex-shrink-0">
-            <Zap className="w-4 h-4 text-primary-foreground" />
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: "hsl(var(--sidebar-primary))" }}>
+            <Zap className="w-4 h-4 text-white" />
           </div>
           <div>
-            <span className="font-bold text-base leading-tight block">QuoteAI</span>
-            <span className="text-[10px] text-muted-foreground leading-none">Invoice & Proforma</span>
+            <span className="font-bold text-base leading-tight block" style={{ color: "hsl(var(--sidebar-foreground))" }}>QuoteAI</span>
+            <span className="text-[10px] leading-none" style={{ color: "hsl(var(--sidebar-foreground) / 0.5)" }}>Invoice & Proforma</span>
           </div>
         </div>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className="text-xs uppercase tracking-wider text-muted-foreground/70 px-3 py-2">Menu</SidebarGroupLabel>
+          <SidebarGroupLabel
+            className="text-xs uppercase tracking-wider px-3 py-2"
+            style={{ color: "hsl(var(--sidebar-foreground) / 0.45)" }}
+          >
+            Menu
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {items.map((item) => {
@@ -62,7 +67,15 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       asChild
                       data-active={isActive}
-                      className={`transition-all duration-150 ${isActive ? "bg-primary text-primary-foreground font-medium hover:bg-primary hover:text-primary-foreground" : "hover:bg-sidebar-accent"}`}
+                      className={`transition-all duration-150 ${
+                        isActive
+                          ? "font-medium"
+                          : ""
+                      }`}
+                      style={isActive ? {
+                        background: "hsl(var(--sidebar-primary))",
+                        color: "hsl(var(--sidebar-primary-foreground))",
+                      } : {}}
                     >
                       <Link href={item.url} data-testid={`nav-${item.title.toLowerCase().replace(/\s/g, "-")}`}>
                         <item.icon className="w-4 h-4" />
@@ -76,19 +89,27 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="p-3 border-t">
+      <SidebarFooter className="p-3" style={{ borderTop: "1px solid hsl(var(--sidebar-border))" }}>
         {user && (
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
-              <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <User className="w-3.5 h-3.5 text-primary" />
+              <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: "hsl(var(--sidebar-primary) / 0.2)" }}>
+                <User className="w-3.5 h-3.5" style={{ color: "hsl(var(--sidebar-primary))" }} />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-medium truncate leading-tight" data-testid="text-user-name">{user.name}</p>
-                <p className="text-[11px] text-muted-foreground truncate leading-tight">{user.email}</p>
+                <p className="text-sm font-medium truncate leading-tight" style={{ color: "hsl(var(--sidebar-foreground))" }} data-testid="text-user-name">{user.name}</p>
+                <p className="text-[11px] truncate leading-tight" style={{ color: "hsl(var(--sidebar-foreground) / 0.55)" }}>{user.email}</p>
               </div>
             </div>
-            <Button variant="ghost" size="icon" onClick={handleLogout} data-testid="button-logout" title="Sign out" className="h-7 w-7 transition-all duration-150">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleLogout}
+              data-testid="button-logout"
+              title="Sign out"
+              className="h-7 w-7 transition-all duration-150"
+              style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}
+            >
               <LogOut className="w-3.5 h-3.5" />
             </Button>
           </div>

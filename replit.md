@@ -87,8 +87,9 @@ name, contactPerson, address, city, country, postalCode, phone, email
 - `GET /api/dashboard/stats`
 
 ## Design Notes
-- Professional blue theme (primary: 217 91% 60%), mobile-first
+- Zoho Books-inspired theme: dark navy sidebar (`218 38% 17%`), bright blue primary (`213 72% 52%`), light gray-blue content area (`220 30% 97%`), white cards
+- Sidebar uses sidebar-specific CSS variables (`--sidebar-*`) with inline styles for proper contrast on dark bg
+- Active nav item: `--sidebar-primary` (bright blue) background with white text
 - hover-elevate/active-elevate-2 utilities, no hover:bg-* on Buttons/Badges
-- Sidebar uses SidebarMenuButton with data-active pattern
 - Images stored as base64 data URIs in database (max 2MB per image)
 - Body parser limit: 10MB for image uploads
