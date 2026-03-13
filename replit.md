@@ -18,7 +18,7 @@ client/src/
     create-quote.tsx    - Document creation: customer search, bill/ship to, product autocomplete, per-item discount/tax, delivery/payment terms, custom or auto-generated docNumber
     quote-detail.tsx    - Single document view with docNumber display, Convert to Invoice button, addresses, terms, actions
     quote-pdf.tsx       - Dynamic PDF: PROFORMA INVOICE or INVOICE header based on type, compact payment info block, dynamic footer
-    ai-assistant.tsx    - AI chat for natural language quote generation
+    ai-assistant.tsx    - Multi-intent AI chat: create customers, products, or quotes via natural language + voice
     public-quote.tsx    - Public client-facing quote page
     products.tsx        - Product/Service catalog: CRUD, image upload, SKU, stock unit, 3-decimal pricing
     bank-accounts.tsx   - Bank account management: IBAN, SWIFT, default account
@@ -30,7 +30,7 @@ client/src/
     app-sidebar.tsx     - Navigation sidebar with user info and logout
     ui/                 - Shadcn UI components
 server/
-  ai.ts               - Gemini AI integration
+  ai.ts               - Gemini AI integration (generateQuoteFromPrompt, processChatMessage for multi-intent)
   routes.ts           - Express API routes (all entities)
   storage.ts          - Database storage layer
   db.ts               - Database connection
@@ -67,7 +67,11 @@ name, contactPerson, address, city, country, postalCode, phone, email
 6. **Quote Type**: Proforma or Invoice classification, selectable at creation and detail view
 7. **Quote Comments**: Add/delete comments on individual quotes
 8. **Per-Item Pricing**: Individual discount (% or fixed) and tax rate per line item
-9. **AI Quote Generation**: Natural language in Turkish/English
+9. **In-App AI Assistant**: Multi-intent natural language chat (Turkish/English + voice input):
+   - Customer/company creation: "Müşteri ekle: Acme Ltd, İstanbul, info@acme.com"
+   - Product catalog addition: "Add product: Web Design Service, 5000 TRY, KDV %18"
+   - Quote generation: "Ahmet'e 3 aylık danışmanlık teklifi hazırla"
+   - Previews extracted data, user confirms and saves in one click
 10. **Public URLs / View Tracking / Client Approval**
 11. **PDF/Print**: Professional proforma with company logo, addresses, HS codes, logistics, bank info
 10. **WhatsApp Sharing / Bank Accounts / Low Stock Alerts / PWA**
@@ -79,7 +83,7 @@ name, contactPerson, address, city, country, postalCode, phone, email
 - `GET/POST /api/bank-accounts`, `GET/PATCH/DELETE /api/bank-accounts/:id`
 - `GET/POST /api/quotes`, `GET/PATCH/DELETE /api/quotes/:id`
 - `GET /api/quotes/public/:publicId`, `POST /api/quotes/public/:publicId/approve`
-- `POST /api/ai/generate-quote`, `POST /api/ai/suggestions`
+- `POST /api/ai/generate-quote`, `POST /api/ai/suggestions`, `POST /api/ai/chat` (unified multi-intent)
 - `GET /api/dashboard/stats`
 
 ## Design Notes

@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { generateQuoteFromPrompt, getSmartSuggestions } from "./ai";
+import { generateQuoteFromPrompt, getSmartSuggestions, processChatMessage } from "./ai";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -833,6 +833,18 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error getting suggestions:", error);
       res.json([]);
+    }
+  });
+
+  app.post("/api/ai/chat", requireAuth, async (req, res) => {
+    try {
+      const { message, history } = req.body;
+      if (!message) return res.status(400).json({ error: "Message is required" });
+      const result = await processChatMessage(message, history || []);
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error processing chat message:", error);
+      res.status(500).json({ error: error.message || "Failed to process message" });
     }
   });
 
