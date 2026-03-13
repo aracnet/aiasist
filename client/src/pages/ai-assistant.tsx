@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Send, Sparkles, FileText, Loader2, ArrowRight } from "lucide-react";
+import { Send, Sparkles, Loader2, ArrowRight, Mic, MicOff, Globe } from "lucide-react";
 import type { QuoteItem } from "@shared/schema";
 
 interface AIQuoteResult {
@@ -26,6 +26,11 @@ interface ChatMessage {
   quoteData?: AIQuoteResult;
 }
 
+const VOICE_LANGS = [
+  { code: "tr-TR", label: "TR" },
+  { code: "en-US", label: "EN" },
+];
+
 export default function AIAssistant() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -33,14 +38,89 @@ export default function AIAssistant() {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
-      content: "Hello! I'm your AI Quote Assistant. Tell me what quote you'd like to create in Turkish or English.\n\nFor example:\n- \"Ahmet'e 10 adet web tasarim hizmeti icin %10 indirimli teklif hazirla\"\n- \"Create a quote for John: 5 hours consulting at $150/hr with 5% discount\"",
+      content: "Hello! I'm your AI Quote Assistant. Tell me what quote you'd like to create — by typing or using the microphone.\n\nExamples:\n- \"Ahmet'e 10 adet web tasarım hizmeti için %10 indirimli teklif hazırla\"\n- \"Create a quote for John: 5 hours consulting at $150/hr with 5% discount\"",
     },
   ]);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState("tr-TR");
+  const recognitionRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+    };
+  }, []);
+
+  const toggleVoice = () => {
+    const SpeechRecognitionAPI =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognitionAPI) {
+      toast({
+        title: "Not supported",
+        description: "Voice input is not supported in this browser. Please use Chrome or Edge.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognitionAPI();
+    recognition.lang = voiceLang;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => setIsListening(true);
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = (e: any) => {
+      setIsListening(false);
+      if (e.error === "not-allowed") {
+        toast({
+          title: "Microphone access denied",
+          description: "Please allow microphone access in your browser settings.",
+          variant: "destructive",
+        });
+      } else if (e.error !== "aborted" && e.error !== "no-speech") {
+        toast({ title: "Voice input error", description: e.error, variant: "destructive" });
+      }
+    };
+    recognition.onresult = (e: any) => {
+      let interim = "";
+      let final = "";
+      for (let i = 0; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) {
+          final += t;
+        } else {
+          interim += t;
+        }
+      }
+      setInput(final || interim);
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  const cycleLang = () => {
+    const next = VOICE_LANGS[(VOICE_LANGS.findIndex(l => l.code === voiceLang) + 1) % VOICE_LANGS.length];
+    setVoiceLang(next.code);
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+    }
+  };
 
   const generateMutation = useMutation({
     mutationFn: async (prompt: string) => {
@@ -94,29 +174,37 @@ export default function AIAssistant() {
 
   const handleSend = () => {
     if (!input.trim() || generateMutation.isPending) return;
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+    }
     const prompt = input.trim();
     setInput("");
     setMessages(prev => [...prev, { role: "user", content: prompt }]);
     generateMutation.mutate(prompt);
   };
 
+  const currentLangLabel = VOICE_LANGS.find(l => l.code === voiceLang)?.label || "TR";
+
   return (
     <div className="flex flex-col h-full max-w-4xl mx-auto">
-      <div className="p-4 border-b">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-primary" />
-          <h1 className="text-xl font-bold" data-testid="text-ai-title">AI Quote Assistant</h1>
+      <div className="px-6 py-4 border-b">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+            <Sparkles className="w-4 h-4 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-lg font-bold leading-tight" data-testid="text-ai-title">AI Quote Assistant</h1>
+            <p className="text-xs text-muted-foreground leading-tight">Describe your quote in Turkish or English — by text or voice</p>
+          </div>
         </div>
-        <p className="text-sm text-muted-foreground mt-1">
-          Describe the quote you want in natural language
-        </p>
       </div>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.map((msg, i) => (
           <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-            <div className={`max-w-[85%] ${msg.role === "user" ? "" : ""}`}>
-              <Card className={msg.role === "user" ? "bg-primary text-primary-foreground" : ""}>
+            <div className="max-w-[85%]">
+              <Card className={msg.role === "user" ? "bg-primary text-primary-foreground border-primary" : ""}>
                 <CardContent className="p-3">
                   <p className="text-sm whitespace-pre-wrap" data-testid={`text-chat-message-${i}`}>
                     {msg.content}
@@ -162,7 +250,7 @@ export default function AIAssistant() {
           <div className="flex justify-start">
             <Card>
               <CardContent className="p-3 flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
                 <span className="text-sm text-muted-foreground">Generating quote...</span>
               </CardContent>
             </Card>
@@ -170,13 +258,22 @@ export default function AIAssistant() {
         )}
       </div>
 
-      <div className="p-4 border-t">
+      <div className="p-4 border-t bg-background">
+        {isListening && (
+          <div className="flex items-center gap-2 mb-2 px-1">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
+            </span>
+            <span className="text-xs text-red-500 font-medium">Listening — speak now ({currentLangLabel})</span>
+          </div>
+        )}
         <div className="flex gap-2">
           <Textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="e.g., Ahmet'e 10 adet web tasarim hizmeti icin %10 indirimli teklif hazirla"
-            className="resize-none min-h-[44px] max-h-[120px]"
+            placeholder={isListening ? "Listening..." : "Type or speak your request..."}
+            className={`resize-none min-h-[44px] max-h-[120px] transition-all duration-200 ${isListening ? "border-red-400 ring-1 ring-red-400" : ""}`}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -185,15 +282,43 @@ export default function AIAssistant() {
             }}
             data-testid="input-ai-prompt"
           />
-          <Button
-            size="icon"
-            onClick={handleSend}
-            disabled={!input.trim() || generateMutation.isPending}
-            data-testid="button-ai-send"
-          >
-            <Send className="w-4 h-4" />
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <Button
+              size="icon"
+              onClick={handleSend}
+              disabled={!input.trim() || generateMutation.isPending}
+              className="transition-all duration-200"
+              data-testid="button-ai-send"
+            >
+              <Send className="w-4 h-4" />
+            </Button>
+            <div className="flex flex-col gap-1">
+              <Button
+                size="icon"
+                variant={isListening ? "destructive" : "outline"}
+                onClick={toggleVoice}
+                className={`transition-all duration-200 ${isListening ? "ring-2 ring-red-400 ring-offset-1" : ""}`}
+                title={isListening ? "Stop listening" : "Start voice input"}
+                data-testid="button-voice-input"
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={cycleLang}
+                className="h-7 w-9 text-[10px] font-bold text-muted-foreground transition-all duration-200"
+                title={`Voice language: ${currentLangLabel} — click to switch`}
+                data-testid="button-voice-lang"
+              >
+                {currentLangLabel}
+              </Button>
+            </div>
+          </div>
         </div>
+        <p className="text-[11px] text-muted-foreground mt-2 px-1">
+          Press <kbd className="px-1 py-0.5 rounded bg-muted text-[10px] font-mono">Enter</kbd> to send &middot; <kbd className="px-1 py-0.5 rounded bg-muted text-[10px] font-mono">Shift+Enter</kbd> for new line &middot; Click the mic for voice input
+        </p>
       </div>
     </div>
   );
