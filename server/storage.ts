@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, appSettings, users, passwordResetTokens, notes, calendarEvents } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, calendarEvents } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -8,13 +8,14 @@ import type {
   BankAccount, InsertBankAccount,
   CompanyProfile, InsertCompanyProfile,
   Customer, InsertCustomer,
+  ContactPerson, InsertContactPerson,
   AppSettings, InsertAppSettings,
   User, InsertUser,
   PasswordResetToken,
   Note, InsertNote,
   CalendarEvent, InsertCalendarEvent,
 } from "@shared/schema";
-import { eq, desc, ilike, or, lt, gte, and, lte } from "drizzle-orm";
+import { eq, desc, asc, ilike, or, lt, gte, and, lte } from "drizzle-orm";
 
 export interface IStorage {
   createUser(data: InsertUser): Promise<User>;
@@ -38,15 +39,21 @@ export interface IStorage {
   createQuote(data: InsertQuote): Promise<Quote>;
   getQuote(id: number): Promise<Quote | undefined>;
   getQuoteByPublicId(publicId: string): Promise<Quote | undefined>;
-  getAllQuotes(): Promise<Quote[]>;
+  getAllQuotes(sortBy?: string, order?: string): Promise<Quote[]>;
   updateQuote(id: number, data: Partial<InsertQuote>): Promise<Quote | undefined>;
   deleteQuote(id: number): Promise<void>;
+  duplicateQuote(id: number, newPublicId: string, newDocNumber: string): Promise<Quote>;
   trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView>;
   getQuoteViews(quoteId: number): Promise<QuoteView[]>;
-  getQuoteComments(quoteId: number): Promise<QuoteComment[]>;
+  getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]>;
   addQuoteComment(data: InsertQuoteComment): Promise<QuoteComment>;
   deleteQuoteComment(id: number): Promise<void>;
   getDashboardStats(): Promise<{ total: number; pending: number; approved: number; rejected: number; approvalRate: number }>;
+
+  createContactPerson(data: InsertContactPerson): Promise<ContactPerson>;
+  getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]>;
+  updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined>;
+  deleteContactPerson(id: number): Promise<void>;
 
   createProduct(data: InsertProduct): Promise<Product>;
   getProduct(id: number): Promise<Product | undefined>;
@@ -184,8 +191,22 @@ export class DatabaseStorage implements IStorage {
     return quote;
   }
 
-  async getAllQuotes(): Promise<Quote[]> {
-    return db.select().from(quotes).orderBy(desc(quotes.createdAt));
+  async getAllQuotes(sortBy?: string, order?: string): Promise<Quote[]> {
+    const dir = order === "asc" ? asc : desc;
+    switch (sortBy) {
+      case "amount":
+        return db.select().from(quotes).orderBy(dir(quotes.totalAmount));
+      case "status":
+        return db.select().from(quotes).orderBy(dir(quotes.status));
+      case "customer":
+        return db.select().from(quotes).orderBy(dir(quotes.customerName));
+      case "docNumber":
+        return db.select().from(quotes).orderBy(dir(quotes.docNumber));
+      case "type":
+        return db.select().from(quotes).orderBy(dir(quotes.type));
+      default:
+        return db.select().from(quotes).orderBy(dir(quotes.createdAt));
+    }
   }
 
   async updateQuote(id: number, data: Partial<InsertQuote>): Promise<Quote | undefined> {
@@ -211,7 +232,12 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(quoteViews).where(eq(quoteViews.quoteId, quoteId)).orderBy(desc(quoteViews.viewedAt));
   }
 
-  async getQuoteComments(quoteId: number): Promise<QuoteComment[]> {
+  async getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]> {
+    if (search && search.trim()) {
+      return db.select().from(quoteComments).where(
+        and(eq(quoteComments.quoteId, quoteId), ilike(quoteComments.content, `%${search.trim()}%`))
+      ).orderBy(desc(quoteComments.createdAt));
+    }
     return db.select().from(quoteComments).where(eq(quoteComments.quoteId, quoteId)).orderBy(desc(quoteComments.createdAt));
   }
 
@@ -222,6 +248,39 @@ export class DatabaseStorage implements IStorage {
 
   async deleteQuoteComment(id: number): Promise<void> {
     await db.delete(quoteComments).where(eq(quoteComments.id, id));
+  }
+
+  async duplicateQuote(id: number, newPublicId: string, newDocNumber: string): Promise<Quote> {
+    const [original] = await db.select().from(quotes).where(eq(quotes.id, id));
+    if (!original) throw new Error("Quote not found");
+    const { id: _id, createdAt: _ca, viewedAt: _va, approvedAt: _aa, ...rest } = original;
+    const [duplicate] = await db.insert(quotes).values({
+      ...rest,
+      publicId: newPublicId,
+      docNumber: newDocNumber,
+      status: "draft",
+      viewedAt: null,
+      approvedAt: null,
+    }).returning();
+    return duplicate;
+  }
+
+  async createContactPerson(data: InsertContactPerson): Promise<ContactPerson> {
+    const [cp] = await db.insert(contactPersons).values(data).returning();
+    return cp;
+  }
+
+  async getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]> {
+    return db.select().from(contactPersons).where(eq(contactPersons.customerId, customerId)).orderBy(contactPersons.createdAt);
+  }
+
+  async updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined> {
+    const [cp] = await db.update(contactPersons).set(data).where(eq(contactPersons.id, id)).returning();
+    return cp;
+  }
+
+  async deleteContactPerson(id: number): Promise<void> {
+    await db.delete(contactPersons).where(eq(contactPersons.id, id));
   }
 
   async getDashboardStats() {

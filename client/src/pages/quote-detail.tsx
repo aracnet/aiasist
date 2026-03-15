@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,13 +6,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
-  ArrowLeft, Send, Share2, Download, Trash2, Eye, CheckCircle, Clock, Copy,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, Plus, X, Receipt, ExternalLink,
+  ArrowLeft, Download, Trash2, Copy, Eye, Clock,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, ExternalLink,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
@@ -58,7 +59,10 @@ export default function QuoteDetail() {
   const { toast } = useToast();
   const id = params?.id;
   const [newComment, setNewComment] = useState("");
+  const [commentSearch, setCommentSearch] = useState("");
+  const [isListening, setIsListening] = useState(false);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const recognitionRef = useRef<any>(null);
 
   const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
     queryKey: ["/api/quotes", id],
@@ -66,7 +70,14 @@ export default function QuoteDetail() {
   });
 
   const { data: comments = [] } = useQuery<QuoteComment[]>({
-    queryKey: ["/api/quotes", id, "comments"],
+    queryKey: ["/api/quotes", id, "comments", commentSearch],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (commentSearch) params.set("search", commentSearch);
+      const res = await fetch(`/api/quotes/${id}/comments?${params}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch comments");
+      return res.json();
+    },
     enabled: !!id,
   });
 
@@ -135,6 +146,55 @@ export default function QuoteDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/quotes", id, "comments"] });
     },
   });
+
+  const duplicateMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/quotes/${id}/duplicate`);
+      return res.json();
+    },
+    onSuccess: (dup: Quote) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
+      toast({ title: "Document duplicated", description: `Created as draft: ${dup.docNumber}` });
+      navigate(`/quotes/${dup.id}`);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const toggleVoice = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      toast({ title: "Not supported", description: "Voice input is not supported in this browser.", variant: "destructive" });
+      return;
+    }
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+    let finalTranscript = newComment;
+    recognition.onresult = (event: any) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript;
+        } else {
+          interim = event.results[i][0].transcript;
+        }
+      }
+      setNewComment(finalTranscript + interim);
+    };
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = () => setIsListening(false);
+    recognition.start();
+    recognitionRef.current = recognition;
+    setIsListening(true);
+  };
 
   if (isLoading || !data) {
     return (
@@ -318,6 +378,22 @@ export default function QuoteDetail() {
             <SelectItem value="rejected">Rejected</SelectItem>
           </SelectContent>
         </Select>
+        {quote.status === "draft" && (
+          <Button size="sm" variant="outline" onClick={() => navigate(`/quotes/${id}/edit`)} data-testid="button-edit-draft">
+            <Pencil className="w-4 h-4 mr-1" />
+            Edit
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => duplicateMutation.mutate()}
+          disabled={duplicateMutation.isPending}
+          data-testid="button-duplicate-quote"
+        >
+          <Files className="w-4 h-4 mr-1" />
+          {duplicateMutation.isPending ? "Copying..." : "Duplicate"}
+        </Button>
         <Button size="sm" variant="outline" onClick={copyLink} data-testid="button-copy-link">
           <Copy className="w-4 h-4 mr-1" />
           Copy Link
@@ -509,26 +585,47 @@ export default function QuoteDetail() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-2">
-            <Textarea
-              value={newComment}
-              onChange={e => setNewComment(e.target.value)}
-              placeholder="Add a comment..."
-              className="min-h-[60px]"
-              data-testid="input-new-comment"
+          <div className="space-y-2">
+            <div className="relative">
+              <Textarea
+                value={newComment}
+                onChange={e => setNewComment(e.target.value)}
+                placeholder="Add a comment..."
+                className={`min-h-[70px] pr-10 ${isListening ? "border-red-400 ring-1 ring-red-400" : ""}`}
+                data-testid="input-new-comment"
+              />
+              <button
+                type="button"
+                onClick={toggleVoice}
+                className={`absolute right-2 top-2 p-1.5 rounded-md transition-colors ${isListening ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
+                title={isListening ? "Stop recording" : "Record voice comment"}
+                data-testid="button-voice-comment"
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => addCommentMutation.mutate(newComment)}
+              disabled={!newComment.trim() || addCommentMutation.isPending}
+              data-testid="button-add-comment"
+            >
+              {addCommentMutation.isPending ? "Adding..." : "Add Comment"}
+            </Button>
+          </div>
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search comments..."
+              value={commentSearch}
+              onChange={e => setCommentSearch(e.target.value)}
+              className="pl-8 h-8 text-sm"
+              data-testid="input-search-comments"
             />
           </div>
-          <Button
-            size="sm"
-            onClick={() => addCommentMutation.mutate(newComment)}
-            disabled={!newComment.trim() || addCommentMutation.isPending}
-            data-testid="button-add-comment"
-          >
-            <Plus className="w-4 h-4 mr-1" />
-            Add Comment
-          </Button>
-          {comments.length > 0 && (
-            <div className="space-y-2 pt-2 border-t">
+          {comments.length > 0 ? (
+            <div className="space-y-2 pt-1 border-t">
               {comments.map(c => (
                 <div key={c.id} className="flex items-start gap-2 p-2 rounded-md bg-muted/50" data-testid={`comment-${c.id}`}>
                   <div className="flex-1 min-w-0">
@@ -547,6 +644,10 @@ export default function QuoteDetail() {
                 </div>
               ))}
             </div>
+          ) : commentSearch ? (
+            <p className="text-sm text-muted-foreground text-center py-4">No comments match your search.</p>
+          ) : (
+            <p className="text-sm text-muted-foreground text-center py-4">No comments yet. Add the first one above.</p>
           )}
         </CardContent>
       </Card>

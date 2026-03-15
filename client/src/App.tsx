@@ -29,6 +29,7 @@ function AppRouter() {
       <Route path="/" component={Dashboard} />
       <Route path="/quotes" component={Quotes} />
       <Route path="/quotes/new" component={CreateQuote} />
+      <Route path="/quotes/:id/edit" component={CreateQuote} />
       <Route path="/quotes/:id/pdf" component={QuotePDF} />
       <Route path="/quotes/:id" component={QuoteDetail} />
       <Route path="/ai" component={AIAssistant} />

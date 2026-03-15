@@ -1,7 +1,7 @@
 # QuoteAI - AI-Powered Quote & Invoice Application
 
 ## Overview
-A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application. Features company profile management, customer CRM, product catalog with stock tracking, and comprehensive proforma/invoice creation with per-item pricing, tax, discounts, delivery terms, and bank account integration. Includes auto-generated document numbering (PI-prefixed for proformas, I-prefixed for invoices) with daily-resetting counters, and one-click conversion from proforma to invoice.
+A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application. Features company profile management, customer CRM, product catalog with stock tracking, and comprehensive proforma/invoice creation with per-item pricing, tax, discounts, delivery terms, and bank account integration. Includes auto-generated document numbering (PI-prefixed for proformas, I-prefixed for invoices) with daily-resetting counters, one-click conversion from proforma to invoice, voice-to-text comment entry, comment search, document sorting, draft editing, document duplication, expandable customer profiles with contact persons management.
 
 ## Tech Stack
 - **Frontend**: React SPA with Wouter routing, Tailwind CSS, Shadcn UI, Lucide Icons
@@ -14,15 +14,15 @@ A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application. Fe
 client/src/
   pages/
     dashboard.tsx       - Stats cards, recent activity, low-stock alerts
-    quotes.tsx          - Document list (proformas & invoices) with search and status filtering
-    create-quote.tsx    - Document creation: customer search, bill/ship to, product autocomplete, per-item discount/tax, delivery/payment terms, custom or auto-generated docNumber
-    quote-detail.tsx    - Single document view with docNumber display, Convert to Invoice button, addresses, terms, actions
+    quotes.tsx          - Document list (proformas & invoices) with search, status filtering, and server-side sorting (date/client/amount/status, asc/desc)
+    create-quote.tsx    - Document creation AND draft editing (/quotes/:id/edit prefills form, shows "Update Draft" button). Contact person select when customer linked.
+    quote-detail.tsx    - Single document view with docNumber display, Convert to Invoice, Edit Draft button, Duplicate button, voice-to-text comment input, comment search bar
     quote-pdf.tsx       - Dynamic PDF: PROFORMA INVOICE or INVOICE header based on type, compact payment info block, dynamic footer
     ai-assistant.tsx    - Multi-intent AI chat: create customers, products, or quotes via natural language + voice
     public-quote.tsx    - Public client-facing quote page
     products.tsx        - Product/Service catalog: CRUD, image upload, SKU, stock unit, 3-decimal pricing
     bank-accounts.tsx   - Bank account management: IBAN, SWIFT, default account
-    customers.tsx       - Customer CRM: corporate/individual, address, tax ID
+    customers.tsx       - Customer CRM: corporate/individual, address, tax ID, social links. Cards are clickable → Sheet with full profile, contact persons (add/edit/delete), recent quotes
     settings.tsx        - Settings: company profile + app settings (tax types, currency, tags)
     profile.tsx         - User profile: name, email, password change
     auth.tsx            - Login/Register page (email + password auth)
@@ -40,15 +40,16 @@ shared/
 ```
 
 ## Database Schema
-- **users**: id, email (unique), password (bcrypt hash), name, createdAt
+- **users**: id, email (unique), password (bcrypt hash), name, role (varchar, default "user"), createdAt
 - **app_settings**: id, taxTypes (jsonb string[]), defaultCurrency, customerTags (jsonb string[]), productTags (jsonb string[])
 - **company_profile**: id, companyName, address, city, country, postalCode, phone, email, website, taxId, logoUrl (base64)
 - **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, website, linkedin, instagram, facebook, tags (jsonb string[]), notes
 - **products**: id, name, description, sku, hsCode, imageUrl (base64), productUrl, listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
 - **bank_accounts**: id, nickname, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault
-- **quotes**: id, publicId, type (proforma/invoice), clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId
+- **quotes**: id, publicId, type (proforma/invoice), clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId, createdBy (userId FK)
 - **quote_views**: id, quoteId, viewedAt, ipAddress, userAgent
 - **quote_comments**: id, quoteId, content, createdAt
+- **contact_persons**: id, customerId (FK→customers), name, title, email, phone, createdAt
 - **password_reset_tokens**: id, userId, token (6-char hex), expiresAt, used, createdAt
 - **conversations / messages**: AI chat history
 

@@ -8,6 +8,7 @@ export const users = pgTable("users", {
   email: varchar("email", { length: 255 }).notNull().unique(),
   password: text("password").notNull(),
   name: varchar("name", { length: 255 }).notNull(),
+  role: varchar("role", { length: 20 }).default("user").notNull(),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -53,6 +54,16 @@ export const customers = pgTable("customers", {
   facebook: text("facebook"),
   tags: jsonb("tags").$type<string[]>().default([]),
   notes: text("notes"),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const contactPersons = pgTable("contact_persons", {
+  id: serial("id").primaryKey(),
+  customerId: integer("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  title: text("title"),
+  email: text("email"),
+  phone: text("phone"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -139,6 +150,7 @@ export const quotes = pgTable("quotes", {
   bankAccountId: integer("bank_account_id"),
   viewedAt: timestamp("viewed_at"),
   approvedAt: timestamp("approved_at"),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -230,6 +242,11 @@ export const insertUserSchema = createInsertSchema(users).omit({
   createdAt: true,
 });
 
+export const insertContactPersonSchema = createInsertSchema(contactPersons).omit({
+  id: true,
+  createdAt: true,
+});
+
 export const insertAppSettingsSchema = createInsertSchema(appSettings).omit({
   id: true,
   updatedAt: true,
@@ -294,6 +311,8 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
+export type ContactPerson = typeof contactPersons.$inferSelect;
+export type InsertContactPerson = z.infer<typeof insertContactPersonSchema>;
 export type AppSettings = typeof appSettings.$inferSelect;
 export type InsertAppSettings = z.infer<typeof insertAppSettingsSchema>;
 export type CompanyProfile = typeof companyProfile.$inferSelect;

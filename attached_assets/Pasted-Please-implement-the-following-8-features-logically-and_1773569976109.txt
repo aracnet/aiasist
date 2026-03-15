@@ -1,0 +1,57 @@
+Please implement the following 8 features logically and step-by-step. Update the Drizzle schemas, Express API routes, and React components accordingly.
+
+1. Voice-to-Text for Document Comments (Frontend)
+
+Integrate the native browser Web Speech API (SpeechRecognition) into the Document comments input component.
+
+Add a microphone icon button (using Lucide Mic) inside the comment text area. When clicked, it should listen to the user's voice, transcribe it into text, and append it to the comment input field. Handle browser support gracefully.
+
+2. Search Within Comments (Backend & Frontend)
+
+Add a search bar above the comments section in the UI.
+
+Update the Express API endpoint that fetches comments to accept a ?search= query parameter. Use Drizzle ORM (ilike or PostgreSQL full-text search) to filter comments where the text matches the search query.
+
+3. Advanced Document Sorting (Backend & Frontend)
+
+Implement sorting controls on the Documents list page (using Shadcn Select or DropdownMenu).
+
+The user must be able to sort by: Document Date (New-Old, Old-New), Last Comment Date, Status, and Alphabetical (A-Z, Z-A).
+
+Pass these as ?sortBy= and ?order= parameters to the Express API. Ensure the Drizzle query dynamically applies the ORDER BY clauses.
+
+4. Edit "Draft" Documents (Business Logic)
+
+Documents with the status "Draft" must be fully editable.
+
+Enable the existing document creation form to accept initial data for editing. Ensure the Express PATCH /documents/:id route validates that the document's current status is "Draft" before allowing the update.
+
+5. Duplicate Document Feature (Backend & Frontend)
+
+Add a "Duplicate" action (button/menu item) to the Document details view.
+
+Create a POST /documents/:id/duplicate Express route. This route must fetch the existing document, strip the original Document Number (leaving it blank for auto-generation or manual input), set the new status to "Draft", and insert it as a new record in the database using Drizzle. Redirect the user to the edit page of this new draft.
+
+6. Multi-User & Admin Architecture (RBAC)
+
+Update the Users schema in Drizzle to include a role enum (ADMIN and USER). Update express-session types to store this role.
+
+Update the Documents (Proforma/Invoice) schema to track created_by (user ID) and company_id.
+
+Allow multiple users within the same tenant/system to create quotes for a company. Admins should see all documents; standard Users might see all or only their own (implement a basic tenancy or shared workspace logic).
+
+7. Expandable Customer Cards (UI/UX)
+
+On the Customers list page, when a user clicks on a Corporate or Individual customer Card, do not immediately navigate away.
+
+Instead, open a Shadcn Sheet (Slide-out panel) or Dialog (Modal) that displays the full detailed profile, recent documents, and contact info for that specific customer.
+
+8. Multiple Contact Persons for Corporate Customers (Database & UI)
+
+Create a 1-to-N relationship in Drizzle: A Corporate Customer (Company) can have multiple ContactPersons (Name, Email, Phone, Title).
+
+In the UI, add a section to add/edit/delete multiple contacts within the Corporate Customer's profile.
+
+Crucial: When creating a new Document (Proforma/Invoice) for a Corporate Customer, display a Shadcn Select dropdown listing all associated Contact Persons. The user must be able to select a specific contact to address the document to, OR leave it entirely blank.
+
+Please start by providing the Drizzle ORM Schema updates (for Roles, ContactPersons, and Document links) and the Express Route for the Duplicate feature.

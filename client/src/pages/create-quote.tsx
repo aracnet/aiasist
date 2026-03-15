@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useRoute } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -152,9 +152,22 @@ export default function CreateQuote() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
 
+  const [isEditRoute, editParams] = useRoute<{ id: string }>("/quotes/:id/edit");
+  const editId = isEditRoute ? editParams?.id : null;
+
   const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
   const taxTypes = settings?.taxTypes || DEFAULT_TAX_TYPES;
   const TAX_OPTIONS = taxTypes.map(label => ({ label, rate: parseTaxRate(label) }));
+
+  const { data: existingQuote } = useQuery<any>({
+    queryKey: ["/api/quotes", editId],
+    queryFn: async () => {
+      const res = await fetch(`/api/quotes/${editId}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch quote");
+      return res.json();
+    },
+    enabled: !!editId,
+  });
 
   const [quoteType, setQuoteType] = useState("proforma");
   const [docNumber, setDocNumber] = useState("");
@@ -187,11 +200,46 @@ export default function CreateQuote() {
   }, [settings, currencyInitialized]);
 
   useEffect(() => {
-    if (bankAccounts && bankAccounts.length > 0 && bankAccountId === null) {
+    if (bankAccounts && bankAccounts.length > 0 && bankAccountId === null && !existingQuote) {
       const defaultBank = bankAccounts.find(b => b.isDefault);
       if (defaultBank) setBankAccountId(defaultBank.id);
     }
-  }, [bankAccounts, bankAccountId]);
+  }, [bankAccounts, bankAccountId, existingQuote]);
+
+  const [contactPersons, setContactPersons] = useState<Array<{ id: number; name: string; title?: string | null; email?: string | null; phone?: string | null }>>([]);
+
+  useEffect(() => {
+    if (customerId) {
+      fetch(`/api/customers/${customerId}/contacts`, { credentials: "include" })
+        .then(r => r.json())
+        .then(data => setContactPersons(Array.isArray(data) ? data : []))
+        .catch(() => setContactPersons([]));
+    } else {
+      setContactPersons([]);
+    }
+  }, [customerId]);
+
+  useEffect(() => {
+    if (!existingQuote) return;
+    const q = existingQuote;
+    setQuoteType(q.type || "proforma");
+    setDocNumber(q.docNumber || "");
+    setClientName(q.clientName || "");
+    setClientEmail(q.clientEmail || "");
+    setClientPhone(q.clientPhone || "");
+    setCustomerId(q.customerId || null);
+    setBillTo(q.billTo || {});
+    setShipTo(q.shipTo || {});
+    setShipSameAsBill(!q.shipTo || !Object.values(q.shipTo || {}).some(v => v));
+    setCurrency(q.currency || "TRY");
+    setCurrencyInitialized(true);
+    setNotes(q.notes || "");
+    setBankAccountId(q.bankAccountId || null);
+    setDeliveryTerms(q.deliveryTerms || "");
+    setPaymentTerms(q.paymentTerms || "");
+    setDeliveryDate(q.deliveryDate || "");
+    if (q.items && q.items.length > 0) setItems(q.items);
+  }, [existingQuote]);
 
   const selectBillToCustomer = useCallback((c: Customer) => {
     setCustomerId(c.id);
@@ -302,29 +350,31 @@ export default function CreateQuote() {
 
   const total = subtotal + taxTotal;
 
+  const buildPayload = (status: string) => {
+    const validItems = items
+      .filter(item => item.description.trim() !== "")
+      .map(item => ({ ...item, description: item.description.trim() }));
+    if (validItems.length === 0) throw new Error("Please add at least one item with a description");
+    return {
+      clientName: billTo.name || clientName,
+      clientEmail: billTo.email || clientEmail || null,
+      clientPhone: billTo.phone || clientPhone || null,
+      customerId,
+      type: quoteType,
+      docNumber: docNumber.trim() || undefined,
+      billTo: Object.values(billTo).some(v => v) ? billTo : null,
+      shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
+      items: validItems, discount: 0, discountType: "percent", currency, notes, status,
+      bankAccountId,
+      deliveryTerms: deliveryTerms || null,
+      paymentTerms: paymentTerms || null,
+      deliveryDate: deliveryDate || null,
+    };
+  };
+
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
-      const validItems = items
-        .filter(item => item.description.trim() !== "")
-        .map(item => ({ ...item, description: item.description.trim() }));
-      if (validItems.length === 0) {
-        throw new Error("Please add at least one item with a description");
-      }
-      const res = await apiRequest("POST", "/api/quotes", {
-        clientName: billTo.name || clientName,
-        clientEmail: billTo.email || clientEmail,
-        clientPhone: billTo.phone || clientPhone,
-        customerId,
-        type: quoteType,
-        docNumber: docNumber.trim() || undefined,
-        billTo: Object.values(billTo).some(v => v) ? billTo : null,
-        shipTo: shipSameAsBill ? (Object.values(billTo).some(v => v) ? billTo : null) : (Object.values(shipTo).some(v => v) ? shipTo : null),
-        items: validItems, discount: 0, discountType: "percent", currency, notes, status,
-        bankAccountId,
-        deliveryTerms: deliveryTerms || null,
-        paymentTerms: paymentTerms || null,
-        deliveryDate: deliveryDate || null,
-      });
+      const res = await apiRequest("POST", "/api/quotes", buildPayload(status));
       return res.json();
     },
     onSuccess: (data) => {
@@ -338,13 +388,29 @@ export default function CreateQuote() {
     },
   });
 
+  const updateMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", `/api/quotes/${editId}`, buildPayload("draft"));
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes", editId] });
+      toast({ title: "Document updated" });
+      navigate(`/quotes/${data.id}`);
+    },
+    onError: (error: Error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
   return (
     <div className="p-6 md:p-8 space-y-5 max-w-4xl mx-auto">
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon" onClick={() => navigate("/quotes")} data-testid="button-back">
           <ArrowLeft className="w-4 h-4" />
         </Button>
-        <h1 className="text-2xl font-bold" data-testid="text-create-title">New Document</h1>
+        <h1 className="text-2xl font-bold" data-testid="text-create-title">{editId ? "Edit Draft" : "New Document"}</h1>
         <div className="ml-auto flex items-center gap-2">
           <div className="flex flex-col items-end">
             <Input
@@ -387,7 +453,30 @@ export default function CreateQuote() {
               <CustomerAutocomplete onSelect={selectBillToCustomer} placeholder="Type to search customers..." />
             </div>
           ) : (
-            <AddressDisplay addr={billTo} />
+            <>
+              <AddressDisplay addr={billTo} />
+              {contactPersons.length > 0 && (
+                <div className="mt-2">
+                  <Label className="text-xs text-muted-foreground mb-1 block">Contact Person</Label>
+                  <Select
+                    value={billTo.contactPerson || "none"}
+                    onValueChange={v => setBillTo(prev => ({ ...prev, contactPerson: v === "none" ? undefined : v }))}
+                  >
+                    <SelectTrigger className="h-8 text-sm" data-testid="select-contact-person">
+                      <SelectValue placeholder="Select contact person" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">-- Default --</SelectItem>
+                      {contactPersons.map(cp => (
+                        <SelectItem key={cp.id} value={cp.name}>
+                          {cp.name}{cp.title ? ` (${cp.title})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -610,13 +699,22 @@ export default function CreateQuote() {
       </div>
 
       <div className="flex gap-2 pb-8">
-        <Button className="flex-1" variant="outline" onClick={() => createMutation.mutate("draft")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
-          <Save className="w-4 h-4 mr-1" />
-          Save Draft
-        </Button>
-        <Button className="flex-1" onClick={() => createMutation.mutate("sent")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
-          Send Quote
-        </Button>
+        {editId ? (
+          <Button className="flex-1" onClick={() => updateMutation.mutate()} disabled={!billTo.name || items.every(i => !i.description) || updateMutation.isPending} data-testid="button-update-draft">
+            <Save className="w-4 h-4 mr-1" />
+            {updateMutation.isPending ? "Saving..." : "Update Draft"}
+          </Button>
+        ) : (
+          <>
+            <Button className="flex-1" variant="outline" onClick={() => createMutation.mutate("draft")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
+              <Save className="w-4 h-4 mr-1" />
+              Save Draft
+            </Button>
+            <Button className="flex-1" onClick={() => createMutation.mutate("sent")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
+              Send Quote
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

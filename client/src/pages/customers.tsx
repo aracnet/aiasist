@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,9 +10,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus } from "lucide-react";
 import { SiLinkedin, SiInstagram, SiFacebook } from "react-icons/si";
 import type { Customer, AppSettings } from "@shared/schema";
 
@@ -28,6 +31,16 @@ const COUNTRIES = [
 
 type SortField = "name" | "type" | "created";
 type SortDir = "asc" | "desc";
+
+type ContactPerson = {
+  id: number;
+  customerId: number;
+  name: string;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
+  createdAt: string;
+};
 
 function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () => void }) {
   const { toast } = useToast();
@@ -199,6 +212,298 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
   );
 }
 
+function ContactPersonForm({ customerId, contact, onClose }: { customerId: number; contact?: ContactPerson; onClose: () => void }) {
+  const { toast } = useToast();
+  const [name, setName] = useState(contact?.name || "");
+  const [title, setTitle] = useState(contact?.title || "");
+  const [email, setEmail] = useState(contact?.email || "");
+  const [phone, setPhone] = useState(contact?.phone || "");
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const data = { name, title: title || null, email: email || null, phone: phone || null };
+      if (contact) {
+        await apiRequest("PATCH", `/api/customers/${customerId}/contacts/${contact.id}`, data);
+      } else {
+        await apiRequest("POST", `/api/customers/${customerId}/contacts`, data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "contacts"] });
+      toast({ title: contact ? "Contact updated" : "Contact added" });
+      onClose();
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <div className="space-y-3 p-3 border rounded-lg bg-muted/30">
+      <div>
+        <Label className="text-xs">Name *</Label>
+        <Input value={name} onChange={e => setName(e.target.value)} placeholder="Full name" className="h-8 text-sm" data-testid="input-contact-name" />
+      </div>
+      <div>
+        <Label className="text-xs">Title / Role</Label>
+        <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. CEO, Procurement Manager" className="h-8 text-sm" data-testid="input-contact-title" />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label className="text-xs">Email</Label>
+          <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@..." className="h-8 text-sm" data-testid="input-contact-email" />
+        </div>
+        <div>
+          <Label className="text-xs">Phone</Label>
+          <Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+1 555..." className="h-8 text-sm" data-testid="input-contact-phone" />
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => mutation.mutate()} disabled={!name || mutation.isPending} data-testid="button-save-contact">
+          {mutation.isPending ? "Saving..." : (contact ? "Update" : "Add Contact")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClose} data-testid="button-cancel-contact">Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
+  customer: Customer;
+  open: boolean;
+  onClose: () => void;
+  onEdit: (c: Customer) => void;
+  onDelete: (id: number) => void;
+}) {
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const [showContactForm, setShowContactForm] = useState(false);
+  const [editingContact, setEditingContact] = useState<ContactPerson | undefined>();
+
+  const { data: contacts, isLoading: contactsLoading } = useQuery<ContactPerson[]>({
+    queryKey: ["/api/customers", customer.id, "contacts"],
+    queryFn: async () => {
+      const res = await fetch(`/api/customers/${customer.id}/contacts`, { credentials: "include" });
+      return res.json();
+    },
+    enabled: open,
+  });
+
+  const { data: recentQuotes } = useQuery<any[]>({
+    queryKey: ["/api/quotes", "customer", customer.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/quotes?customerId=${customer.id}`, { credentials: "include" });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (Array.isArray(data) ? data : data.quotes || []).slice(0, 5);
+    },
+    enabled: open,
+  });
+
+  const deleteContactMutation = useMutation({
+    mutationFn: async (contactId: number) => {
+      await apiRequest("DELETE", `/api/customers/${customer.id}/contacts/${contactId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers", customer.id, "contacts"] });
+      toast({ title: "Contact removed" });
+    },
+  });
+
+  const statusColor: Record<string, string> = {
+    draft: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    sent: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+    viewed: "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300",
+    approved: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+    rejected: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={v => { if (!v) onClose(); }}>
+      <SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="sheet-customer-profile">
+        <SheetHeader className="pb-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <SheetTitle className="text-xl" data-testid="text-sheet-customer-name">{customer.name}</SheetTitle>
+              <div className="flex items-center gap-2 mt-1">
+                <Badge variant="secondary" className="text-xs">
+                  {customer.type === "corporate" ? "Corporate" : "Individual"}
+                </Badge>
+                {customer.tags && customer.tags.map(tag => (
+                  <Badge key={tag} variant="outline" className="text-xs">{tag}</Badge>
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-1">
+              <Button size="icon" variant="ghost" onClick={() => onEdit(customer)} data-testid={`button-sheet-edit-${customer.id}`}>
+                <Pencil className="w-4 h-4" />
+              </Button>
+              <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this customer?")) { onDelete(customer.id); onClose(); } }} data-testid={`button-sheet-delete-${customer.id}`}>
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        </SheetHeader>
+
+        <div className="space-y-5">
+          <div className="space-y-2 text-sm">
+            {customer.contactPerson && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <User className="w-3.5 h-3.5 flex-shrink-0" />
+                <span data-testid="text-sheet-contact-person">{customer.contactPerson}</span>
+              </div>
+            )}
+            {customer.email && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Mail className="w-3.5 h-3.5 flex-shrink-0" />
+                <a href={`mailto:${customer.email}`} className="text-primary hover:underline" data-testid="link-sheet-email">{customer.email}</a>
+              </div>
+            )}
+            {customer.phone && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                <span data-testid="text-sheet-phone">{customer.phone}</span>
+              </div>
+            )}
+            {(customer.address || customer.city || customer.country) && (
+              <div className="flex items-start gap-2 text-muted-foreground">
+                <MapPin className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                <span data-testid="text-sheet-address">{[customer.address, customer.city, customer.postalCode, customer.country].filter(Boolean).join(", ")}</span>
+              </div>
+            )}
+            {customer.taxId && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <FileText className="w-3.5 h-3.5 flex-shrink-0" />
+                <span>Tax ID: {customer.taxId}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-3 pt-1">
+              {customer.website && (
+                <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary" data-testid="link-sheet-website">
+                  <Globe className="w-4 h-4" />
+                </a>
+              )}
+              {customer.linkedin && (
+                <a href={customer.linkedin.startsWith("http") ? customer.linkedin : `https://${customer.linkedin}`} target="_blank" rel="noopener noreferrer" className="text-[#0A66C2]">
+                  <SiLinkedin className="w-4 h-4" />
+                </a>
+              )}
+              {customer.instagram && (
+                <a href={customer.instagram.startsWith("http") ? customer.instagram : `https://instagram.com/${customer.instagram.replace("@", "")}`} target="_blank" rel="noopener noreferrer" className="text-[#E4405F]">
+                  <SiInstagram className="w-4 h-4" />
+                </a>
+              )}
+              {customer.facebook && (
+                <a href={customer.facebook.startsWith("http") ? customer.facebook : `https://facebook.com/${customer.facebook}`} target="_blank" rel="noopener noreferrer" className="text-[#1877F2]">
+                  <SiFacebook className="w-4 h-4" />
+                </a>
+              )}
+            </div>
+            {customer.notes && (
+              <p className="text-muted-foreground text-xs mt-2 p-2 bg-muted/50 rounded-md" data-testid="text-sheet-notes">{customer.notes}</p>
+            )}
+          </div>
+
+          <Separator />
+
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-semibold">Contact Persons</p>
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setShowContactForm(true); setEditingContact(undefined); }} data-testid="button-add-contact-person">
+                <UserPlus className="w-3 h-3 mr-1" />
+                Add
+              </Button>
+            </div>
+
+            {(showContactForm && !editingContact) && (
+              <div className="mb-3">
+                <ContactPersonForm
+                  customerId={customer.id}
+                  onClose={() => setShowContactForm(false)}
+                />
+              </div>
+            )}
+
+            {contactsLoading ? (
+              <div className="space-y-2">{[1, 2].map(i => <Skeleton key={i} className="h-14 w-full rounded-md" />)}</div>
+            ) : contacts && contacts.length > 0 ? (
+              <div className="space-y-2">
+                {contacts.map(cp => (
+                  <div key={cp.id} data-testid={`contact-person-${cp.id}`}>
+                    {editingContact?.id === cp.id ? (
+                      <ContactPersonForm
+                        customerId={customer.id}
+                        contact={cp}
+                        onClose={() => setEditingContact(undefined)}
+                      />
+                    ) : (
+                      <div className="flex items-start justify-between gap-2 p-2.5 border rounded-md bg-card">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium" data-testid={`text-contact-name-${cp.id}`}>{cp.name}</p>
+                          {cp.title && <p className="text-xs text-muted-foreground">{cp.title}</p>}
+                          <div className="flex gap-3 mt-0.5">
+                            {cp.email && <a href={`mailto:${cp.email}`} className="text-xs text-primary hover:underline">{cp.email}</a>}
+                            {cp.phone && <span className="text-xs text-muted-foreground">{cp.phone}</span>}
+                          </div>
+                        </div>
+                        <div className="flex gap-1 flex-shrink-0">
+                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { setEditingContact(cp); setShowContactForm(false); }} data-testid={`button-edit-contact-${cp.id}`}>
+                            <Pencil className="w-3 h-3" />
+                          </Button>
+                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { if (confirm("Remove this contact?")) deleteContactMutation.mutate(cp.id); }} data-testid={`button-delete-contact-${cp.id}`}>
+                            <Trash2 className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-3">No contact persons added yet.</p>
+            )}
+          </div>
+
+          <Separator />
+
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-semibold">Recent Documents</p>
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => navigate("/quotes/new")} data-testid="button-new-quote-for-customer">
+                <Plus className="w-3 h-3 mr-1" />
+                New Quote
+              </Button>
+            </div>
+            {recentQuotes && recentQuotes.length > 0 ? (
+              <div className="space-y-2">
+                {recentQuotes.map((q: any) => (
+                  <button
+                    key={q.id}
+                    className="w-full flex items-center justify-between p-2.5 border rounded-md bg-card hover:bg-muted/50 transition-colors text-left"
+                    onClick={() => { navigate(`/quotes/${q.id}`); onClose(); }}
+                    data-testid={`recent-quote-${q.id}`}
+                  >
+                    <div>
+                      <p className="text-sm font-medium">{q.docNumber}</p>
+                      <p className="text-xs text-muted-foreground">{new Date(q.createdAt).toLocaleDateString()}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[q.status] || ""}`}>{q.status}</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground text-center py-3">No documents yet.</p>
+            )}
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 export default function Customers() {
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -207,6 +512,7 @@ export default function Customers() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [filterType, setFilterType] = useState("all");
   const [filterTag, setFilterTag] = useState("all");
+  const [sheetCustomer, setSheetCustomer] = useState<Customer | null>(null);
   const { toast } = useToast();
 
   const { data: allCustomers, isLoading } = useQuery<Customer[]>({
@@ -360,7 +666,12 @@ export default function Customers() {
       ) : (
         <div className="space-y-2.5">
           {filtered.map(customer => (
-            <Card key={customer.id} className="transition-all duration-200 hover:shadow-md">
+            <Card
+              key={customer.id}
+              className="transition-all duration-200 hover:shadow-md cursor-pointer"
+              onClick={() => setSheetCustomer(customer)}
+              data-testid={`card-customer-${customer.id}`}
+            >
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -382,40 +693,51 @@ export default function Customers() {
                     )}
                     <div className="flex items-center gap-2 mt-1">
                       {customer.website && (
-                        <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary">
+                        <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary" onClick={e => e.stopPropagation()}>
                           <Globe className="w-3.5 h-3.5" />
                         </a>
                       )}
                       {customer.linkedin && (
-                        <a href={customer.linkedin.startsWith("http") ? customer.linkedin : `https://${customer.linkedin}`} target="_blank" rel="noopener noreferrer" className="text-[#0A66C2]">
+                        <a href={customer.linkedin.startsWith("http") ? customer.linkedin : `https://${customer.linkedin}`} target="_blank" rel="noopener noreferrer" className="text-[#0A66C2]" onClick={e => e.stopPropagation()}>
                           <SiLinkedin className="w-3.5 h-3.5" />
                         </a>
                       )}
                       {customer.instagram && (
-                        <a href={customer.instagram.startsWith("http") ? customer.instagram : `https://instagram.com/${customer.instagram.replace("@", "")}`} target="_blank" rel="noopener noreferrer" className="text-[#E4405F]">
+                        <a href={customer.instagram.startsWith("http") ? customer.instagram : `https://instagram.com/${customer.instagram.replace("@", "")}`} target="_blank" rel="noopener noreferrer" className="text-[#E4405F]" onClick={e => e.stopPropagation()}>
                           <SiInstagram className="w-3.5 h-3.5" />
                         </a>
                       )}
                       {customer.facebook && (
-                        <a href={customer.facebook.startsWith("http") ? customer.facebook : `https://facebook.com/${customer.facebook}`} target="_blank" rel="noopener noreferrer" className="text-[#1877F2]">
+                        <a href={customer.facebook.startsWith("http") ? customer.facebook : `https://facebook.com/${customer.facebook}`} target="_blank" rel="noopener noreferrer" className="text-[#1877F2]" onClick={e => e.stopPropagation()}>
                           <SiFacebook className="w-3.5 h-3.5" />
                         </a>
                       )}
                     </div>
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
-                    <Button size="icon" variant="ghost" onClick={() => { setEditCustomer(customer); setDialogOpen(true); }} data-testid={`button-edit-customer-${customer.id}`}>
+                    <Button size="icon" variant="ghost" onClick={e => { e.stopPropagation(); setEditCustomer(customer); setDialogOpen(true); }} data-testid={`button-edit-customer-${customer.id}`}>
                       <Pencil className="w-4 h-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this customer?")) deleteMutation.mutate(customer.id); }} data-testid={`button-delete-customer-${customer.id}`}>
+                    <Button size="icon" variant="ghost" onClick={e => { e.stopPropagation(); if (confirm("Delete this customer?")) deleteMutation.mutate(customer.id); }} data-testid={`button-delete-customer-${customer.id}`}>
                       <Trash2 className="w-4 h-4" />
                     </Button>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground self-center ml-1" />
                   </div>
                 </div>
               </CardContent>
             </Card>
           ))}
         </div>
+      )}
+
+      {sheetCustomer && (
+        <CustomerSheet
+          customer={sheetCustomer}
+          open={!!sheetCustomer}
+          onClose={() => setSheetCustomer(null)}
+          onEdit={c => { setEditCustomer(c); setDialogOpen(true); setSheetCustomer(null); }}
+          onDelete={id => deleteMutation.mutate(id)}
+        />
       )}
     </div>
   );

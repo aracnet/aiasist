@@ -396,11 +396,74 @@ export async function registerRoutes(
     }
   });
 
+  // ── Contact Persons ──
+
+  app.get("/api/customers/:id/contacts", async (req, res) => {
+    try {
+      const customerId = parseInt(req.params.id);
+      const contacts = await storage.getContactPersonsByCustomer(customerId);
+      res.json(contacts);
+    } catch (error) {
+      console.error("Error fetching contacts:", error);
+      res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  app.post("/api/customers/:id/contacts", async (req, res) => {
+    try {
+      const customerId = parseInt(req.params.id);
+      const { name, title, email, phone } = req.body;
+      if (!name || typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({ error: "Contact name is required" });
+      }
+      const contact = await storage.createContactPerson({ customerId, name: name.trim(), title: title || null, email: email || null, phone: phone || null });
+      res.status(201).json(contact);
+    } catch (error) {
+      console.error("Error creating contact:", error);
+      res.status(500).json({ error: "Failed to create contact" });
+    }
+  });
+
+  app.patch("/api/customers/:id/contacts/:cid", async (req, res) => {
+    try {
+      const contactId = parseInt(req.params.cid);
+      const { name, title, email, phone } = req.body;
+      const updates: any = {};
+      if (name !== undefined) updates.name = name;
+      if (title !== undefined) updates.title = title;
+      if (email !== undefined) updates.email = email;
+      if (phone !== undefined) updates.phone = phone;
+      const contact = await storage.updateContactPerson(contactId, updates);
+      if (!contact) return res.status(404).json({ error: "Contact not found" });
+      res.json(contact);
+    } catch (error) {
+      console.error("Error updating contact:", error);
+      res.status(500).json({ error: "Failed to update contact" });
+    }
+  });
+
+  app.delete("/api/customers/:id/contacts/:cid", async (req, res) => {
+    try {
+      const contactId = parseInt(req.params.cid);
+      await storage.deleteContactPerson(contactId);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting contact:", error);
+      res.status(500).json({ error: "Failed to delete contact" });
+    }
+  });
+
   // ── Quotes ──
 
-  app.get("/api/quotes", async (_req, res) => {
+  app.get("/api/quotes", async (req, res) => {
     try {
-      const allQuotes = await storage.getAllQuotes();
+      const sortBy = req.query.sortBy as string | undefined;
+      const order = req.query.order as string | undefined;
+      const customerIdFilter = req.query.customerId ? Number(req.query.customerId) : undefined;
+      let allQuotes = await storage.getAllQuotes(sortBy, order);
+      if (customerIdFilter) {
+        allQuotes = allQuotes.filter((q: any) => q.customerId === customerIdFilter);
+      }
       res.json(allQuotes);
     } catch (error) {
       console.error("Error fetching quotes:", error);
@@ -563,10 +626,26 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/quotes/:id/duplicate", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const original = await storage.getQuote(id);
+      if (!original) return res.status(404).json({ error: "Document not found" });
+      const newPublicId = generatePublicId();
+      const newDocNumber = await generateDocNumber(original.type);
+      const duplicate = await storage.duplicateQuote(id, newPublicId, newDocNumber);
+      res.status(201).json(duplicate);
+    } catch (error) {
+      console.error("Error duplicating quote:", error);
+      res.status(500).json({ error: "Failed to duplicate document" });
+    }
+  });
+
   app.get("/api/quotes/:id/comments", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const comments = await storage.getQuoteComments(id);
+      const search = req.query.search as string | undefined;
+      const comments = await storage.getQuoteComments(id, search);
       res.json(comments);
     } catch (error) {
       console.error("Error fetching comments:", error);

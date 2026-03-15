@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "wouter";
-import { Plus, Search, FileText, LoaderCircle } from "lucide-react";
+import { Plus, Search, FileText, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { useState } from "react";
 import type { Quote } from "@shared/schema";
 
@@ -38,14 +39,35 @@ function TypeBadge({ type }: { type: string }) {
 const STATUS_FILTERS = ["all", "draft", "sent", "viewed", "approved", "rejected"];
 const STATUS_LABELS: Record<string, string> = { all: "All", draft: "Draft", sent: "Sent", viewed: "Viewed", approved: "Approved", rejected: "Rejected" };
 
+const SORT_OPTIONS = [
+  { value: "createdAt", label: "Date Created" },
+  { value: "customer", label: "Customer" },
+  { value: "amount", label: "Amount" },
+  { value: "status", label: "Status" },
+  { value: "type", label: "Type" },
+  { value: "docNumber", label: "Doc No." },
+];
+
 export default function Quotes() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState("createdAt");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
 
-  const { data: quotes, isLoading } = useQuery<Quote[]>({ queryKey: ["/api/quotes"] });
+  const queryParams = new URLSearchParams({ sortBy, order }).toString();
+
+  const { data: quotes, isLoading } = useQuery<Quote[]>({
+    queryKey: ["/api/quotes", sortBy, order],
+    queryFn: async () => {
+      const res = await fetch(`/api/quotes?${queryParams}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+  });
 
   const filtered = (quotes || []).filter(q => {
-    const matchesSearch = q.clientName.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch = q.clientName.toLowerCase().includes(search.toLowerCase()) ||
+      (q.docNumber && q.docNumber.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === "all" || q.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -70,26 +92,50 @@ export default function Quotes() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             type="search"
-            placeholder="Search clients..."
+            placeholder="Search clients or doc numbers..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 transition-all duration-200"
             data-testid="input-search-quotes"
           />
         </div>
-        <div className="flex gap-1.5 flex-wrap">
-          {STATUS_FILTERS.map(s => (
+        <div className="flex gap-2 items-center flex-wrap">
+          <div className="flex gap-1.5 flex-wrap flex-1">
+            {STATUS_FILTERS.map(s => (
+              <Button
+                key={s}
+                size="sm"
+                variant={statusFilter === s ? "default" : "outline"}
+                onClick={() => setStatusFilter(s)}
+                className="h-8 text-xs transition-all duration-200"
+                data-testid={`button-filter-${s}`}
+              >
+                {STATUS_LABELS[s]}
+              </Button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <Select value={sortBy} onValueChange={setSortBy}>
+              <SelectTrigger className="h-8 text-xs w-36" data-testid="select-sort-by">
+                <ArrowUpDown className="w-3 h-3 mr-1 text-muted-foreground" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SORT_OPTIONS.map(o => (
+                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button
-              key={s}
               size="sm"
-              variant={statusFilter === s ? "default" : "outline"}
-              onClick={() => setStatusFilter(s)}
-              className="h-8 text-xs transition-all duration-200"
-              data-testid={`button-filter-${s}`}
+              variant="outline"
+              className="h-8 w-8 p-0"
+              onClick={() => setOrder(o => o === "asc" ? "desc" : "asc")}
+              data-testid="button-sort-order"
             >
-              {STATUS_LABELS[s]}
+              {order === "asc" ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
             </Button>
-          ))}
+          </div>
         </div>
       </div>
 
