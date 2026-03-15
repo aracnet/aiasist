@@ -119,9 +119,26 @@ export async function registerRoutes(
 
   // ── Auth ──
 
+  const VALID_ROLES = ["owner", "sales_manager", "logistics", "viewer"];
+
+  function requireAuth(req: any, res: any, next: any) {
+    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    next();
+  }
+
+  async function requireRole(roles: string[], req: any, res: any, next: any) {
+    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    const user = await storage.getUserById(req.session.userId);
+    if (!user) return res.status(401).json({ error: "User not found" });
+    const userRole = user.role ?? "user";
+    if (!roles.includes(userRole)) return res.status(403).json({ error: "Insufficient permissions" });
+    (req as any).currentUser = user;
+    next();
+  }
+
   app.post("/api/auth/register", async (req, res) => {
     try {
-      const { email, password, name } = req.body;
+      const { email, password, name, inviteToken } = req.body;
       if (!email || !password || !name) {
         return res.status(400).json({ error: "Email, password, and name are required" });
       }
@@ -129,10 +146,23 @@ export async function registerRoutes(
       if (existing) {
         return res.status(409).json({ error: "An account with this email already exists" });
       }
+
+      let role = "viewer";
+      const userCount = await storage.countUsers();
+      if (userCount === 0) {
+        role = "owner";
+      } else if (inviteToken) {
+        const invite = await storage.getInviteToken(inviteToken);
+        if (invite && !invite.used && invite.expiresAt > new Date() && invite.email === email.toLowerCase()) {
+          role = invite.role;
+          await storage.markInviteTokenUsed(inviteToken);
+        }
+      }
+
       const hashedPassword = await bcrypt.hash(password, 10);
-      const user = await storage.createUser({ email: email.toLowerCase(), password: hashedPassword, name });
+      const user = await storage.createUser({ email: email.toLowerCase(), password: hashedPassword, name, role });
       req.session.userId = user.id;
-      res.status(201).json({ id: user.id, email: user.email, name: user.name });
+      res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
     } catch (error) {
       console.error("Register error:", error);
       res.status(500).json({ error: "Registration failed" });
@@ -154,7 +184,7 @@ export async function registerRoutes(
         return res.status(401).json({ error: "Invalid email or password" });
       }
       req.session.userId = user.id;
-      res.json({ id: user.id, email: user.email, name: user.name });
+      res.json({ id: user.id, email: user.email, name: user.name, role: user.role });
     } catch (error) {
       console.error("Login error:", error);
       res.status(500).json({ error: "Login failed" });
@@ -175,7 +205,65 @@ export async function registerRoutes(
     if (!user) {
       return res.status(401).json({ error: "User not found" });
     }
-    res.json({ id: user.id, email: user.email, name: user.name });
+    res.json({ id: user.id, email: user.email, name: user.name, role: user.role ?? "viewer" });
+  });
+
+  app.get("/api/auth/invite/:token", async (req, res) => {
+    const invite = await storage.getInviteToken(req.params.token);
+    if (!invite || invite.used || invite.expiresAt < new Date()) {
+      return res.status(404).json({ error: "Invite link is invalid or has expired" });
+    }
+    res.json({ email: invite.email, role: invite.role });
+  });
+
+  // ── Admin Routes (owner only) ──
+
+  app.get("/api/admin/users", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+    const allUsers = await storage.getAllUsers();
+    res.json(allUsers.map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role ?? "viewer", createdAt: u.createdAt })));
+  });
+
+  app.patch("/api/admin/users/:id/role", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+    const id = parseInt(req.params.id);
+    const { role } = req.body;
+    if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: "Invalid role" });
+    const currentUser = (req as any).currentUser;
+    if (id === currentUser.id) return res.status(400).json({ error: "Cannot change your own role" });
+    const updated = await storage.updateUserRole(id, role);
+    if (!updated) return res.status(404).json({ error: "User not found" });
+    await storage.createAuditLog(currentUser.id, currentUser.name, "role_changed", "user", id, updated.email);
+    res.json({ id: updated.id, email: updated.email, name: updated.name, role: updated.role });
+  });
+
+  app.delete("/api/admin/users/:id", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+    const id = parseInt(req.params.id);
+    const currentUser = (req as any).currentUser;
+    if (id === currentUser.id) return res.status(400).json({ error: "Cannot remove yourself" });
+    const target = await storage.getUserById(id);
+    if (!target) return res.status(404).json({ error: "User not found" });
+    await storage.deleteUser(id);
+    await storage.createAuditLog(currentUser.id, currentUser.name, "user_removed", "user", id, target.email);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/admin/invites", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+    const { email, role } = req.body;
+    if (!email) return res.status(400).json({ error: "Email is required" });
+    if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: "Invalid role" });
+    const currentUser = (req as any).currentUser;
+    const invite = await storage.createInviteToken(email, role, currentUser.id);
+    await storage.createAuditLog(currentUser.id, currentUser.name, "invite_sent", "user", null, email);
+    res.json({ token: invite.token, email: invite.email, role: invite.role, expiresAt: invite.expiresAt });
+  });
+
+  app.get("/api/admin/invites", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+    const invites = await storage.getActiveInvites();
+    res.json(invites);
+  });
+
+  app.get("/api/admin/audit-logs", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+    const logs = await storage.getAuditLogs(200);
+    res.json(logs);
   });
 
   app.patch("/api/auth/me", async (req, res) => {
@@ -515,6 +603,11 @@ export async function registerRoutes(
         deliveryDate: deliveryDate || null,
       });
 
+      if (req.session.userId) {
+        const actor = await storage.getUserById(req.session.userId);
+        await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "created", resolvedType, quote.id, `${autoDocNumber} — ${clientName}`);
+      }
+
       res.status(201).json(quote);
     } catch (error) {
       console.error("Error creating quote:", error);
@@ -603,7 +696,12 @@ export async function registerRoutes(
   app.delete("/api/quotes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
+      const toDelete = await storage.getQuote(id);
       await storage.deleteQuote(id);
+      if (req.session.userId && toDelete) {
+        const actor = await storage.getUserById(req.session.userId);
+        await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "deleted", toDelete.type, id, `${toDelete.docNumber} — ${toDelete.clientName}`);
+      }
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting quote:", error);
@@ -619,6 +717,10 @@ export async function registerRoutes(
       if (quote.type === "invoice") return res.status(400).json({ error: "Already an invoice" });
       const invoiceNumber = await generateDocNumber("invoice");
       const updated = await storage.updateQuote(id, { type: "invoice", docNumber: invoiceNumber });
+      if (req.session.userId) {
+        const actor = await storage.getUserById(req.session.userId);
+        await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "converted", "invoice", id, `${invoiceNumber} — ${quote.clientName}`);
+      }
       res.json(updated);
     } catch (error) {
       console.error("Error converting to invoice:", error);

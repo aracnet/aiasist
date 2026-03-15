@@ -1,0 +1,40 @@
+This is a vital addition for scaling. To move from a solo tool to a Team-Based ERP, we need to implement RBAC (Role-Based Access Control).
+
+Here is the updated "Stitch" prompt optimized for Replit Agent. This adds a "Team & Workspace" layer so you can manage different access levels for sales, logistics, or accounting staff.
+
+🚀 Master Stitch Update: Admin & Sub-user Management
+Add this to your Replit Agent conversation:
+
+"Update the application to include a Multi-user Admin Section with Role-Based Access Control (RBAC). The system must allow the main account (Owner) to manage team members and their permissions.
+
+👥 1. User Roles & Permissions Schema:
+Modify the users table to include role and organization_id. Define the following roles:
+
+Owner/Admin: Full access to everything (Settings, Banks, User Management, Reports).
+
+Sales Manager: Can create/edit Quotes and Proformas, manage Products and Clients, but cannot delete records or change Bank settings.
+
+Logistics/Warehouse: Can only view/edit Stock levels, Weights, Dimensions, and HS Codes. No access to pricing or financial totals.
+
+Viewer: Read-only access to Quotes and Products.
+
+🛠️ 2. Admin Management UI:
+Team Dashboard: A dedicated screen for the Owner to 'Invite Sub-user' (via email), 'Edit Role', and 'Revoke Access'.
+
+Audit Logs: A simple log showing which user created or modified a specific Quote or Product.
+
+Company Profile: A section to manage company-wide branding (Logo, Address, Tax ID) that applies to all users' generated PDFs.
+
+🔒 3. Security & Logic:
+Middleware Protection: Use Next.js Middleware to restrict access to the /admin route to 'Owner' roles only.
+
+Row-Level Security (RLS): Ensure that users can only see data belonging to their organization_id.
+
+Invite Flow: Create a simple invite system where an Owner generates an invite link or temporary password for a sub-user.
+
+📊 4. Dashboard Enhancements:
+Add a 'Sales by User' chart in the Owner dashboard to track team performance.
+
+Notify the Owner when a sub-user moves a Quote to 'Approved' status.
+
+Please update the Drizzle schema first, then generate the Admin UI and update the authentication logic (NextAuth/Supabase Auth)."

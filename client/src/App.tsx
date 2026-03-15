@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useParams } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -21,6 +21,7 @@ import Settings from "@/pages/settings";
 import AuthPage from "@/pages/auth";
 import NotesPage from "@/pages/notes";
 import CalendarPage from "@/pages/calendar";
+import AdminPage from "@/pages/admin";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AppRouter() {
@@ -40,8 +41,50 @@ function AppRouter() {
       <Route path="/settings" component={Settings} />
       <Route path="/notes" component={NotesPage} />
       <Route path="/calendar" component={CalendarPage} />
+      <Route path="/admin" component={AdminPage} />
       <Route component={NotFound} />
     </Switch>
+  );
+}
+
+function InviteRegisterPage() {
+  const { token } = useParams<{ token: string }>();
+  const { data, isLoading, error } = useQuery<{ email: string; role: string }>({
+    queryKey: ["/api/auth/invite", token],
+    queryFn: async () => {
+      const res = await fetch(`/api/auth/invite/${token}`);
+      if (!res.ok) throw new Error("Invalid invite");
+      return res.json();
+    },
+    retry: false,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Skeleton className="h-12 w-48" />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="text-center space-y-2">
+          <p className="text-lg font-semibold">Invalid or expired invite link.</p>
+          <p className="text-muted-foreground text-sm">Please ask for a new invite.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AuthPage
+      onLogin={() => queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] })}
+      inviteToken={token}
+      inviteEmail={data.email}
+      inviteRole={data.role}
+    />
   );
 }
 
@@ -95,6 +138,7 @@ function App() {
       <TooltipProvider>
         <Switch>
           <Route path="/quote/:publicId" component={PublicQuote} />
+          <Route path="/invite/:token" component={InviteRegisterPage} />
           <Route>
             <AuthGate />
           </Route>

@@ -11,33 +11,89 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, User, Settings, LogOut, Zap, StickyNote, CalendarDays } from "lucide-react";
+import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, User, Settings, LogOut, Zap, StickyNote, CalendarDays, ShieldCheck } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
-const items = [
-  { title: "Dashboard",     url: "/",             icon: LayoutDashboard },
-  { title: "Documents",     url: "/quotes",        icon: FileText },
-  { title: "New Document",  url: "/quotes/new",    icon: Plus },
-  { title: "Notes",         url: "/notes",         icon: StickyNote },
-  { title: "Calendar",      url: "/calendar",      icon: CalendarDays },
-  { title: "Products",      url: "/products",      icon: Package },
-  { title: "Customers",     url: "/customers",     icon: Users },
-  { title: "Bank Accounts", url: "/bank-accounts", icon: Landmark },
-  { title: "Profile",       url: "/profile",       icon: User },
-  { title: "Settings",      url: "/settings",      icon: Settings },
-  { title: "AI Assistant",  url: "/ai",            icon: Sparkles },
-];
+type CurrentUser = { id: number; email: string; name: string; role?: string };
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: "Owner",
+  sales_manager: "Sales Mgr",
+  logistics: "Logistics",
+  viewer: "Viewer",
+  user: "Member",
+};
+
+function getRoleVariant(role?: string) {
+  if (role === "owner") return "default";
+  if (role === "sales_manager") return "secondary";
+  return "outline";
+}
+
+function navItems(role?: string) {
+  const r = role ?? "viewer";
+  const isOwnerOrSales = r === "owner" || r === "sales_manager";
+  const isOwner = r === "owner";
+  const isLogistics = r === "logistics";
+
+  const items = [
+    { title: "Dashboard",     url: "/",             icon: LayoutDashboard },
+    ...(isOwnerOrSales ? [
+      { title: "Documents",     url: "/quotes",        icon: FileText },
+      { title: "New Document",  url: "/quotes/new",    icon: Plus },
+      { title: "Notes",         url: "/notes",         icon: StickyNote },
+      { title: "Calendar",      url: "/calendar",      icon: CalendarDays },
+    ] : []),
+    { title: "Products",      url: "/products",      icon: Package },
+    ...(isOwnerOrSales ? [
+      { title: "Customers",     url: "/customers",     icon: Users },
+    ] : []),
+    ...(isOwner ? [
+      { title: "Bank Accounts", url: "/bank-accounts", icon: Landmark },
+    ] : []),
+    { title: "Profile",       url: "/profile",       icon: User },
+    ...(isOwner ? [
+      { title: "Settings",      url: "/settings",      icon: Settings },
+      { title: "Team & Admin",  url: "/admin",         icon: ShieldCheck },
+    ] : []),
+    ...(isOwnerOrSales ? [
+      { title: "AI Assistant",  url: "/ai",            icon: Sparkles },
+    ] : []),
+  ];
+
+  if (r === "viewer") {
+    return [
+      { title: "Dashboard",  url: "/",         icon: LayoutDashboard },
+      { title: "Documents",  url: "/quotes",   icon: FileText },
+      { title: "Products",   url: "/products", icon: Package },
+      { title: "Profile",    url: "/profile",  icon: User },
+    ];
+  }
+
+  if (isLogistics) {
+    return [
+      { title: "Dashboard",  url: "/",         icon: LayoutDashboard },
+      { title: "Products",   url: "/products", icon: Package },
+      { title: "Profile",    url: "/profile",  icon: User },
+    ];
+  }
+
+  return items;
+}
 
 export function AppSidebar() {
   const [location] = useLocation();
-  const { data: user } = useQuery<{ id: number; email: string; name: string }>({ queryKey: ["/api/auth/me"] });
+  const { data: user } = useQuery<CurrentUser>({ queryKey: ["/api/auth/me"] });
 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/auth/logout");
     queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
   };
+
+  const items = navItems(user?.role);
 
   return (
     <Sidebar>
@@ -69,17 +125,13 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       asChild
                       data-active={isActive}
-                      className={`transition-all duration-150 ${
-                        isActive
-                          ? "font-medium"
-                          : ""
-                      }`}
+                      className={`transition-all duration-150 ${isActive ? "font-medium" : ""}`}
                       style={isActive ? {
                         background: "hsl(var(--sidebar-primary))",
                         color: "hsl(var(--sidebar-primary-foreground))",
                       } : {}}
                     >
-                      <Link href={item.url} data-testid={`nav-${item.title.toLowerCase().replace(/\s/g, "-")}`}>
+                      <Link href={item.url} data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
                         <item.icon className="w-4 h-4" />
                         <span>{item.title}</span>
                       </Link>
@@ -100,7 +152,11 @@ export function AppSidebar() {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-medium truncate leading-tight" style={{ color: "hsl(var(--sidebar-foreground))" }} data-testid="text-user-name">{user.name}</p>
-                <p className="text-[11px] truncate leading-tight" style={{ color: "hsl(var(--sidebar-foreground) / 0.55)" }}>{user.email}</p>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant={getRoleVariant(user.role)} className="text-[10px] py-0 px-1.5 h-4" data-testid="badge-user-role">
+                    {ROLE_LABELS[user.role ?? "viewer"] ?? user.role}
+                  </Badge>
+                </div>
               </div>
             </div>
             <Button

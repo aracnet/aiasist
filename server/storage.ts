@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, calendarEvents } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, calendarEvents, inviteTokens, auditLogs } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -14,6 +14,7 @@ import type {
   PasswordResetToken,
   Note, InsertNote,
   CalendarEvent, InsertCalendarEvent,
+  InviteToken, AuditLog,
 } from "@shared/schema";
 import { eq, desc, asc, ilike, or, lt, gte, and, lte } from "drizzle-orm";
 
@@ -93,6 +94,19 @@ export interface IStorage {
   deleteExpiredPasswordResetTokens(): Promise<void>;
 
   getNextDocumentSequence(docType: string, date: string): Promise<number>;
+
+  getAllUsers(): Promise<User[]>;
+  updateUserRole(id: number, role: string): Promise<User | undefined>;
+  deleteUser(id: number): Promise<void>;
+  countUsers(): Promise<number>;
+
+  createInviteToken(email: string, role: string, createdBy: number): Promise<InviteToken>;
+  getInviteToken(token: string): Promise<InviteToken | undefined>;
+  markInviteTokenUsed(token: string): Promise<void>;
+  getActiveInvites(): Promise<InviteToken[]>;
+
+  createAuditLog(userId: number | null, userName: string | null, action: string, entityType: string, entityId?: number | null, entityLabel?: string | null): Promise<AuditLog>;
+  getAuditLogs(limit?: number): Promise<AuditLog[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -461,6 +475,55 @@ export class DatabaseStorage implements IStorage {
       [docType, date]
     );
     return result.rows[0].sequence;
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    return db.select().from(users).orderBy(asc(users.createdAt));
+  }
+
+  async updateUserRole(id: number, role: string): Promise<User | undefined> {
+    const [user] = await db.update(users).set({ role }).where(eq(users.id, id)).returning();
+    return user;
+  }
+
+  async deleteUser(id: number): Promise<void> {
+    await db.delete(users).where(eq(users.id, id));
+  }
+
+  async countUsers(): Promise<number> {
+    const result = await pool.query("SELECT COUNT(*) FROM users");
+    return parseInt(result.rows[0].count, 10);
+  }
+
+  async createInviteToken(email: string, role: string, createdBy: number): Promise<InviteToken> {
+    const crypto = await import("crypto");
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await db.delete(inviteTokens).where(and(eq(inviteTokens.email, email.toLowerCase()), eq(inviteTokens.used, false)));
+    const [invite] = await db.insert(inviteTokens).values({ email: email.toLowerCase(), role, token, expiresAt, createdBy }).returning();
+    return invite;
+  }
+
+  async getInviteToken(token: string): Promise<InviteToken | undefined> {
+    const [invite] = await db.select().from(inviteTokens).where(eq(inviteTokens.token, token));
+    return invite;
+  }
+
+  async markInviteTokenUsed(token: string): Promise<void> {
+    await db.update(inviteTokens).set({ used: true }).where(eq(inviteTokens.token, token));
+  }
+
+  async getActiveInvites(): Promise<InviteToken[]> {
+    return db.select().from(inviteTokens).where(and(eq(inviteTokens.used, false), gte(inviteTokens.expiresAt, new Date()))).orderBy(desc(inviteTokens.createdAt));
+  }
+
+  async createAuditLog(userId: number | null, userName: string | null, action: string, entityType: string, entityId?: number | null, entityLabel?: string | null): Promise<AuditLog> {
+    const [log] = await db.insert(auditLogs).values({ userId, userName, action, entityType, entityId: entityId ?? null, entityLabel: entityLabel ?? null }).returning();
+    return log;
+  }
+
+  async getAuditLogs(limit = 100): Promise<AuditLog[]> {
+    return db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(limit);
   }
 }
 

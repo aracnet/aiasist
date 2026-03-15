@@ -24,10 +24,10 @@ function parseApiError(err: any): string {
   return msg;
 }
 
-export default function AuthPage({ onLogin }: { onLogin: () => void }) {
+export default function AuthPage({ onLogin, inviteToken, inviteEmail, inviteRole }: { onLogin: () => void; inviteToken?: string; inviteEmail?: string; inviteRole?: string }) {
   const { toast } = useToast();
-  const [mode, setMode] = useState<Mode>("login");
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState<Mode>(inviteToken ? "register" : "login");
+  const [email, setEmail] = useState(inviteEmail ?? "");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -50,7 +50,7 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
           setLoading(false);
           return;
         }
-        await apiRequest("POST", "/api/auth/register", { email, password, name });
+        await apiRequest("POST", "/api/auth/register", { email, password, name, ...(inviteToken ? { inviteToken } : {}) });
         toast({ title: "Account created successfully" });
       } else {
         await apiRequest("POST", "/api/auth/login", { email, password });
@@ -142,6 +142,12 @@ export default function AuthPage({ onLogin }: { onLogin: () => void }) {
           </div>
           <p className="text-muted-foreground">AI-Powered Proforma & Invoice Management</p>
         </div>
+
+        {inviteToken && inviteRole && (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm text-center">
+            You've been invited as <span className="font-semibold capitalize">{inviteRole.replace("_", " ")}</span>. Create your account below.
+          </div>
+        )}
 
         {(mode === "login" || mode === "register") && (
           <Card>

@@ -1,7 +1,7 @@
 # QuoteAI - AI-Powered Quote & Invoice Application
 
 ## Overview
-A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application. Features company profile management, customer CRM, product catalog with stock tracking, and comprehensive proforma/invoice creation with per-item pricing, tax, discounts, delivery terms, and bank account integration. Includes auto-generated document numbering (PI-prefixed for proformas, I-prefixed for invoices) with daily-resetting counters, one-click conversion from proforma to invoice, voice-to-text comment entry, comment search, document sorting, draft editing, document duplication, expandable customer profiles with contact persons management.
+A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application with full RBAC team management. Features company profile management, customer CRM, product catalog with stock tracking, comprehensive proforma/invoice creation, team invite system, and audit logging. Includes auto-generated document numbering (PI-prefixed for proformas, I-prefixed for invoices) with daily-resetting counters, one-click conversion from proforma to invoice, voice-to-text comment entry, comment search, document sorting, draft editing, document duplication, expandable customer profiles with contact persons management.
 
 ## Tech Stack
 - **Frontend**: React SPA with Wouter routing, Tailwind CSS, Shadcn UI, Lucide Icons
@@ -25,9 +25,10 @@ client/src/
     customers.tsx       - Customer CRM: corporate/individual, address, tax ID, social links. Cards are clickable → Sheet with full profile, contact persons (add/edit/delete), recent quotes
     settings.tsx        - Settings: company profile + app settings (tax types, currency, tags)
     profile.tsx         - User profile: name, email, password change
-    auth.tsx            - Login/Register page (email + password auth)
+    admin.tsx           - Owner-only admin panel: Team tab (list users, change roles, remove), Invite tab (generate 7-day invite links), Audit Log tab (recent actions)
+    auth.tsx            - Login/Register page (email + password auth). Accepts inviteToken, inviteEmail, inviteRole props for invite-based registration flow.
   components/
-    app-sidebar.tsx     - Navigation sidebar with user info and logout
+    app-sidebar.tsx     - Navigation sidebar with role-based nav items, role badge in footer, user info and logout. Owners see "Team & Admin" link.
     ui/                 - Shadcn UI components
 server/
   ai.ts               - Gemini AI integration (generateQuoteFromPrompt, processChatMessage for multi-intent)
@@ -40,7 +41,9 @@ shared/
 ```
 
 ## Database Schema
-- **users**: id, email (unique), password (bcrypt hash), name, role (varchar, default "user"), createdAt
+- **users**: id, email (unique), password (bcrypt hash), name, role (varchar: owner/sales_manager/logistics/viewer, default "viewer"), createdAt. First registered user automatically gets "owner" role.
+- **invite_tokens**: id, email, role, token (hex 64), expiresAt (7 days), used (bool), createdBy (userId FK), createdAt. Owner-only invite flow via /invite/:token URL.
+- **audit_logs**: id, userId, userName, action (created/deleted/converted/role_changed/user_removed/invite_sent), entityType, entityId, entityLabel, createdAt
 - **app_settings**: id, taxTypes (jsonb string[]), defaultCurrency, customerTags (jsonb string[]), productTags (jsonb string[])
 - **company_profile**: id, companyName, address, city, country, postalCode, phone, email, website, taxId, logoUrl (base64)
 - **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, website, linkedin, instagram, facebook, tags (jsonb string[]), notes
@@ -58,6 +61,19 @@ description, quantity, unitPrice, unit, optional, selected, productId, hsCode, d
 
 ## QuoteAddress Interface (jsonb for billTo/shipTo)
 name, contactPerson, address, city, country, postalCode, phone, email
+
+## RBAC Roles
+- **owner**: Full access — can manage team, invite members, view audit logs, access all features including bank accounts and settings
+- **sales_manager**: Can create/edit quotes, manage customers, use AI assistant, view products  
+- **logistics**: Can view/update products (stock, dimensions), cannot access documents or customers
+- **viewer**: Read-only access to documents and products
+
+## Invite Flow
+1. Owner generates invite link via Admin > Invite tab → calls `POST /api/admin/invites`
+2. Token stored in `invite_tokens` table (expires 7 days, single-use)
+3. Invitee visits `/invite/:token` URL → app fetches token info from `GET /api/auth/invite/:token`
+4. Registration form pre-fills email (locked) and shows role banner
+5. On submit, `POST /api/auth/register` with `inviteToken` → validates and marks token used, assigns role
 
 ## Key Features
 1. **Company Profile**: Logo upload (base64), company info for invoices
@@ -90,6 +106,14 @@ name, contactPerson, address, city, country, postalCode, phone, email
 - `GET /api/calendar-events`, `GET /api/calendar-events/upcoming` - Calendar events with AI briefings
 - `GET /api/dashboard/stats`, `GET /api/dashboard/follow-ups`
 - `POST /api/ai/draft-followup` - AI-generated WhatsApp/email follow-up messages
+- `GET /api/auth/me` - Returns { id, email, name, role }
+- `GET /api/auth/invite/:token` - Public: Validate invite token, return { email, role }
+- `GET /api/admin/users` - Owner only: list all users with roles
+- `PATCH /api/admin/users/:id/role` - Owner only: update a user's role, writes audit log
+- `DELETE /api/admin/users/:id` - Owner only: remove a user, writes audit log
+- `POST /api/admin/invites` - Owner only: create invite token (7-day), writes audit log
+- `GET /api/admin/invites` - Owner only: list active (unused, non-expired) invites
+- `GET /api/admin/audit-logs` - Owner only: last 200 audit log entries
 
 ## Database Tables (new)
 - `notes` (id, customer_id, title, content, raw_input, created_at)
