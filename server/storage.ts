@@ -24,7 +24,7 @@ export interface IStorage {
   createUser(data: InsertUser): Promise<User>;
   getUserByEmail(email: string): Promise<User | undefined>;
   getUserById(id: number): Promise<User | undefined>;
-  updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password">>): Promise<User>;
+  updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">>): Promise<User>;
 
   getAppSettings(): Promise<AppSettings | undefined>;
   upsertAppSettings(data: InsertAppSettings): Promise<AppSettings>;
@@ -141,7 +141,7 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
-  async updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password">>): Promise<User> {
+  async updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">>): Promise<User> {
     const [user] = await db.update(users).set(data).where(eq(users.id, id)).returning();
     return user;
   }

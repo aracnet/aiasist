@@ -6,6 +6,8 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema, insertAppSettingsSchema } from "@shared/schema";
+import { sendQuoteByEmail } from "./email";
+import { generateQuotePdf } from "./pdf";
 
 function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.session.userId) {
@@ -1300,6 +1302,91 @@ export async function registerRoutes(
   app.delete("/api/pipeline/deals/:id", requireAuth, async (req, res) => {
     await storage.deletePipelineDeal(parseInt(req.params.id));
     res.status(204).send();
+  });
+
+  // ── SMTP Profile ──
+
+  app.get("/api/profile/smtp", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUserById(req.session.userId!);
+      if (!user) return res.status(404).json({ error: "User not found" });
+      res.json({
+        smtpHost: user.smtpHost || "",
+        smtpPort: user.smtpPort || 587,
+        smtpUser: user.smtpUser || "",
+        smtpFrom: user.smtpFrom || "",
+        smtpPassSet: !!(user.smtpPass),
+      });
+    } catch (e: any) {
+      res.status(500).json({ error: "Failed to get SMTP settings" });
+    }
+  });
+
+  app.patch("/api/profile/smtp", requireAuth, async (req, res) => {
+    try {
+      const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = req.body;
+      const user = await storage.getUserById(req.session.userId!);
+      if (!user) return res.status(404).json({ error: "User not found" });
+      const updates: any = {
+        smtpHost: smtpHost || null,
+        smtpPort: smtpPort ? Number(smtpPort) : null,
+        smtpUser: smtpUser || null,
+        smtpFrom: smtpFrom || null,
+      };
+      if (smtpPass) updates.smtpPass = smtpPass;
+      await storage.updateUser(req.session.userId!, updates);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: "Failed to save SMTP settings" });
+    }
+  });
+
+  // ── Send Quote by Email ──
+
+  app.post("/api/quotes/:id/send-email", requireAuth, async (req, res) => {
+    try {
+      const quoteId = parseInt(req.params.id);
+      const { recipientEmail, subject, htmlBody } = req.body;
+      if (!recipientEmail || !subject || !htmlBody) {
+        return res.status(400).json({ error: "recipientEmail, subject, and htmlBody are required" });
+      }
+
+      const user = await storage.getUserById(req.session.userId!);
+      if (!user) return res.status(404).json({ error: "User not found" });
+
+      const quote = await storage.getQuote(quoteId);
+      if (!quote) return res.status(404).json({ error: "Quote not found" });
+
+      const companyProfile = await storage.getCompanyProfile();
+      const bankAccounts = await storage.getAllBankAccounts();
+      const bankAccount = bankAccounts.length > 0 ? bankAccounts[0] : null;
+
+      const pdfBuffer = await generateQuotePdf(quote, companyProfile ?? null, bankAccount ?? null);
+      const docNum = quote.docNumber || `doc-${quote.id}`;
+      const pdfFilename = `${docNum.replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`;
+
+      await sendQuoteByEmail(user, {
+        recipientEmail,
+        subject,
+        htmlBody,
+        pdfBuffer,
+        pdfFilename,
+      });
+
+      await storage.createAuditLog(
+        req.session.userId!,
+        user.name,
+        "send_email",
+        "quote",
+        quoteId,
+        quote.docNumber || `Quote #${quoteId}`,
+      );
+
+      res.json({ success: true });
+    } catch (e: any) {
+      console.error("Error sending email:", e);
+      res.status(500).json({ error: e.message || "Failed to send email" });
+    }
   });
 
   // ── Dashboard ──

@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { User, Save, Lock } from "lucide-react";
+import { User, Save, Lock, Mail, Eye, EyeOff } from "lucide-react";
 
 export default function Profile() {
   const { toast } = useToast();
@@ -22,12 +22,38 @@ export default function Profile() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpUser, setSmtpUser] = useState("");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [smtpFrom, setSmtpFrom] = useState("");
+  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  const [smtpPassSet, setSmtpPassSet] = useState(false);
+
   useEffect(() => {
     if (user) {
       setName(user.name);
       setEmail(user.email);
     }
   }, [user]);
+
+  const { isLoading: smtpLoading } = useQuery<{
+    smtpHost: string;
+    smtpPort: number;
+    smtpUser: string;
+    smtpFrom: string;
+    smtpPassSet: boolean;
+  }>({
+    queryKey: ["/api/profile/smtp"],
+    select: (data) => {
+      setSmtpHost(data.smtpHost || "");
+      setSmtpPort(String(data.smtpPort || 587));
+      setSmtpUser(data.smtpUser || "");
+      setSmtpFrom(data.smtpFrom || "");
+      setSmtpPassSet(data.smtpPassSet);
+      return data;
+    },
+  });
 
   const updateMutation = useMutation({
     mutationFn: async (data: Record<string, string>) => {
@@ -40,6 +66,22 @@ export default function Profile() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message.replace(/^\d+:\s*/, ""), variant: "destructive" });
+    },
+  });
+
+  const smtpMutation = useMutation({
+    mutationFn: async (data: Record<string, string | number>) => {
+      const res = await apiRequest("PATCH", "/api/profile/smtp", data);
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile/smtp"] });
+      toast({ title: "SMTP settings saved" });
+      setSmtpPass("");
+      setSmtpPassSet(true);
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message.replace(/^\d+:\s*/, ""), variant: "destructive" });
@@ -62,6 +104,17 @@ export default function Profile() {
       return;
     }
     updateMutation.mutate({ currentPassword, newPassword });
+  };
+
+  const handleSaveSMTP = () => {
+    const data: Record<string, string | number> = {
+      smtpHost: smtpHost.trim(),
+      smtpPort: parseInt(smtpPort) || 587,
+      smtpUser: smtpUser.trim(),
+      smtpFrom: smtpFrom.trim(),
+    };
+    if (smtpPass) data.smtpPass = smtpPass;
+    smtpMutation.mutate(data);
   };
 
   if (isLoading) {
@@ -136,6 +189,94 @@ export default function Profile() {
             <Lock className="w-4 h-4 mr-1" />
             Change Password
           </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Mail className="w-5 h-5" />
+            Email (SMTP) Settings
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Configure your SMTP server to send emails directly from the app. Each user can use their own email account.
+          </p>
+          {smtpLoading ? (
+            <Skeleton className="h-48 w-full" />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2 sm:col-span-1">
+                  <Label>SMTP Host</Label>
+                  <Input
+                    value={smtpHost}
+                    onChange={e => setSmtpHost(e.target.value)}
+                    placeholder="smtp.gmail.com"
+                    data-testid="input-smtp-host"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <Label>Port</Label>
+                  <Input
+                    type="number"
+                    value={smtpPort}
+                    onChange={e => setSmtpPort(e.target.value)}
+                    placeholder="587"
+                    data-testid="input-smtp-port"
+                  />
+                </div>
+              </div>
+              <div>
+                <Label>Username / Email</Label>
+                <Input
+                  type="email"
+                  value={smtpUser}
+                  onChange={e => setSmtpUser(e.target.value)}
+                  placeholder="you@gmail.com"
+                  data-testid="input-smtp-user"
+                />
+              </div>
+              <div>
+                <Label>Password</Label>
+                <div className="relative">
+                  <Input
+                    type={showSmtpPass ? "text" : "password"}
+                    value={smtpPass}
+                    onChange={e => setSmtpPass(e.target.value)}
+                    placeholder={smtpPassSet ? "••••••••  (saved — leave blank to keep)" : "App password or SMTP password"}
+                    className="pr-10"
+                    data-testid="input-smtp-pass"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSmtpPass(v => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showSmtpPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <Label>Sender Name (optional)</Label>
+                <Input
+                  value={smtpFrom}
+                  onChange={e => setSmtpFrom(e.target.value)}
+                  placeholder="Your Name or Company"
+                  data-testid="input-smtp-from"
+                />
+              </div>
+              <Button
+                onClick={handleSaveSMTP}
+                disabled={smtpMutation.isPending}
+                data-testid="button-save-smtp"
+              >
+                <Save className="w-4 h-4 mr-1" />
+                {smtpMutation.isPending ? "Saving..." : "Save SMTP Settings"}
+              </Button>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,14 +9,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Download, Trash2, Copy, Eye, Clock,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, ExternalLink,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
+import { useEditor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Link from "@tiptap/extension-link";
 
 function statusColor(status: string) {
   switch (status) {
@@ -62,7 +66,23 @@ export default function QuoteDetail() {
   const [commentSearch, setCommentSearch] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [emailRecipient, setEmailRecipient] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailDraftLoading, setEmailDraftLoading] = useState(false);
   const recognitionRef = useRef<any>(null);
+
+  const emailEditor = useEditor({
+    extensions: [
+      StarterKit,
+      Link.configure({ openOnClick: false }),
+    ],
+    content: "",
+    editorProps: {
+      attributes: {
+        class: "prose prose-sm max-w-none min-h-[180px] p-3 focus:outline-none text-sm",
+      },
+    },
+  });
 
   const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
     queryKey: ["/api/quotes", id],
@@ -162,6 +182,54 @@ export default function QuoteDetail() {
     },
   });
 
+  const sendEmailMutation = useMutation({
+    mutationFn: async ({ recipientEmail, subject, htmlBody }: { recipientEmail: string; subject: string; htmlBody: string }) => {
+      const res = await apiRequest("POST", `/api/quotes/${id}/send-email`, { recipientEmail, subject, htmlBody });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to send email");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      setEmailDialogOpen(false);
+      toast({ title: "Email sent successfully", description: `PDF attached and sent to ${emailRecipient}` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to send email", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const openEmailDialog = useCallback(async (q: Quote) => {
+    const quoteTypeLabel = q.type === "invoice" ? "Invoice" : "Proforma Invoice";
+    const docNum = q.docNumber || `#${q.id}`;
+    setEmailRecipient(q.clientEmail || "");
+    setEmailSubject(`${quoteTypeLabel} ${docNum} — ${q.clientName}`);
+    setEmailDialogOpen(true);
+    if (!emailEditor) return;
+    emailEditor.commands.setContent("<p>Loading draft...</p>");
+    setEmailDraftLoading(true);
+    try {
+      const res = await apiRequest("POST", "/api/ai/draft-followup", { quoteId: Number(id), type: "email" });
+      const data = await res.json();
+      const raw: string = data.message || "";
+      const lines = raw.split("\n");
+      let body = raw;
+      if (lines.length > 1 && lines[1].trim() === "") {
+        body = lines.slice(2).join("\n");
+      }
+      const html = body
+        .split(/\n{2,}/)
+        .map(p => `<p>${p.replace(/\n/g, "<br>")}</p>`)
+        .join("");
+      emailEditor.commands.setContent(html || "<p></p>");
+    } catch {
+      emailEditor.commands.setContent("<p>Please write your email message here.</p>");
+    } finally {
+      setEmailDraftLoading(false);
+    }
+  }, [id, emailEditor]);
+
   const toggleVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
@@ -229,71 +297,6 @@ export default function QuoteDetail() {
   const docNum = quote.docNumber || `#${quote.id}`;
   const totalStr = total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  const buildHtmlEmail = () => `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${quoteTypeLabel} — ${docNum}</title></head>
-<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;background:#f1f5f9;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:10px;border:1px solid #e2e8f0;overflow:hidden;">
-        <tr><td style="background:#1d4ed8;padding:28px 36px;">
-          <p style="margin:0;font-size:11px;font-weight:600;letter-spacing:1.5px;color:#bfdbfe;text-transform:uppercase;">${quoteTypeLabel}</p>
-          <p style="margin:6px 0 0;font-size:20px;font-weight:700;color:#ffffff;">${docNum}</p>
-        </td></tr>
-        <tr><td style="padding:32px 36px;">
-          <p style="margin:0 0 8px;font-size:15px;color:#0f172a;">Dear <strong>${quote.clientName}</strong>,</p>
-          <p style="margin:0 0 24px;font-size:14px;color:#475569;line-height:1.7;">Please find your ${quoteTypeLabel.toLowerCase()} document ready for your review. You can view all details, approve the document, and download a PDF copy directly from the link below.</p>
-          <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:28px;">
-            <tr><td style="padding:20px 24px;">
-              <table width="100%" cellpadding="0" cellspacing="0">
-                <tr>
-                  <td style="font-size:12px;color:#94a3b8;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;padding-bottom:12px;">Document Details</td>
-                </tr>
-                <tr>
-                  <td style="font-size:13px;color:#64748b;padding-bottom:6px;">Document No</td>
-                  <td style="font-size:13px;color:#0f172a;font-weight:600;text-align:right;padding-bottom:6px;">${docNum}</td>
-                </tr>
-                ${quote.deliveryTerms && quote.deliveryTerms !== "none" ? `<tr><td style="font-size:13px;color:#64748b;padding-bottom:6px;">Delivery Terms</td><td style="font-size:13px;color:#0f172a;font-weight:600;text-align:right;padding-bottom:6px;">${quote.deliveryTerms}</td></tr>` : ""}
-                ${quote.deliveryDate ? `<tr><td style="font-size:13px;color:#64748b;padding-bottom:6px;">Delivery Date</td><td style="font-size:13px;color:#0f172a;font-weight:600;text-align:right;padding-bottom:6px;">${quote.deliveryDate}</td></tr>` : ""}
-                <tr>
-                  <td style="font-size:13px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;">Total Amount</td>
-                  <td style="font-size:18px;color:#1d4ed8;font-weight:700;text-align:right;border-top:1px solid #e2e8f0;padding-top:12px;">${totalStr} ${quote.currency}</td>
-                </tr>
-              </table>
-            </td></tr>
-          </table>
-          <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
-            <tr><td align="center">
-              <a href="${publicUrl}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;padding:14px 40px;border-radius:7px;font-size:15px;font-weight:700;letter-spacing:0.2px;">View Document</a>
-            </td></tr>
-          </table>
-          <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center;line-height:1.6;">
-            If the button does not work, copy and paste this link into your browser:<br>
-            <a href="${publicUrl}" style="color:#1d4ed8;word-break:break-all;font-size:11px;">${publicUrl}</a>
-          </p>
-        </td></tr>
-        <tr><td style="border-top:1px solid #e2e8f0;padding:16px 36px;background:#f8fafc;">
-          <p style="margin:0;font-size:12px;color:#94a3b8;text-align:center;">Kind regards &mdash; <strong style="color:#475569;">${companyName}</strong></p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>`;
-
-  const handleCopyHtml = async () => {
-    await navigator.clipboard.writeText(buildHtmlEmail());
-    toast({ title: "HTML copied to clipboard", description: "Paste it into your email editor." });
-  };
-
-  const handleOpenEmailClient = () => {
-    const to = quote.clientEmail || "";
-    const subject = encodeURIComponent(`${quoteTypeLabel} ${docNum} — ${quote.clientName}`);
-    const body = encodeURIComponent(
-      `Dear ${quote.clientName},\n\nPlease find your ${quoteTypeLabel.toLowerCase()} document ready for review.\n\nDocument No: ${docNum}\nTotal Amount: ${totalStr} ${quote.currency}${quote.deliveryDate ? `\nDelivery Date: ${quote.deliveryDate}` : ""}\n\nView and approve your document here:\n${publicUrl}\n\nKind regards,\n${companyName}`
-    );
-    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
-  };
-
   const shareWhatsApp = () => {
     const lines = [
       `📄 *${quoteTypeLabel} — ${docNum}*`,
@@ -317,7 +320,7 @@ export default function QuoteDetail() {
     window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
   };
 
-  const sendEmail = () => setEmailDialogOpen(true);
+  const sendEmail = () => openEmailDialog(quote);
 
   const copyLink = () => {
     navigator.clipboard.writeText(publicUrl);
@@ -690,27 +693,107 @@ export default function QuoteDetail() {
       <Dialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
         <DialogContent className="max-w-2xl w-full">
           <DialogHeader>
-            <DialogTitle>Email Template</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <Mail className="w-4 h-4" />
+              Send by Email
+            </DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Copy the HTML below and paste it into your email editor, or open your email client with a plain-text version.
-          </p>
-          <div className="border rounded-lg overflow-hidden" style={{ height: 360 }}>
-            <iframe
-              srcDoc={buildHtmlEmail()}
-              title="Email Preview"
-              className="w-full h-full border-0"
-              sandbox="allow-same-origin"
-            />
+
+          <div className="space-y-3">
+            <div>
+              <Label>To</Label>
+              <Input
+                type="email"
+                value={emailRecipient}
+                onChange={e => setEmailRecipient(e.target.value)}
+                placeholder="recipient@example.com"
+                data-testid="input-email-recipient"
+              />
+            </div>
+            <div>
+              <Label>Subject</Label>
+              <Input
+                value={emailSubject}
+                onChange={e => setEmailSubject(e.target.value)}
+                placeholder="Subject"
+                data-testid="input-email-subject"
+              />
+            </div>
+            <div>
+              <Label>Message</Label>
+              {emailDraftLoading && (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Generating AI draft...
+                </div>
+              )}
+              <div className="border rounded-md">
+                <div className="flex gap-1 p-1.5 border-b bg-muted/30">
+                  <button
+                    type="button"
+                    onClick={() => emailEditor?.chain().focus().toggleBold().run()}
+                    className={`p-1.5 rounded text-sm hover:bg-muted transition-colors ${emailEditor?.isActive("bold") ? "bg-muted font-bold" : ""}`}
+                    title="Bold"
+                  >
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => emailEditor?.chain().focus().toggleItalic().run()}
+                    className={`p-1.5 rounded text-sm hover:bg-muted transition-colors ${emailEditor?.isActive("italic") ? "bg-muted" : ""}`}
+                    title="Italic"
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => emailEditor?.chain().focus().toggleBulletList().run()}
+                    className={`p-1.5 rounded text-sm hover:bg-muted transition-colors ${emailEditor?.isActive("bulletList") ? "bg-muted" : ""}`}
+                    title="Bullet List"
+                  >
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <EditorContent
+                  editor={emailEditor}
+                  data-testid="editor-email-body"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/40 rounded-md px-3 py-2">
+              <Paperclip className="w-3 h-3 flex-shrink-0" />
+              A PDF of the document will be automatically attached.
+            </div>
           </div>
-          <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button variant="outline" onClick={handleOpenEmailClient} data-testid="button-open-email-client" className="gap-2">
-              <ExternalLink className="w-4 h-4" />
-              Open Email App
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setEmailDialogOpen(false)} data-testid="button-email-cancel">
+              Cancel
             </Button>
-            <Button onClick={handleCopyHtml} data-testid="button-copy-html-email" className="gap-2">
-              <Copy className="w-4 h-4" />
-              Copy HTML
+            <Button
+              onClick={() => {
+                if (!emailEditor) return;
+                sendEmailMutation.mutate({
+                  recipientEmail: emailRecipient,
+                  subject: emailSubject,
+                  htmlBody: emailEditor.getHTML(),
+                });
+              }}
+              disabled={!emailRecipient || !emailSubject || sendEmailMutation.isPending}
+              data-testid="button-email-send"
+            >
+              {sendEmailMutation.isPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                  Sending...
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4 mr-1" />
+                  Send Email
+                </>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
