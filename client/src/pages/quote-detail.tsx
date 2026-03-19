@@ -14,7 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Download, Trash2, Copy, Eye, Clock,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, LinkOff,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, Link2Off,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
@@ -782,7 +782,7 @@ export default function QuoteDetail() {
                       title="Remove Link"
                       data-testid="button-editor-unlink"
                     >
-                      <LinkOff className="w-3.5 h-3.5" />
+                      <Link2Off className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
