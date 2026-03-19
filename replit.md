@@ -3,6 +3,8 @@
 ## Overview
 A full-stack, mobile-first AI-Powered Proforma Invoice & Invoice application with full RBAC team management. Features company profile management, customer CRM, product catalog with stock tracking, comprehensive proforma/invoice creation, team invite system, and audit logging. Includes auto-generated document numbering (PI-prefixed for proformas, I-prefixed for invoices) with daily-resetting counters, one-click conversion from proforma to invoice, voice-to-text comment entry, comment search, document sorting, draft editing, document duplication, expandable customer profiles with contact persons management.
 
+Also includes: Estimates system (lightweight quotes with shareable public links), Pipeline/Kanban deal tracking, and clickable dashboard stat cards with status-filter navigation.
+
 ## Tech Stack
 - **Frontend**: React SPA with Wouter routing, Tailwind CSS, Shadcn UI, Lucide Icons
 - **Backend**: Express.js with TypeScript

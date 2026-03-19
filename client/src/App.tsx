@@ -22,6 +22,11 @@ import AuthPage from "@/pages/auth";
 import NotesPage from "@/pages/notes";
 import CalendarPage from "@/pages/calendar";
 import AdminPage from "@/pages/admin";
+import EstimatesPage from "@/pages/estimates";
+import CreateEstimatePage from "@/pages/create-estimate";
+import EstimateDetailPage from "@/pages/estimate-detail";
+import PublicEstimatePage from "@/pages/public-estimate";
+import PipelinePage from "@/pages/pipeline";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AppRouter() {
@@ -42,6 +47,11 @@ function AppRouter() {
       <Route path="/notes" component={NotesPage} />
       <Route path="/calendar" component={CalendarPage} />
       <Route path="/admin" component={AdminPage} />
+      <Route path="/estimates" component={EstimatesPage} />
+      <Route path="/estimates/new" component={CreateEstimatePage} />
+      <Route path="/estimates/:id/edit" component={CreateEstimatePage} />
+      <Route path="/estimates/:id" component={EstimateDetailPage} />
+      <Route path="/pipeline" component={PipelinePage} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -138,6 +148,7 @@ function App() {
       <TooltipProvider>
         <Switch>
           <Route path="/quote/:publicId" component={PublicQuote} />
+          <Route path="/estimate/:publicId" component={PublicEstimatePage} />
           <Route path="/invite/:token" component={InviteRegisterPage} />
           <Route>
             <AuthGate />

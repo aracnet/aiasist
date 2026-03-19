@@ -1173,6 +1173,135 @@ export async function registerRoutes(
     }
   });
 
+  // ── Estimates ──
+
+  app.get("/api/estimates", requireAuth, async (_req, res) => {
+    try {
+      const all = await storage.getAllEstimates();
+      res.json(all);
+    } catch { res.status(500).json({ error: "Failed to fetch estimates" }); }
+  });
+
+  app.post("/api/estimates", requireAuth, async (req, res) => {
+    try {
+      const { title, clientName, clientEmail, clientPhone, customerId, items, currency, validUntil, notes } = req.body;
+      if (!title || !clientName) return res.status(400).json({ error: "Title and client name are required" });
+      const itemsArr: { name: string; qty: number; price: number; unit?: string; note?: string }[] = Array.isArray(items) ? items : [];
+      const subtotal = itemsArr.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
+      const est = await storage.createEstimate({
+        publicId: generatePublicId(),
+        title,
+        clientName,
+        clientEmail: clientEmail || null,
+        clientPhone: clientPhone || null,
+        customerId: customerId || null,
+        items: itemsArr,
+        subtotal: subtotal.toFixed(2),
+        total: subtotal.toFixed(2),
+        currency: currency || "TRY",
+        status: "draft",
+        validUntil: validUntil ? new Date(validUntil) : null,
+        notes: notes || null,
+      });
+      res.status(201).json(est);
+    } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create estimate" }); }
+  });
+
+  app.get("/api/estimates/public/:publicId", async (req, res) => {
+    const est = await storage.getEstimateByPublicId(req.params.publicId);
+    if (!est) return res.status(404).json({ error: "Not found" });
+    res.json(est);
+  });
+
+  app.get("/api/estimates/:id", requireAuth, async (req, res) => {
+    const est = await storage.getEstimate(parseInt(req.params.id));
+    if (!est) return res.status(404).json({ error: "Not found" });
+    res.json(est);
+  });
+
+  app.patch("/api/estimates/:id", requireAuth, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { title, clientName, clientEmail, clientPhone, customerId, items, currency, status, validUntil, notes } = req.body;
+      const itemsArr = Array.isArray(items) ? items : undefined;
+      const subtotal = itemsArr ? itemsArr.reduce((s: number, i: any) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0) : undefined;
+      const updated = await storage.updateEstimate(id, {
+        ...(title && { title }),
+        ...(clientName && { clientName }),
+        ...(clientEmail !== undefined && { clientEmail: clientEmail || null }),
+        ...(clientPhone !== undefined && { clientPhone: clientPhone || null }),
+        ...(customerId !== undefined && { customerId: customerId || null }),
+        ...(itemsArr && { items: itemsArr, subtotal: subtotal!.toFixed(2), total: subtotal!.toFixed(2) }),
+        ...(currency && { currency }),
+        ...(status && { status }),
+        ...(validUntil !== undefined && { validUntil: validUntil ? new Date(validUntil) : null }),
+        ...(notes !== undefined && { notes: notes || null }),
+      });
+      if (!updated) return res.status(404).json({ error: "Not found" });
+      res.json(updated);
+    } catch (e) { res.status(500).json({ error: "Failed to update estimate" }); }
+  });
+
+  app.delete("/api/estimates/:id", requireAuth, async (req, res) => {
+    await storage.deleteEstimate(parseInt(req.params.id));
+    res.status(204).send();
+  });
+
+  // ── Pipeline ──
+
+  app.get("/api/pipeline/stages", requireAuth, async (_req, res) => {
+    res.json(await storage.getAllPipelineStages());
+  });
+
+  app.get("/api/pipeline/deals", requireAuth, async (_req, res) => {
+    res.json(await storage.getAllPipelineDeals());
+  });
+
+  app.post("/api/pipeline/deals", requireAuth, async (req, res) => {
+    try {
+      const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes } = req.body;
+      if (!title || !stageId) return res.status(400).json({ error: "Title and stageId are required" });
+      const deal = await storage.createPipelineDeal({
+        title,
+        value: value !== undefined ? String(value) : "0",
+        currency: currency || "TRY",
+        stageId: Number(stageId),
+        customerId: customerId || null,
+        contactName: contactName || null,
+        expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null,
+        notes: notes || null,
+        status: "open",
+        sortOrder: 0,
+      });
+      res.status(201).json(deal);
+    } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create deal" }); }
+  });
+
+  app.patch("/api/pipeline/deals/:id", requireAuth, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, status } = req.body;
+      const updated = await storage.updatePipelineDeal(id, {
+        ...(title && { title }),
+        ...(value !== undefined && { value: String(value) }),
+        ...(currency && { currency }),
+        ...(stageId !== undefined && { stageId: Number(stageId) }),
+        ...(customerId !== undefined && { customerId: customerId || null }),
+        ...(contactName !== undefined && { contactName: contactName || null }),
+        ...(expectedCloseDate !== undefined && { expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null }),
+        ...(notes !== undefined && { notes: notes || null }),
+        ...(status && { status }),
+      });
+      if (!updated) return res.status(404).json({ error: "Not found" });
+      res.json(updated);
+    } catch (e) { res.status(500).json({ error: "Failed to update deal" }); }
+  });
+
+  app.delete("/api/pipeline/deals/:id", requireAuth, async (req, res) => {
+    await storage.deletePipelineDeal(parseInt(req.params.id));
+    res.status(204).send();
+  });
+
   // ── Dashboard ──
 
   app.get("/api/dashboard/stats", async (_req, res) => {

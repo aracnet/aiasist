@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { Plus, Search, FileText, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { useState } from "react";
 import type { Quote } from "@shared/schema";
@@ -49,8 +49,12 @@ const SORT_OPTIONS = [
 ];
 
 export default function Quotes() {
+  const searchStr = useSearch();
+  const urlParams = new URLSearchParams(searchStr);
+  const initialStatus = urlParams.get("status") || "all";
+
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(STATUS_FILTERS.includes(initialStatus) ? initialStatus : "all");
   const [sortBy, setSortBy] = useState("createdAt");
   const [order, setOrder] = useState<"asc" | "desc">("desc");
 

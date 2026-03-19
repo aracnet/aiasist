@@ -9,7 +9,7 @@ import { Link } from "wouter";
 import {
   FileText, Clock, CheckCircle, TrendingUp, Plus, Sparkles,
   AlertTriangle, Package, LoaderCircle, CalendarClock, Mic, MicOff,
-  Send, Copy, Check, MessageSquare, Mail, Brain, Zap, Calendar,
+  Send, Copy, Check, MessageSquare, Mail, Brain, Zap, Calendar, GitBranch, Calculator,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -34,10 +34,10 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const statCards = [
-  { key: "total",        label: "Total Documents", icon: FileText,     bg: "bg-primary/10",                              iconColor: "text-primary" },
-  { key: "pending",      label: "Pending",          icon: Clock,        bg: "bg-amber-100 dark:bg-amber-900/30",          iconColor: "text-amber-600 dark:text-amber-400" },
-  { key: "approved",     label: "Approved",          icon: CheckCircle,  bg: "bg-emerald-100 dark:bg-emerald-900/30",      iconColor: "text-emerald-600 dark:text-emerald-400" },
-  { key: "approvalRate", label: "Approval Rate",     icon: TrendingUp,   bg: "bg-violet-100 dark:bg-violet-900/30",        iconColor: "text-violet-600 dark:text-violet-400", suffix: "%" },
+  { key: "total",        label: "Total Documents", icon: FileText,     bg: "bg-primary/10",                              iconColor: "text-primary",                               href: "/quotes" },
+  { key: "pending",      label: "Pending",          icon: Clock,        bg: "bg-amber-100 dark:bg-amber-900/30",          iconColor: "text-amber-600 dark:text-amber-400",         href: "/quotes?status=sent" },
+  { key: "approved",     label: "Approved",          icon: CheckCircle,  bg: "bg-emerald-100 dark:bg-emerald-900/30",      iconColor: "text-emerald-600 dark:text-emerald-400",     href: "/quotes?status=approved" },
+  { key: "approvalRate", label: "Approval Rate",     icon: TrendingUp,   bg: "bg-violet-100 dark:bg-violet-900/30",        iconColor: "text-violet-600 dark:text-violet-400",       href: "/quotes", suffix: "%" },
 ];
 
 function QuickNoteInput() {
@@ -417,30 +417,44 @@ export default function Dashboard() {
               New Document
             </Button>
           </Link>
+          <Link href="/estimates/new">
+            <Button size="sm" variant="outline" className="gap-1.5 transition-all duration-200" data-testid="button-new-estimate">
+              <Calculator className="w-4 h-4" />
+              Estimate
+            </Button>
+          </Link>
+          <Link href="/pipeline">
+            <Button size="sm" variant="outline" className="gap-1.5 transition-all duration-200" data-testid="button-pipeline">
+              <GitBranch className="w-4 h-4" />
+              Pipeline
+            </Button>
+          </Link>
           <Link href="/ai">
             <Button size="sm" variant="outline" className="gap-1.5 transition-all duration-200" data-testid="button-ai-assistant">
               <Sparkles className="w-4 h-4" />
-              AI Assistant
+              AI
             </Button>
           </Link>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
-        {statCards.map(({ key, label, icon: Icon, bg, iconColor, suffix }) => (
-          <Card key={key} className="transition-all duration-200 hover:shadow-md border">
-            <CardContent className="p-5">
-              <div className="flex items-center gap-3 mb-3">
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${bg}`}>
-                  <Icon className={`w-5 h-5 ${iconColor}`} />
+        {statCards.map(({ key, label, icon: Icon, bg, iconColor, suffix, href }) => (
+          <Link key={key} href={href}>
+            <Card className="transition-all duration-200 hover:shadow-md border cursor-pointer hover-elevate">
+              <CardContent className="p-5">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${bg}`}>
+                    <Icon className={`w-5 h-5 ${iconColor}`} />
+                  </div>
+                  <span className="text-sm font-medium text-muted-foreground">{label}</span>
                 </div>
-                <span className="text-sm font-medium text-muted-foreground">{label}</span>
-              </div>
-              <p className="text-3xl font-bold tracking-tight" data-testid={`text-${key === "approvalRate" ? "approval-rate" : key === "total" ? "total-quotes" : key + "-quotes"}`}>
-                {statValues[key]}{suffix || ""}
-              </p>
-            </CardContent>
-          </Card>
+                <p className="text-3xl font-bold tracking-tight" data-testid={`text-${key === "approvalRate" ? "approval-rate" : key === "total" ? "total-quotes" : key + "-quotes"}`}>
+                  {statValues[key]}{suffix || ""}
+                </p>
+              </CardContent>
+            </Card>
+          </Link>
         ))}
       </div>
 

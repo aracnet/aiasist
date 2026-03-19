@@ -11,7 +11,7 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, User, Settings, LogOut, Zap, StickyNote, CalendarDays, ShieldCheck } from "lucide-react";
+import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, User, Settings, LogOut, Zap, StickyNote, CalendarDays, ShieldCheck, Calculator, GitBranch } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,8 @@ function navItems(role?: string) {
     ...(isOwnerOrSales ? [
       { title: "Documents",     url: "/quotes",        icon: FileText },
       { title: "New Document",  url: "/quotes/new",    icon: Plus },
+      { title: "Estimates",     url: "/estimates",     icon: Calculator },
+      { title: "Pipeline",      url: "/pipeline",      icon: GitBranch },
       { title: "Notes",         url: "/notes",         icon: StickyNote },
       { title: "Calendar",      url: "/calendar",      icon: CalendarDays },
     ] : []),

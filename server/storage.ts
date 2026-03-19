@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, calendarEvents, inviteTokens, auditLogs } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -15,6 +15,8 @@ import type {
   Note, InsertNote,
   CalendarEvent, InsertCalendarEvent,
   InviteToken, AuditLog,
+  Estimate, InsertEstimate,
+  PipelineStage, PipelineDeal, InsertPipelineDeal,
 } from "@shared/schema";
 import { eq, desc, asc, ilike, or, lt, gte, and, lte } from "drizzle-orm";
 
@@ -107,6 +109,20 @@ export interface IStorage {
 
   createAuditLog(userId: number | null, userName: string | null, action: string, entityType: string, entityId?: number | null, entityLabel?: string | null): Promise<AuditLog>;
   getAuditLogs(limit?: number): Promise<AuditLog[]>;
+
+  createEstimate(data: InsertEstimate): Promise<Estimate>;
+  getEstimate(id: number): Promise<Estimate | undefined>;
+  getEstimateByPublicId(publicId: string): Promise<Estimate | undefined>;
+  getAllEstimates(): Promise<Estimate[]>;
+  updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined>;
+  deleteEstimate(id: number): Promise<void>;
+
+  getAllPipelineStages(): Promise<PipelineStage[]>;
+  getAllPipelineDeals(): Promise<PipelineDeal[]>;
+  createPipelineDeal(data: InsertPipelineDeal): Promise<PipelineDeal>;
+  getPipelineDeal(id: number): Promise<PipelineDeal | undefined>;
+  updatePipelineDeal(id: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined>;
+  deletePipelineDeal(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -524,6 +540,61 @@ export class DatabaseStorage implements IStorage {
 
   async getAuditLogs(limit = 100): Promise<AuditLog[]> {
     return db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(limit);
+  }
+
+  async createEstimate(data: InsertEstimate): Promise<Estimate> {
+    const [est] = await db.insert(estimates).values(data).returning();
+    return est;
+  }
+
+  async getEstimate(id: number): Promise<Estimate | undefined> {
+    const [est] = await db.select().from(estimates).where(eq(estimates.id, id));
+    return est;
+  }
+
+  async getEstimateByPublicId(publicId: string): Promise<Estimate | undefined> {
+    const [est] = await db.select().from(estimates).where(eq(estimates.publicId, publicId));
+    return est;
+  }
+
+  async getAllEstimates(): Promise<Estimate[]> {
+    return db.select().from(estimates).orderBy(desc(estimates.createdAt));
+  }
+
+  async updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined> {
+    const [est] = await db.update(estimates).set(data).where(eq(estimates.id, id)).returning();
+    return est;
+  }
+
+  async deleteEstimate(id: number): Promise<void> {
+    await db.delete(estimates).where(eq(estimates.id, id));
+  }
+
+  async getAllPipelineStages(): Promise<PipelineStage[]> {
+    return db.select().from(pipelineStages).orderBy(asc(pipelineStages.sortOrder));
+  }
+
+  async getAllPipelineDeals(): Promise<PipelineDeal[]> {
+    return db.select().from(pipelineDeals).orderBy(asc(pipelineDeals.sortOrder), desc(pipelineDeals.createdAt));
+  }
+
+  async createPipelineDeal(data: InsertPipelineDeal): Promise<PipelineDeal> {
+    const [deal] = await db.insert(pipelineDeals).values(data).returning();
+    return deal;
+  }
+
+  async getPipelineDeal(id: number): Promise<PipelineDeal | undefined> {
+    const [deal] = await db.select().from(pipelineDeals).where(eq(pipelineDeals.id, id));
+    return deal;
+  }
+
+  async updatePipelineDeal(id: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined> {
+    const [deal] = await db.update(pipelineDeals).set(data).where(eq(pipelineDeals.id, id)).returning();
+    return deal;
+  }
+
+  async deletePipelineDeal(id: number): Promise<void> {
+    await db.delete(pipelineDeals).where(eq(pipelineDeals.id, id));
   }
 }
 

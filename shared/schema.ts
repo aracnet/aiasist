@@ -200,6 +200,66 @@ export const calendarEvents = pgTable("calendar_events", {
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
+export type EstimateItem = {
+  name: string;
+  qty: number;
+  price: number;
+  unit?: string;
+  note?: string;
+};
+
+export const estimates = pgTable("estimates", {
+  id: serial("id").primaryKey(),
+  publicId: varchar("public_id", { length: 12 }).notNull().unique(),
+  title: text("title").notNull(),
+  clientName: text("client_name").notNull(),
+  clientEmail: text("client_email"),
+  clientPhone: text("client_phone"),
+  customerId: integer("customer_id"),
+  items: jsonb("items").$type<EstimateItem[]>().notNull().default([]),
+  subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull().default("0"),
+  total: numeric("total", { precision: 12, scale: 2 }).notNull().default("0"),
+  currency: varchar("currency", { length: 3 }).default("TRY").notNull(),
+  status: varchar("status", { length: 20 }).default("draft").notNull(),
+  validUntil: timestamp("valid_until"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const pipelineStages = pgTable("pipeline_stages", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 100 }).notNull(),
+  color: varchar("color", { length: 30 }).default("blue").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const pipelineDeals = pgTable("pipeline_deals", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  value: numeric("value", { precision: 12, scale: 2 }).default("0"),
+  currency: varchar("currency", { length: 3 }).default("TRY").notNull(),
+  stageId: integer("stage_id").notNull(),
+  customerId: integer("customer_id"),
+  contactName: text("contact_name"),
+  expectedCloseDate: timestamp("expected_close_date"),
+  notes: text("notes"),
+  status: varchar("status", { length: 20 }).default("open").notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const insertEstimateSchema = createInsertSchema(estimates).omit({ id: true, createdAt: true });
+export const insertPipelineStageSchema = createInsertSchema(pipelineStages).omit({ id: true, createdAt: true });
+export const insertPipelineDealSchema = createInsertSchema(pipelineDeals).omit({ id: true, createdAt: true });
+
+export type Estimate = typeof estimates.$inferSelect;
+export type InsertEstimate = z.infer<typeof insertEstimateSchema>;
+export type PipelineStage = typeof pipelineStages.$inferSelect;
+export type InsertPipelineStage = z.infer<typeof insertPipelineStageSchema>;
+export type PipelineDeal = typeof pipelineDeals.$inferSelect;
+export type InsertPipelineDeal = z.infer<typeof insertPipelineDealSchema>;
+
 export const inviteTokens = pgTable("invite_tokens", {
   id: serial("id").primaryKey(),
   email: varchar("email", { length: 255 }).notNull(),
