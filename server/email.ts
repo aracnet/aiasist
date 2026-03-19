@@ -25,9 +25,6 @@ export async function sendQuoteByEmail(
       user: user.smtpUser,
       pass: user.smtpPass,
     },
-    tls: {
-      rejectUnauthorized: false,
-    },
   });
 
   await transporter.verify();

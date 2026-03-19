@@ -1358,8 +1358,14 @@ export async function registerRoutes(
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
       const companyProfile = await storage.getCompanyProfile();
-      const bankAccounts = await storage.getAllBankAccounts();
-      const bankAccount = bankAccounts.length > 0 ? bankAccounts[0] : null;
+      let bankAccount = null;
+      if (quote.bankAccountId) {
+        bankAccount = await storage.getBankAccount(quote.bankAccountId);
+      }
+      if (!bankAccount) {
+        const defaultBank = await storage.getDefaultBankAccount();
+        bankAccount = defaultBank ?? null;
+      }
 
       const pdfBuffer = await generateQuotePdf(quote, companyProfile ?? null, bankAccount ?? null);
       const docNum = quote.docNumber || `doc-${quote.id}`;

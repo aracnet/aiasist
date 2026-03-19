@@ -14,7 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Download, Trash2, Copy, Eye, Clock,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, LinkOff,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
@@ -83,6 +83,18 @@ export default function QuoteDetail() {
       },
     },
   });
+
+  const handleSetLink = useCallback(() => {
+    if (!emailEditor) return;
+    const previousUrl = emailEditor.getAttributes("link").href as string | undefined;
+    const url = window.prompt("Enter URL", previousUrl ?? "https://");
+    if (url === null) return;
+    if (url === "") {
+      emailEditor.chain().focus().extendMarkRange("link").unsetLink().run();
+    } else {
+      emailEditor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
+    }
+  }, [emailEditor]);
 
   const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
     queryKey: ["/api/quotes", id],
@@ -753,6 +765,26 @@ export default function QuoteDetail() {
                   >
                     <List className="w-3.5 h-3.5" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleSetLink}
+                    className={`p-1.5 rounded text-sm hover:bg-muted transition-colors ${emailEditor?.isActive("link") ? "bg-muted text-blue-600" : ""}`}
+                    title="Insert / Edit Link"
+                    data-testid="button-editor-link"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                  </button>
+                  {emailEditor?.isActive("link") && (
+                    <button
+                      type="button"
+                      onClick={() => emailEditor.chain().focus().unsetLink().run()}
+                      className="p-1.5 rounded text-sm hover:bg-muted transition-colors text-red-500"
+                      title="Remove Link"
+                      data-testid="button-editor-unlink"
+                    >
+                      <LinkOff className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
                 <EditorContent
                   editor={emailEditor}
