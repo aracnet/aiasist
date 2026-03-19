@@ -37,7 +37,7 @@ export default function Profile() {
     }
   }, [user]);
 
-  const { isLoading: smtpLoading } = useQuery<{
+  const { data: smtpData, isLoading: smtpLoading } = useQuery<{
     smtpHost: string;
     smtpPort: number;
     smtpUser: string;
@@ -45,15 +45,17 @@ export default function Profile() {
     smtpPassSet: boolean;
   }>({
     queryKey: ["/api/profile/smtp"],
-    select: (data) => {
-      setSmtpHost(data.smtpHost || "");
-      setSmtpPort(String(data.smtpPort || 587));
-      setSmtpUser(data.smtpUser || "");
-      setSmtpFrom(data.smtpFrom || "");
-      setSmtpPassSet(data.smtpPassSet);
-      return data;
-    },
   });
+
+  useEffect(() => {
+    if (smtpData) {
+      setSmtpHost(smtpData.smtpHost || "");
+      setSmtpPort(String(smtpData.smtpPort || 587));
+      setSmtpUser(smtpData.smtpUser || "");
+      setSmtpFrom(smtpData.smtpFrom || "");
+      setSmtpPassSet(smtpData.smtpPassSet);
+    }
+  }, [smtpData]);
 
   const updateMutation = useMutation({
     mutationFn: async (data: Record<string, string>) => {
