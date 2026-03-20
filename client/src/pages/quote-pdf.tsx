@@ -74,7 +74,7 @@ export default function QuotePDF() {
   }
 
   const enrichedBillTo = enrichAddr(quote.billTo);
-  const enrichedShipTo = quote.shipTo && Object.values(quote.shipTo).some(v => v) ? quote.shipTo : null;
+  const enrichedShipTo = enrichAddr(quote.shipTo);
 
   const hasLogistics = quote.items.some(item => item.hsCode || item.grossWeight || item.width || item.originCountry);
   const hasPerItemTax = quote.items.some(item => item.taxRate && item.taxRate > 0);

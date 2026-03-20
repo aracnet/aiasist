@@ -1428,48 +1428,42 @@ export async function registerRoutes(
         bankAccount = defaultBank ?? null;
       }
 
-      // Enrich billTo from customer record when address fields are missing
+      // Enrich billTo + shipTo from customer record when address fields are missing
+      function enrichAddrFromCustomer(existing: any, cust: any) {
+        return {
+          name: existing.name || cust.name || "",
+          contactPerson: existing.contactPerson || cust.contactPerson || "",
+          address: existing.address || cust.address || "",
+          city: existing.city || cust.city || "",
+          country: existing.country || cust.country || "",
+          postalCode: existing.postalCode || cust.postalCode || "",
+          phone: existing.phone || cust.phone || "",
+          email: existing.email || cust.email || "",
+        };
+      }
+
       let pdfQuote = quote;
+      let resolvedCustomer: any = null;
+
       if (quote.customerId) {
-        const customer = await storage.getCustomer(quote.customerId);
-        if (customer) {
-          const existingBillTo = (quote.billTo as any) || {};
-          const enrichedBillTo = {
-            name: existingBillTo.name || customer.name || "",
-            contactPerson: existingBillTo.contactPerson || customer.contactPerson || "",
-            address: existingBillTo.address || customer.address || "",
-            city: existingBillTo.city || customer.city || "",
-            country: existingBillTo.country || customer.country || "",
-            postalCode: existingBillTo.postalCode || customer.postalCode || "",
-            phone: existingBillTo.phone || customer.phone || "",
-            email: existingBillTo.email || customer.email || "",
-          };
-          pdfQuote = { ...quote, billTo: enrichedBillTo };
-        }
+        resolvedCustomer = await storage.getCustomer(quote.customerId);
       } else if (quote.clientName) {
-        // No customerId — search by client name
         const allCustomers = await storage.getAllCustomers();
-        const matched = allCustomers.find(
+        resolvedCustomer = allCustomers.find(
           c => c.name.trim().toLowerCase() === quote.clientName!.trim().toLowerCase()
-        );
-        if (matched) {
-          const existingBillTo = (quote.billTo as any) || {};
-          const enrichedBillTo = {
-            name: existingBillTo.name || matched.name || "",
-            contactPerson: existingBillTo.contactPerson || matched.contactPerson || "",
-            address: existingBillTo.address || matched.address || "",
-            city: existingBillTo.city || matched.city || "",
-            country: existingBillTo.country || matched.country || "",
-            postalCode: existingBillTo.postalCode || matched.postalCode || "",
-            phone: existingBillTo.phone || matched.phone || "",
-            email: existingBillTo.email || matched.email || "",
-          };
-          pdfQuote = { ...quote, billTo: enrichedBillTo };
-        } else {
-          const existingBillTo = (quote.billTo as any) || {};
-          if (!existingBillTo.name) {
-            pdfQuote = { ...quote, billTo: { ...existingBillTo, name: quote.clientName } };
-          }
+        ) || null;
+      }
+
+      if (resolvedCustomer) {
+        const existingBillTo = (quote.billTo as any) || {};
+        const existingShipTo = (quote.shipTo as any) || {};
+        const enrichedBillTo = enrichAddrFromCustomer(existingBillTo, resolvedCustomer);
+        const enrichedShipTo = enrichAddrFromCustomer(existingShipTo, resolvedCustomer);
+        pdfQuote = { ...quote, billTo: enrichedBillTo, shipTo: enrichedShipTo };
+      } else if (quote.clientName) {
+        const existingBillTo = (quote.billTo as any) || {};
+        if (!existingBillTo.name) {
+          pdfQuote = { ...quote, billTo: { ...existingBillTo, name: quote.clientName } };
         }
       }
 
