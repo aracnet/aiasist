@@ -1303,7 +1303,7 @@ export async function registerRoutes(
 
   app.post("/api/pipeline/deals", requireAuth, async (req, res) => {
     try {
-      const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes } = req.body;
+      const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, quoteId, estimateId } = req.body;
       if (!title || !stageId) return res.status(400).json({ error: "Title and stageId are required" });
       const deal = await storage.createPipelineDeal({
         title,
@@ -1316,6 +1316,8 @@ export async function registerRoutes(
         notes: notes || null,
         status: "open",
         sortOrder: 0,
+        quoteId: quoteId ? Number(quoteId) : null,
+        estimateId: estimateId ? Number(estimateId) : null,
       });
       res.status(201).json(deal);
     } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create deal" }); }
@@ -1324,7 +1326,7 @@ export async function registerRoutes(
   app.patch("/api/pipeline/deals/:id", requireAuth, async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, status } = req.body;
+      const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, status, quoteId, estimateId } = req.body;
       const updated = await storage.updatePipelineDeal(id, {
         ...(title && { title }),
         ...(value !== undefined && { value: String(value) }),
@@ -1335,6 +1337,8 @@ export async function registerRoutes(
         ...(expectedCloseDate !== undefined && { expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null }),
         ...(notes !== undefined && { notes: notes || null }),
         ...(status && { status }),
+        ...(quoteId !== undefined && { quoteId: quoteId ? Number(quoteId) : null }),
+        ...(estimateId !== undefined && { estimateId: estimateId ? Number(estimateId) : null }),
       });
       if (!updated) return res.status(404).json({ error: "Not found" });
       res.json(updated);

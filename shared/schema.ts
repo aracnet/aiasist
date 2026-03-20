@@ -254,6 +254,8 @@ export const pipelineDeals = pgTable("pipeline_deals", {
   notes: text("notes"),
   status: varchar("status", { length: 20 }).default("open").notNull(),
   sortOrder: integer("sort_order").default(0).notNull(),
+  quoteId: integer("quote_id").references(() => quotes.id, { onDelete: "set null" }),
+  estimateId: integer("estimate_id").references(() => estimates.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

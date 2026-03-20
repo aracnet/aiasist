@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,10 +10,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Pencil, Trash2, DollarSign, GitBranch } from "lucide-react";
+import { Plus, Pencil, Trash2, GitBranch, FileText, Receipt, FileStack } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { PipelineStage, PipelineDeal, Customer } from "@shared/schema";
+import type { PipelineStage, PipelineDeal, Customer, Quote, Estimate } from "@shared/schema";
 
 const STAGE_COLORS: Record<string, string> = {
   blue: "bg-blue-500",
@@ -36,18 +36,37 @@ interface DealFormState {
   contactName: string;
   expectedCloseDate: string;
   notes: string;
+  linkedDoc: string;
 }
 
 const emptyForm = (): DealFormState => ({
-  title: "", value: "", currency: "TRY", stageId: "", customerId: "", contactName: "", expectedCloseDate: "", notes: "",
+  title: "", value: "", currency: "TRY", stageId: "", customerId: "", contactName: "",
+  expectedCloseDate: "", notes: "", linkedDoc: "",
 });
 
-function DealCard({ deal, onEdit, onDelete, isDragging }: {
+function docIcon(type: string) {
+  if (type === "invoice") return <Receipt className="w-3 h-3" />;
+  if (type === "estimate") return <FileStack className="w-3 h-3" />;
+  return <FileText className="w-3 h-3" />;
+}
+
+function docLabel(type: string) {
+  if (type === "invoice") return "Invoice";
+  if (type === "estimate") return "Estimate";
+  return "Proforma";
+}
+
+function DealCard({ deal, onEdit, onDelete, isDragging, quotes, estimates }: {
   deal: PipelineDeal;
   onEdit: (d: PipelineDeal) => void;
   onDelete: (id: number) => void;
   isDragging?: boolean;
+  quotes: Quote[];
+  estimates: Estimate[];
 }) {
+  const linkedQuote = deal.quoteId ? quotes.find(q => q.id === deal.quoteId) : null;
+  const linkedEstimate = deal.estimateId ? estimates.find(e => e.id === deal.estimateId) : null;
+
   return (
     <div
       className={`bg-background rounded-lg border shadow-sm p-3 group select-none ${isDragging ? "shadow-lg ring-2 ring-primary/30" : ""}`}
@@ -78,14 +97,41 @@ function DealCard({ deal, onEdit, onDelete, isDragging }: {
           </AlertDialog>
         </div>
       </div>
+
       {deal.contactName && <p className="text-xs text-muted-foreground mt-1">{deal.contactName}</p>}
+
       {(deal.value && Number(deal.value) > 0) && (
         <p className="text-xs font-semibold text-primary mt-1.5 tabular-nums" data-testid={`text-deal-value-${deal.id}`}>
           {Number(deal.value).toLocaleString()} {deal.currency}
         </p>
       )}
+
       {deal.expectedCloseDate && (
         <p className="text-xs text-muted-foreground mt-0.5">Close: {new Date(deal.expectedCloseDate).toLocaleDateString()}</p>
+      )}
+
+      {linkedQuote && (
+        <Link
+          href={`/quotes/${linkedQuote.id}`}
+          className="mt-2 flex items-center gap-1.5 text-xs text-primary hover:underline"
+          data-testid={`link-deal-quote-${deal.id}`}
+          onClick={e => e.stopPropagation()}
+        >
+          {docIcon(linkedQuote.type)}
+          <span>{docLabel(linkedQuote.type)}: {linkedQuote.docNumber || `#${linkedQuote.id}`}</span>
+        </Link>
+      )}
+
+      {linkedEstimate && (
+        <Link
+          href={`/estimates/${linkedEstimate.id}`}
+          className="mt-2 flex items-center gap-1.5 text-xs text-primary hover:underline"
+          data-testid={`link-deal-estimate-${deal.id}`}
+          onClick={e => e.stopPropagation()}
+        >
+          {docIcon("estimate")}
+          <span>Estimate: {linkedEstimate.title}</span>
+        </Link>
       )}
     </div>
   );
@@ -100,6 +146,8 @@ export default function PipelinePage() {
   const { data: stages = [], isLoading: stagesLoading } = useQuery<PipelineStage[]>({ queryKey: ["/api/pipeline/stages"] });
   const { data: deals = [], isLoading: dealsLoading } = useQuery<PipelineDeal[]>({ queryKey: ["/api/pipeline/deals"] });
   const { data: customers = [] } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
+  const { data: quotes = [] } = useQuery<Quote[]>({ queryKey: ["/api/quotes"] });
+  const { data: estimates = [] } = useQuery<Estimate[]>({ queryKey: ["/api/estimates"] });
 
   const createMutation = useMutation({
     mutationFn: (data: any) => apiRequest("POST", "/api/pipeline/deals", data),
@@ -133,6 +181,9 @@ export default function PipelinePage() {
 
   const openEdit = (deal: PipelineDeal) => {
     setEditingDeal(deal);
+    let linkedDoc = "";
+    if (deal.quoteId) linkedDoc = `quote-${deal.quoteId}`;
+    else if (deal.estimateId) linkedDoc = `estimate-${deal.estimateId}`;
     setForm({
       title: deal.title,
       value: deal.value ? String(deal.value) : "",
@@ -142,6 +193,7 @@ export default function PipelinePage() {
       contactName: deal.contactName || "",
       expectedCloseDate: deal.expectedCloseDate ? new Date(deal.expectedCloseDate).toISOString().split("T")[0] : "",
       notes: deal.notes || "",
+      linkedDoc,
     });
     setDialogOpen(true);
   };
@@ -151,6 +203,11 @@ export default function PipelinePage() {
       toast({ title: "Title and stage are required", variant: "destructive" });
       return;
     }
+    let quoteId: number | null = null;
+    let estimateId: number | null = null;
+    if (form.linkedDoc.startsWith("quote-")) quoteId = parseInt(form.linkedDoc.replace("quote-", ""));
+    else if (form.linkedDoc.startsWith("estimate-")) estimateId = parseInt(form.linkedDoc.replace("estimate-", ""));
+
     const payload = {
       title: form.title,
       value: form.value ? parseFloat(form.value) : 0,
@@ -160,6 +217,8 @@ export default function PipelinePage() {
       contactName: form.contactName || null,
       expectedCloseDate: form.expectedCloseDate ? new Date(form.expectedCloseDate).toISOString() : null,
       notes: form.notes || null,
+      quoteId,
+      estimateId,
     };
     if (editingDeal) updateMutation.mutate({ id: editingDeal.id, data: payload });
     else createMutation.mutate(payload);
@@ -171,6 +230,11 @@ export default function PipelinePage() {
   const totalPipelineValue = deals
     .filter(d => d.status !== "won" && d.status !== "lost")
     .reduce((s, d) => s + Number(d.value || 0), 0);
+
+  const allDocs = [
+    ...quotes.map(q => ({ key: `quote-${q.id}`, label: `${docLabel(q.type)}: ${q.docNumber || `#${q.id}`} — ${q.clientName}` })),
+    ...estimates.map(e => ({ key: `estimate-${e.id}`, label: `Estimate: ${e.title} — ${e.clientName}` })),
+  ];
 
   return (
     <div className="p-6 md:p-8 space-y-5">
@@ -235,6 +299,8 @@ export default function PipelinePage() {
                                     onEdit={openEdit}
                                     onDelete={id => deleteMutation.mutate(id)}
                                     isDragging={dragSnapshot.isDragging}
+                                    quotes={quotes}
+                                    estimates={estimates}
                                   />
                                 </div>
                               )}
@@ -295,7 +361,7 @@ export default function PipelinePage() {
               <Label>Customer</Label>
               <Select value={form.customerId} onValueChange={v => {
                 setForm(f => ({ ...f, customerId: v }));
-                if (v) {
+                if (v && v !== "none") {
                   const c = customers.find(c => c.id === parseInt(v));
                   if (c) setForm(f => ({ ...f, customerId: v, contactName: c.contactPerson || f.contactName }));
                 }
@@ -314,6 +380,18 @@ export default function PipelinePage() {
             <div>
               <Label>Expected Close Date</Label>
               <Input type="date" value={form.expectedCloseDate} onChange={e => setForm(f => ({ ...f, expectedCloseDate: e.target.value }))} data-testid="input-deal-close-date" />
+            </div>
+            <div>
+              <Label>Linked Document</Label>
+              <Select value={form.linkedDoc || "none"} onValueChange={v => setForm(f => ({ ...f, linkedDoc: v === "none" ? "" : v }))}>
+                <SelectTrigger data-testid="select-deal-linked-doc"><SelectValue placeholder="Link to a quote or estimate..." /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None</SelectItem>
+                  {allDocs.map(d => (
+                    <SelectItem key={d.key} value={d.key}>{d.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <Label>Notes</Label>
