@@ -1399,7 +1399,12 @@ export async function registerRoutes(
       res.json({ success: true });
     } catch (e: any) {
       console.error("SMTP test error:", e);
-      res.status(500).json({ error: e.message || "Failed to send test email" });
+      const timeoutCodes = ["ETIMEDOUT", "ESOCKET", "ECONNREFUSED", "ENOTFOUND"];
+      const isTimeout = timeoutCodes.includes(e.code) || /timeout/i.test(e.message || "");
+      const userMessage = isTimeout
+        ? "Connection timeout — check your SMTP host and port"
+        : e.message || "Failed to send test email";
+      res.status(500).json({ error: userMessage });
     }
   });
 
