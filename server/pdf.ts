@@ -26,6 +26,22 @@ function getItemTax(item: any): number {
   return item.taxRate ? net * (item.taxRate / 100) : 0;
 }
 
+interface QuoteAddress {
+  name?: string;
+  contactPerson?: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  postalCode?: string;
+  phone?: string;
+  email?: string;
+}
+
+function isAddressEmpty(addr: QuoteAddress | null | undefined): boolean {
+  if (!addr) return true;
+  return !addr.name && !addr.address && !addr.city && !addr.country;
+}
+
 export function generateQuotePdf(
   quote: Quote,
   companyProfile: CompanyProfile | null | undefined,
@@ -39,7 +55,7 @@ export function generateQuotePdf(
     doc.on("error", reject);
 
     const currency = quote.currency || "TRY";
-    const quoteTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma Invoice";
+    const quoteTypeLabel = quote.type === "invoice" ? "INVOICE" : "PROFORMA INVOICE";
     const docNum = quote.docNumber || `#${quote.id}`;
     const companyName = companyProfile?.companyName || "Company";
     const subtotal = Number(quote.subtotal);
@@ -50,59 +66,119 @@ export function generateQuotePdf(
     const blue = "#1d4ed8";
     const dark = "#0f172a";
     const muted = "#64748b";
-    const light = "#f8fafc";
     const W = 495; // usable width (595 - 100 margins)
 
     // ── Header ──────────────────────────────────────────────────────────────
-    doc.rect(50, 50, W, 60).fill(blue);
+    // Left column: 0..240  |  Right column: 250..W  (within the box, x-offset by 50)
+    const headerH = 60;
+    doc.rect(50, 50, W, headerH).fill(blue);
 
+    // Company name — left, vertically centred
     doc.fillColor("#ffffff").fontSize(18).font("Helvetica-Bold")
-      .text(companyName, 65, 62, { width: W / 2 });
+      .text(companyName, 65, 62, { width: 230, lineBreak: false });
 
-    doc.fontSize(9).font("Helvetica")
-      .text(quoteTypeLabel.toUpperCase(), 65 + W / 2, 62, { width: W / 2, align: "right" });
-    doc.fontSize(16).font("Helvetica-Bold")
-      .text(docNum, 65 + W / 2, 76, { width: W / 2, align: "right" });
+    // Type label + doc number — right-aligned within right column
+    const rightX = 300;
+    const rightW = W - (rightX - 50); // 495 - 250 = 245
+    doc.fontSize(8).font("Helvetica")
+      .text(quoteTypeLabel, rightX, 58, { width: rightW, align: "right" });
+    doc.fontSize(13).font("Helvetica-Bold")
+      .text(docNum, rightX, 72, { width: rightW, align: "right", lineBreak: false });
 
-    // ── Company info ──────────────────────────────────────────────────────
-    let y = 130;
+    // ── Company info (left column) ─────────────────────────────────────────
+    let leftY = 130;
     doc.fillColor(muted).fontSize(8).font("Helvetica");
     if (companyProfile?.address) {
-      doc.text(companyProfile.address, 50, y);
-      y += 12;
+      doc.text(companyProfile.address, 50, leftY); leftY += 12;
     }
     const cityLine = [companyProfile?.city, companyProfile?.country].filter(Boolean).join(", ");
-    if (cityLine) { doc.text(cityLine, 50, y); y += 12; }
-    if (companyProfile?.phone) { doc.text(companyProfile.phone, 50, y); y += 12; }
-    if (companyProfile?.email) { doc.text(companyProfile.email, 50, y); y += 12; }
+    if (cityLine) { doc.text(cityLine, leftY === 130 ? 50 : 50, leftY); leftY += 12; }
+    if (companyProfile?.phone) { doc.text(companyProfile.phone, 50, leftY); leftY += 12; }
+    if (companyProfile?.email) { doc.text(companyProfile.email, 50, leftY); leftY += 12; }
 
-    // ── Client info ───────────────────────────────────────────────────────
-    let infoY = 130;
-    doc.fillColor(muted).fontSize(8).font("Helvetica").text("BILL TO", 300, infoY);
-    infoY += 12;
-    doc.fillColor(dark).fontSize(10).font("Helvetica-Bold").text(quote.clientName, 300, infoY);
-    infoY += 14;
-    doc.font("Helvetica").fontSize(8).fillColor(muted);
-    if (quote.clientEmail) { doc.text(quote.clientEmail, 300, infoY); infoY += 11; }
-    if (quote.clientPhone) { doc.text(quote.clientPhone, 300, infoY); infoY += 11; }
+    // ── Bill To + Ship To ──────────────────────────────────────────────────
+    const billTo: QuoteAddress = (quote.billTo as QuoteAddress) || {};
+    const shipTo: QuoteAddress = (quote.shipTo as QuoteAddress) || {};
+    const hasBillTo = !isAddressEmpty(billTo);
+    const hasShipTo = !isAddressEmpty(shipTo);
 
-    // Terms
+    // If we have both, split into two sub-columns; otherwise one at 300
+    const col1X = 300;
+    const col2X = 420;
+    const singleColW = 195;
+    const dualColW = 110;
+
+    function renderAddress(
+      label: string,
+      addr: QuoteAddress,
+      name: string,
+      x: number,
+      startY: number,
+      colW: number,
+    ): number {
+      let y = startY;
+      doc.fillColor(muted).fontSize(7).font("Helvetica").text(label, x, y, { width: colW });
+      y += 11;
+      doc.fillColor(dark).fontSize(9).font("Helvetica-Bold")
+        .text(addr.name || name, x, y, { width: colW });
+      y += 13;
+      doc.font("Helvetica").fontSize(8).fillColor(muted);
+      if (addr.contactPerson) { doc.text(addr.contactPerson, x, y, { width: colW }); y += 11; }
+      if (addr.address) { doc.text(addr.address, x, y, { width: colW }); y += 11; }
+      const addrCityLine = [addr.city, addr.postalCode].filter(Boolean).join(" ");
+      if (addrCityLine) { doc.text(addrCityLine, x, y, { width: colW }); y += 11; }
+      if (addr.country) { doc.text(addr.country, x, y, { width: colW }); y += 11; }
+      if (addr.phone) { doc.text(addr.phone, x, y, { width: colW }); y += 11; }
+      if (addr.email) { doc.text(addr.email, x, y, { width: colW }); y += 11; }
+      return y;
+    }
+
+    // Fallback Bill To using quote.clientName when billTo is empty
+    const billToName = billTo.name || quote.clientName || "";
+    let rightEndY = 130;
+
+    if (hasBillTo && hasShipTo) {
+      const endA = renderAddress("BILL TO", billTo, billToName, col1X, 130, dualColW);
+      const endB = renderAddress("SHIP TO", shipTo, shipTo.name || "", col2X, 130, dualColW);
+      rightEndY = Math.max(endA, endB);
+    } else if (hasBillTo) {
+      rightEndY = renderAddress("BILL TO", billTo, billToName, col1X, 130, singleColW);
+    } else {
+      // Minimal fallback from quote fields
+      let infoY = 130;
+      doc.fillColor(muted).fontSize(7).font("Helvetica").text("BILL TO", col1X, infoY); infoY += 11;
+      doc.fillColor(dark).fontSize(9).font("Helvetica-Bold").text(quote.clientName || "", col1X, infoY, { width: singleColW }); infoY += 13;
+      doc.font("Helvetica").fontSize(8).fillColor(muted);
+      if (quote.clientEmail) { doc.text(quote.clientEmail, col1X, infoY, { width: singleColW }); infoY += 11; }
+      if (quote.clientPhone) { doc.text(quote.clientPhone, col1X, infoY, { width: singleColW }); infoY += 11; }
+      rightEndY = infoY;
+    }
+
+    // ── Document no + Terms (below address, right column) ─────────────────
+    let termsY = rightEndY + 6;
+    doc.fillColor(muted).fontSize(8).font("Helvetica");
+
+    // Doc number in small font — above payment terms
+    doc.fillColor(dark).fontSize(7.5).font("Helvetica-Bold")
+      .text(docNum, col1X, termsY, { width: singleColW });
+    termsY += 11;
+
+    doc.fillColor(muted).fontSize(8).font("Helvetica");
     if (quote.paymentTerms) {
-      doc.text(`Payment: ${quote.paymentTerms}`, 300, infoY); infoY += 11;
+      doc.text(`Payment: ${quote.paymentTerms}`, col1X, termsY, { width: singleColW }); termsY += 11;
     }
     if (quote.deliveryTerms && quote.deliveryTerms !== "none") {
-      doc.text(`Delivery: ${quote.deliveryTerms}`, 300, infoY); infoY += 11;
+      doc.text(`Delivery: ${quote.deliveryTerms}`, col1X, termsY, { width: singleColW }); termsY += 11;
     }
     if (quote.deliveryDate) {
-      doc.text(`Delivery Date: ${quote.deliveryDate}`, 300, infoY); infoY += 11;
+      doc.text(`Delivery Date: ${quote.deliveryDate}`, col1X, termsY, { width: singleColW }); termsY += 11;
     }
 
-    const tableY = Math.max(y, infoY) + 16;
+    const tableY = Math.max(leftY, termsY) + 16;
 
     // ── Items table ───────────────────────────────────────────────────────
     const cols = { desc: 50, qty: 280, unit: 320, net: 380, tax: 430, total: 470 };
 
-    // Header row
     doc.rect(50, tableY, W, 20).fill(blue);
     doc.fillColor("#ffffff").fontSize(8).font("Helvetica-Bold");
     doc.text("#", 54, tableY + 6);
