@@ -67,12 +67,10 @@ export default function QuoteDetail() {
   const [isListening, setIsListening] = useState(false);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
   const [emailRecipients, setEmailRecipients] = useState<string[]>([]);
-  const [emailRecipientInput, setEmailRecipientInput] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailDraftLoading, setEmailDraftLoading] = useState(false);
   const [emailBcc, setEmailBcc] = useState("");
   const [emailContactPersons, setEmailContactPersons] = useState<{ id: number; name: string; email: string }[]>([]);
-  const [emailCustomerType, setEmailCustomerType] = useState<string>("individual");
   const recognitionRef = useRef<any>(null);
 
   const emailEditor = useEditor({
@@ -123,6 +121,10 @@ export default function QuoteDetail() {
 
   const { data: currentUser } = useQuery<{ id: number; email: string; name: string }>({
     queryKey: ["/api/auth/me"],
+  });
+
+  const { data: smtpSettings } = useQuery<{ smtpUser: string; smtpPassSet: boolean }>({
+    queryKey: ["/api/profile/smtp"],
   });
 
   const updateMutation = useMutation({
@@ -224,37 +226,40 @@ export default function QuoteDetail() {
     const quoteTypeLabel = q.type === "invoice" ? "Invoice" : "Proforma Invoice";
     const docNum = q.docNumber || `#${q.id}`;
     setEmailSubject(`${quoteTypeLabel} ${docNum} — ${q.clientName}`);
-    setEmailBcc(currentUser?.email || "");
-    setEmailRecipientInput("");
+    setEmailBcc(smtpSettings?.smtpUser || currentUser?.email || "");
     setEmailContactPersons([]);
+    setEmailRecipients([]);
 
     if (q.customerId) {
       try {
         const custRes = await fetch(`/api/customers/${q.customerId}`, { credentials: "include" });
         if (custRes.ok) {
           const cust = await custRes.json();
-          setEmailCustomerType(cust.type);
           if (cust.type === "corporate") {
-            setEmailRecipients([]);
             const cpRes = await fetch(`/api/customers/${q.customerId}/contacts`, { credentials: "include" });
             if (cpRes.ok) {
-              const contacts: any[] = await cpRes.json();
+              const contacts: { id: number; name: string; email: string }[] = await cpRes.json();
               setEmailContactPersons(contacts.filter(c => c.email).map(c => ({ id: c.id, name: c.name, email: c.email })));
             }
           } else {
-            setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+            const chips: { id: number; name: string; email: string }[] = [];
+            if (cust.email) chips.push({ id: cust.id, name: cust.name, email: cust.email });
+            setEmailContactPersons(chips);
+            if (cust.email) setEmailRecipients([cust.email]);
           }
-        } else {
-          setEmailCustomerType("individual");
-          setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+        } else if (q.clientEmail) {
+          setEmailContactPersons([{ id: 0, name: q.clientName || "", email: q.clientEmail }]);
+          setEmailRecipients([q.clientEmail]);
         }
       } catch {
-        setEmailCustomerType("individual");
-        setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+        if (q.clientEmail) {
+          setEmailContactPersons([{ id: 0, name: q.clientName || "", email: q.clientEmail }]);
+          setEmailRecipients([q.clientEmail]);
+        }
       }
-    } else {
-      setEmailCustomerType("individual");
-      setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+    } else if (q.clientEmail) {
+      setEmailContactPersons([{ id: 0, name: q.clientName || "", email: q.clientEmail }]);
+      setEmailRecipients([q.clientEmail]);
     }
 
     setEmailDialogOpen(true);
@@ -280,7 +285,7 @@ export default function QuoteDetail() {
     } finally {
       setEmailDraftLoading(false);
     }
-  }, [id, emailEditor, currentUser]);
+  }, [id, emailEditor, currentUser, smtpSettings]);
 
   const toggleVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -754,15 +759,15 @@ export default function QuoteDetail() {
           <div className="space-y-3">
             <div>
               <Label>To</Label>
-              {emailCustomerType === "corporate" && emailContactPersons.length > 0 ? (
-                <div className="space-y-2">
-                  <div className="text-xs text-muted-foreground">Contact persons — click to add:</div>
+              {emailContactPersons.length > 0 ? (
+                <div className="space-y-2 mt-1">
+                  <div className="text-xs text-muted-foreground">Click to select recipients:</div>
                   <div className="flex flex-wrap gap-1.5">
                     {emailContactPersons.map(cp => {
                       const selected = emailRecipients.includes(cp.email);
                       return (
                         <button
-                          key={cp.id}
+                          key={`${cp.id}-${cp.email}`}
                           type="button"
                           onClick={() => {
                             setEmailRecipients(prev =>
@@ -796,16 +801,7 @@ export default function QuoteDetail() {
                   )}
                 </div>
               ) : (
-                <Input
-                  type="email"
-                  value={emailRecipients[0] || emailRecipientInput}
-                  onChange={e => {
-                    setEmailRecipientInput(e.target.value);
-                    setEmailRecipients(e.target.value ? [e.target.value] : []);
-                  }}
-                  placeholder="recipient@example.com"
-                  data-testid="input-email-recipient"
-                />
+                <p className="text-xs text-muted-foreground mt-1 py-2 px-1">No email addresses registered for this customer.</p>
               )}
             </div>
             <div>
@@ -813,8 +809,8 @@ export default function QuoteDetail() {
               <Input
                 type="email"
                 value={emailBcc}
-                onChange={e => setEmailBcc(e.target.value)}
-                placeholder="your@email.com"
+                readOnly
+                className="bg-muted/40 cursor-default select-none"
                 data-testid="input-email-bcc"
               />
             </div>
