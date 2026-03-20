@@ -230,13 +230,29 @@ export default function QuoteDetail() {
     setEmailContactPersons([]);
     setEmailRecipients([]);
 
-    if (q.customerId) {
+    const resolveCustomerId = async (): Promise<number | null> => {
+      if (q.customerId) return q.customerId;
+      if (!q.clientName) return null;
       try {
-        const custRes = await fetch(`/api/customers/${q.customerId}`, { credentials: "include" });
+        const allRes = await fetch(`/api/customers`, { credentials: "include" });
+        if (!allRes.ok) return null;
+        const all: { id: number; name: string }[] = await allRes.json();
+        const match = all.find(c => c.name.trim().toLowerCase() === q.clientName!.trim().toLowerCase());
+        return match ? match.id : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const customerId = await resolveCustomerId();
+
+    if (customerId) {
+      try {
+        const custRes = await fetch(`/api/customers/${customerId}`, { credentials: "include" });
         if (custRes.ok) {
           const cust = await custRes.json();
           if (cust.type === "corporate") {
-            const cpRes = await fetch(`/api/customers/${q.customerId}/contacts`, { credentials: "include" });
+            const cpRes = await fetch(`/api/customers/${customerId}/contacts`, { credentials: "include" });
             if (cpRes.ok) {
               const contacts: { id: number; name: string; email: string }[] = await cpRes.json();
               setEmailContactPersons(contacts.filter(c => c.email).map(c => ({ id: c.id, name: c.name, email: c.email })));
