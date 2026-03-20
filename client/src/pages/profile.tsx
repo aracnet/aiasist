@@ -98,8 +98,9 @@ export default function Profile() {
         credentials: "include",
       });
       const text = await res.text();
-      let json: any = {};
+      let json: { error?: string; success?: boolean } | null = null;
       try { json = JSON.parse(text); } catch { }
+      if (json === null) throw new Error("Unexpected server response. Please try again.");
       if (!res.ok) throw new Error(json.error || `Server error (${res.status})`);
       return json;
     },
