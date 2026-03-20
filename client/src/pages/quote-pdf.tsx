@@ -173,7 +173,6 @@ export default function QuotePDF() {
           <thead>
             <tr className="border-b-2 border-gray-800">
               <th className="text-left py-2 text-gray-500 uppercase tracking-wider">Description</th>
-              {hasLogistics && <th className="text-left py-2 text-gray-500 uppercase tracking-wider w-20">HS Code</th>}
               <th className="text-center py-2 text-gray-500 uppercase tracking-wider w-16">Qty</th>
               <th className="text-right py-2 text-gray-500 uppercase tracking-wider w-24">Unit Price</th>
               {hasPerItemDiscount && <th className="text-right py-2 text-gray-500 uppercase tracking-wider w-20">Disc.</th>}
@@ -194,17 +193,13 @@ export default function QuotePDF() {
                       {item.description}
                       {item.optional && <span className="text-gray-400 ml-1">(Optional)</span>}
                     </div>
-                    {(item.originCountry || item.grossWeight || item.width) && (
+                    {(item.hsCode || item.netWeight) && (
                       <div className="text-xs text-gray-400 mt-0.5 flex flex-wrap gap-x-2">
-                        {item.originCountry && <span>Origin: {item.originCountry}</span>}
-                        {item.grossWeight && <span>Wt: {item.netWeight ? `${item.netWeight}/` : ""}{item.grossWeight} {item.weightUnit || "kg"}</span>}
-                        {(item.width || item.height || item.depth) && (
-                          <span>Dims: {[item.width, item.height, item.depth].filter(Boolean).join("x")} {item.dimensionUnit || "cm"}</span>
-                        )}
+                        {item.hsCode && <span>HS: {item.hsCode}</span>}
+                        {item.netWeight && <span>Net Wt: {item.netWeight} {item.weightUnit || "kg"}</span>}
                       </div>
                     )}
                   </td>
-                  {hasLogistics && <td className="py-2">{item.hsCode || "-"}</td>}
                   <td className="py-2 text-center">{item.quantity} {item.unit && item.unit !== "Adet" ? item.unit : ""}</td>
                   <td className="py-2 text-right">{item.unitPrice.toLocaleString(undefined, { maximumFractionDigits: 3 })} {quote.currency}</td>
                   {hasPerItemDiscount && (

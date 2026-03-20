@@ -196,18 +196,32 @@ export function generateQuotePdf(
       const tax = getItemTax(item);
       const lineTotal = net + tax;
 
-      if (i % 2 === 1) doc.rect(50, rowY, W, 18).fill("#f8fafc");
+      const subParts: string[] = [];
+      if (item.hsCode) subParts.push(`HS: ${item.hsCode}`);
+      if (item.netWeight) subParts.push(`Net Wt: ${item.netWeight} ${item.weightUnit || "kg"}`);
+      const hasSubText = subParts.length > 0;
+      const rowH = hasSubText ? 28 : 18;
+      const midY = rowY + Math.floor((rowH - 8) / 2);
+
+      if (i % 2 === 1) doc.rect(50, rowY, W, rowH).fill("#f8fafc");
 
       doc.fillColor(dark).font("Helvetica").fontSize(8);
-      doc.text(String(i + 1), 54, rowY + 5);
-      doc.text(item.description + (item.optional ? " (opt)" : ""), 68, rowY + 5, { width: cols.qty - 68 });
-      doc.text(String(item.quantity), cols.qty, rowY + 5, { width: 35, align: "right" });
-      doc.text(`${fmt(item.unitPrice, 2)}`, cols.unit, rowY + 5, { width: 55, align: "right" });
-      doc.text(`${fmt(net)}`, cols.net, rowY + 5, { width: 45, align: "right" });
-      doc.text(tax > 0 ? `${fmt(tax)}` : "-", cols.tax, rowY + 5, { width: 35, align: "right" });
-      doc.text(`${fmt(lineTotal)}`, cols.total, rowY + 5, { width: W - (cols.total - 50), align: "right" });
+      doc.text(String(i + 1), 54, midY);
+      doc.text(item.description + (item.optional ? " (opt)" : ""), 68, midY, { width: cols.qty - 68 });
 
-      rowY += 18;
+      if (hasSubText) {
+        doc.fillColor(muted).fontSize(6.5).font("Helvetica");
+        doc.text(subParts.join("   "), 68, midY + 11, { width: cols.qty - 68 });
+        doc.fillColor(dark).fontSize(8).font("Helvetica");
+      }
+
+      doc.text(String(item.quantity), cols.qty, midY, { width: 35, align: "right" });
+      doc.text(`${fmt(item.unitPrice, 2)}`, cols.unit, midY, { width: 55, align: "right" });
+      doc.text(`${fmt(net)}`, cols.net, midY, { width: 45, align: "right" });
+      doc.text(tax > 0 ? `${fmt(tax)}` : "-", cols.tax, midY, { width: 35, align: "right" });
+      doc.text(`${fmt(lineTotal)}`, cols.total, midY, { width: W - (cols.total - 50), align: "right" });
+
+      rowY += rowH;
     });
 
     // ── Totals ─────────────────────────────────────────────────────────────
