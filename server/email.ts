@@ -10,11 +10,7 @@ export interface SendEmailOptions {
   bcc?: string;
 }
 
-function buildEmailHtml(bodyHtml: string, signatureHtml: string): string {
-  const sig = signatureHtml
-    ? `<div style="margin-top:24px;padding-top:16px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:13px;">${signatureHtml}</div>`
-    : "";
-
+function buildEmailHtml(bodyHtml: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -31,7 +27,6 @@ function buildEmailHtml(bodyHtml: string, signatureHtml: string): string {
         <tr>
           <td style="line-height:1.7;color:#111827;">
             ${bodyHtml}
-            ${sig}
           </td>
         </tr>
       </table>
@@ -78,7 +73,6 @@ export async function testSmtpConnection(
   const fromAddress = user.smtpFrom ? `${user.smtpFrom} <${user.smtpUser}>` : user.smtpUser;
   const testHtml = buildEmailHtml(
     "<p>Hello,</p><p>This is a test email confirming your SMTP settings are configured correctly.</p><p>If you received this message, your email account is working properly.</p>",
-    "",
   );
   await transporter.sendMail({
     from: fromAddress,
@@ -117,7 +111,7 @@ export async function sendQuoteByEmail(
     ? options.recipientEmail.join(", ")
     : options.recipientEmail;
 
-  const fullHtml = buildEmailHtml(options.htmlBody, user.emailSignature || "");
+  const fullHtml = buildEmailHtml(options.htmlBody);
   const plainText = htmlToText(options.htmlBody);
 
   await transporter.sendMail({

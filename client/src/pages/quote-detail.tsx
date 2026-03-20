@@ -123,7 +123,7 @@ export default function QuoteDetail() {
     queryKey: ["/api/auth/me"],
   });
 
-  const { data: smtpSettings } = useQuery<{ smtpUser: string; smtpPassSet: boolean }>({
+  const { data: smtpSettings } = useQuery<{ smtpUser: string; smtpPassSet: boolean; emailSignature?: string }>({
     queryKey: ["/api/profile/smtp"],
   });
 
@@ -295,9 +295,15 @@ export default function QuoteDetail() {
         .split(/\n{2,}/)
         .map(p => `<p>${p.replace(/\n/g, "<br>")}</p>`)
         .join("");
-      emailEditor.commands.setContent(html || "<p></p>");
+      const sig = smtpSettings?.emailSignature
+        ? `<p></p><hr><p style="color:#6b7280;font-size:13px;">${smtpSettings.emailSignature.split("\n").map(l => l || "<br>").join("<br>")}</p>`
+        : "";
+      emailEditor.commands.setContent((html || "<p></p>") + sig);
     } catch {
-      emailEditor.commands.setContent("<p>Please write your email message here.</p>");
+      const sig = smtpSettings?.emailSignature
+        ? `<p></p><hr><p style="color:#6b7280;font-size:13px;">${smtpSettings.emailSignature.split("\n").map(l => l || "<br>").join("<br>")}</p>`
+        : "";
+      emailEditor.commands.setContent("<p>Please write your email message here.</p>" + sig);
     } finally {
       setEmailDraftLoading(false);
     }
@@ -389,6 +395,9 @@ export default function QuoteDetail() {
       ``,
       `Kind regards,`,
       `*${companyName}*`,
+      ...(smtpSettings?.emailSignature
+        ? [``, `--`, ...smtpSettings.emailSignature.split("\n")]
+        : []),
     ];
     window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
   };
@@ -413,6 +422,9 @@ export default function QuoteDetail() {
       ``,
       `Kind regards,`,
       companyName,
+      ...(smtpSettings?.emailSignature
+        ? [``, `--`, ...smtpSettings.emailSignature.split("\n")]
+        : []),
     ];
     const to = encodeURIComponent(quote.clientEmail || "");
     window.location.href = `mailto:${to}?subject=${subject}&body=${encodeURIComponent(bodyLines.join("\n"))}`;
