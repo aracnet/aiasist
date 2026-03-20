@@ -1371,6 +1371,35 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/profile/smtp/test", requireAuth, async (req, res) => {
+    try {
+      const user = await storage.getUserById(req.session.userId!);
+      if (!user) return res.status(404).json({ error: "User not found" });
+      if (!user.smtpHost || !user.smtpUser || !user.smtpPass) {
+        return res.status(400).json({ error: "SMTP settings are not fully configured. Please save your settings first." });
+      }
+      const nodemailer = require("nodemailer");
+      const transporter = nodemailer.createTransport({
+        host: user.smtpHost,
+        port: user.smtpPort || 587,
+        secure: (user.smtpPort || 587) === 465,
+        auth: { user: user.smtpUser, pass: user.smtpPass },
+      });
+      await transporter.verify();
+      const fromAddress = user.smtpFrom ? `${user.smtpFrom} <${user.smtpUser}>` : user.smtpUser;
+      await transporter.sendMail({
+        from: fromAddress,
+        to: user.smtpUser,
+        subject: "Test Email — SMTP Configuration",
+        html: `<p>Hello,</p><p>This is a test email confirming your SMTP settings are configured correctly.</p><p>If you received this message, your email account is working properly.</p><p><small>Sent from your app at ${new Date().toLocaleString()}</small></p>`,
+      });
+      res.json({ success: true });
+    } catch (e: any) {
+      console.error("SMTP test error:", e);
+      res.status(500).json({ error: e.message || "Failed to send test email" });
+    }
+  });
+
   // ── Send Quote by Email ──
 
   app.post("/api/quotes/:id/send-email", requireAuth, async (req, res) => {

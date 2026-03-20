@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { User, Save, Lock, Mail, Eye, EyeOff } from "lucide-react";
+import { User, Save, Lock, Mail, Eye, EyeOff, Send } from "lucide-react";
 
 export default function Profile() {
   const { toast } = useToast();
@@ -87,6 +87,21 @@ export default function Profile() {
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message.replace(/^\d+:\s*/, ""), variant: "destructive" });
+    },
+  });
+
+  const testSmtpMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/profile/smtp/test", {});
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to send test email");
+      return json;
+    },
+    onSuccess: () => {
+      toast({ title: "Test email sent", description: `A test message was sent to ${smtpUser}` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Test failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -269,14 +284,25 @@ export default function Profile() {
                   data-testid="input-smtp-from"
                 />
               </div>
-              <Button
-                onClick={handleSaveSMTP}
-                disabled={smtpMutation.isPending}
-                data-testid="button-save-smtp"
-              >
-                <Save className="w-4 h-4 mr-1" />
-                {smtpMutation.isPending ? "Saving..." : "Save SMTP Settings"}
-              </Button>
+              <div className="flex gap-2 flex-wrap">
+                <Button
+                  onClick={handleSaveSMTP}
+                  disabled={smtpMutation.isPending}
+                  data-testid="button-save-smtp"
+                >
+                  <Save className="w-4 h-4 mr-1" />
+                  {smtpMutation.isPending ? "Saving..." : "Save SMTP Settings"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => testSmtpMutation.mutate()}
+                  disabled={testSmtpMutation.isPending || !smtpPassSet}
+                  data-testid="button-test-smtp"
+                >
+                  <Send className="w-4 h-4 mr-1" />
+                  {testSmtpMutation.isPending ? "Sending..." : "Send Test Email"}
+                </Button>
+              </div>
             </>
           )}
         </CardContent>
