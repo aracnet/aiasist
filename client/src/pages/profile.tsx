@@ -92,9 +92,15 @@ export default function Profile() {
 
   const testSmtpMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/profile/smtp/test", {});
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to send test email");
+      const res = await fetch("/api/profile/smtp/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      });
+      const text = await res.text();
+      let json: any = {};
+      try { json = JSON.parse(text); } catch { }
+      if (!res.ok) throw new Error(json.error || `Server error (${res.status})`);
       return json;
     },
     onSuccess: () => {

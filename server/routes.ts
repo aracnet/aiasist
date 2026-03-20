@@ -1384,6 +1384,9 @@ export async function registerRoutes(
         port: user.smtpPort || 587,
         secure: (user.smtpPort || 587) === 465,
         auth: { user: user.smtpUser, pass: user.smtpPass },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 10000,
       });
       await transporter.verify();
       const fromAddress = user.smtpFrom ? `${user.smtpFrom} <${user.smtpUser}>` : user.smtpUser;
