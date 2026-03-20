@@ -23,6 +23,7 @@ export const appSettings = pgTable("app_settings", {
   defaultCurrency: varchar("default_currency", { length: 3 }).default("TRY").notNull(),
   customerTags: jsonb("customer_tags").$type<string[]>().default([]).notNull(),
   productTags: jsonb("product_tags").$type<string[]>().default([]).notNull(),
+  priceDecimals: integer("price_decimals").default(2).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -48,6 +49,7 @@ export const customers = pgTable("customers", {
   contactPerson: text("contact_person"),
   email: text("email"),
   phone: text("phone"),
+  fax: text("fax"),
   address: text("address"),
   city: text("city"),
   country: text("country"),

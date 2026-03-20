@@ -49,6 +49,7 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
   const [contactPerson, setContactPerson] = useState(customer?.contactPerson || "");
   const [email, setEmail] = useState(customer?.email || "");
   const [phone, setPhone] = useState(customer?.phone || "");
+  const [fax, setFax] = useState((customer as any)?.fax || "");
   const [address, setAddress] = useState(customer?.address || "");
   const [city, setCity] = useState(customer?.city || "");
   const [country, setCountry] = useState(customer?.country || "");
@@ -74,6 +75,7 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
         type, name,
         contactPerson: contactPerson || null,
         email: email || null, phone: phone || null,
+        fax: fax || null,
         address: address || null, city: city || null,
         country: country || null, postalCode: postalCode || null,
         taxId: taxId || null, notes: notes || null,
@@ -130,6 +132,10 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
           <Label>Phone</Label>
           <Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+90 555 123 4567" data-testid="input-customer-phone" />
         </div>
+      </div>
+      <div>
+        <Label>Fax</Label>
+        <Input value={fax} onChange={e => setFax(e.target.value)} placeholder="+90 212 123 4567" data-testid="input-customer-fax" />
       </div>
       <div>
         <Label>Tax ID / VKN</Label>
@@ -469,7 +475,7 @@ function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
           <div>
             <div className="flex items-center justify-between mb-3">
               <p className="text-sm font-semibold">Recent Documents</p>
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => navigate("/quotes/new")} data-testid="button-new-quote-for-customer">
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { navigate(`/quotes/new?customerId=${customer.id}`); onClose(); }} data-testid="button-new-quote-for-customer">
                 <Plus className="w-3 h-3 mr-1" />
                 New Quote
               </Button>

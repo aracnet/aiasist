@@ -610,6 +610,26 @@ export async function registerRoutes(
         await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "created", resolvedType, quote.id, `${autoDocNumber} — ${clientName}`);
       }
 
+      // Auto-create pipeline deal in "Proposal Prepared" stage if it exists
+      try {
+        const allStages = await storage.getAllPipelineStages();
+        const proposalStage = allStages.find(s => s.name.toLowerCase().includes("proposal prepared"));
+        if (proposalStage) {
+          await storage.createPipelineDeal({
+            title: `${autoDocNumber} — ${clientName}`,
+            stageId: proposalStage.id,
+            customerId: customerId || null,
+            contactName: clientName,
+            value: total.toString(),
+            currency: currency || "TRY",
+            status: "open",
+            sortOrder: 0,
+          });
+        }
+      } catch (_pipelineErr) {
+        // Non-critical: don't fail quote creation if pipeline deal creation fails
+      }
+
       res.status(201).json(quote);
     } catch (error) {
       console.error("Error creating quote:", error);

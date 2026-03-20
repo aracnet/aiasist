@@ -1,0 +1,62 @@
+Bu istekler uygulamanın kullanıcı deneyimini (UX) ve işlevselliğini doğrudan zirveye taşıyacak çok detaylı ve profesyonel geliştirmeler. Özellikle Pipeline (Kanban) üzerinde "Drag & Drop" (sürükle-bırak) mantığı ve dinamik ondalık (decimal) ayarları uygulamanızı gerçek bir kurumsal ERP hissiyatına kavuşturacaktır.
+
+Daha önceki adımlarda olduğu gibi, yapay zeka ajanının projenizin mevcut mimarisini (Drizzle, React, Shadcn, Node.js) kullanarak bu 9 maddeyi eksiksiz kodlayabilmesi için İngilizce ve teknik bir "Developer Prompt" hazırladım.
+
+Bu metni doğrudan kopyalayıp ajana verebilirsiniz:
+
+System Context & Tech Stack Reminder:
+
+Backend: Node.js + Express, TypeScript, PostgreSQL, Drizzle ORM, Zod.
+
+Frontend: React, Tailwind CSS, Shadcn UI, Wouter, TanStack Query.
+
+Goal: Implement bug fixes, global settings, pipeline (Kanban) enhancements, and calendar data population.
+
+Development Agent Update Prompt:
+Please implement the following 9 updates and fixes step-by-step. Ensure all changes align with our existing Drizzle schemas and React component architecture.
+
+1. "Tax Free" State Bug Fix (Frontend)
+
+Issue: In the Document/Quote creation form, selecting "Tax Free" leaves the previously entered tax value intact.
+
+Fix: Update the React form state logic (using react-hook-form or your state manager). When the "Tax Free" toggle/checkbox is set to true, explicitly reset the tax_amount or tax_rate value to 0 or null, and dynamically update the total calculations.
+
+2. Address Book to Document Auto-fill (Routing/UI)
+
+Update the "Create Offer/Document" button inside the Addressbook/Customer details page.
+
+It must pass the selected company_id (via URL search params like ?companyId=123 or state) to the document creation route (/documents/new). The document form must automatically read this parameter, fetch the company details, and pre-fill the customer information fields.
+
+3. Global Decimal Settings for Prices (Database & UI)
+
+Backend: Create a Settings table in Drizzle (or a global configuration file) to store a price_decimals value (either 2 or 3). Create an API endpoint to update/fetch this.
+
+Frontend: Create a "Settings" menu UI. Update all price input fields across the app to format and accept numeric entries strictly up to the configured decimal places (2 or 3). Update Zod validation schemas accordingly.
+
+4. Customer Schema Update (Fax & Corporate Email Logic)
+
+Backend: Add an optional fax column (varchar) to the Customers table in Drizzle.
+
+Frontend: Add the "Fax" input to the customer creation/edit form (make it optional). Implement UI logic: If the customer type is selected as "Corporate", hide the primary Email field from the display views (as requested), but keep it accessible for Individual users.
+
+5. Convert Estimates to Proforma (Workflow Logic)
+
+Add a "Convert to Proforma" action button on the Estimate details view.
+
+When clicked, do not save immediately. Instead, redirect the user to the document creation/edit page (/documents/new or equivalent) and pre-fill the form with all the data from the Estimate. This allows the user to review, edit, and fill in missing data before officially saving it as a Proforma.
+
+6. Pipeline "Proposal Prepared" Automation (Backend Logic)
+
+Add a new column/status to the Pipeline (Kanban) called "Proposal Prepared".
+
+Implement business logic in the Express API: When a user creates a new Proforma or Invoice directly (meaning it was NOT generated from an existing Estimate), automatically generate a corresponding card in the Pipeline under the "Proposal Prepared" stage.
+
+7. Drag and Drop for Pipeline (Frontend)
+
+Implement Drag and Drop functionality for the Pipeline cards using a robust React library like @hello-pangea/dnd or dnd-kit.
+
+When a user drags a card and drops it into a different status column, trigger an Express API PATCH request via TanStack Query to update the card's status in the Drizzle database and seamlessly update the UI.
+
+8. Menu Navigation Update
+
+Simply rename the text of the "New Document" link in the main sidebar/navigation menu to "Invoice".

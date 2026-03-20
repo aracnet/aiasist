@@ -43,7 +43,7 @@ function navItems(role?: string) {
     { title: "Dashboard",     url: "/",             icon: LayoutDashboard },
     ...(isOwnerOrSales ? [
       { title: "Documents",     url: "/quotes",        icon: FileText },
-      { title: "New Document",  url: "/quotes/new",    icon: Plus },
+      { title: "Invoice",       url: "/quotes/new",    icon: Plus },
       { title: "Estimates",     url: "/estimates",     icon: Calculator },
       { title: "Pipeline",      url: "/pipeline",      icon: GitBranch },
       { title: "Notes",         url: "/notes",         icon: StickyNote },

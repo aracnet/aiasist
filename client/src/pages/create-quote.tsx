@@ -220,6 +220,57 @@ export default function CreateQuote() {
   }, [customerId]);
 
   useEffect(() => {
+    if (editId) return;
+    const params = new URLSearchParams(window.location.search);
+    const urlCustomerId = params.get("customerId");
+    const urlFromEstimate = params.get("fromEstimate");
+
+    if (urlFromEstimate) {
+      fetch(`/api/estimates/${urlFromEstimate}`, { credentials: "include" })
+        .then(r => r.json())
+        .then(estimate => {
+          if (!estimate || estimate.error) return;
+          setClientName(estimate.clientName || "");
+          setBillTo(estimate.billTo || { name: estimate.clientName });
+          if (estimate.items && Array.isArray(estimate.items) && estimate.items.length > 0) {
+            setItems(estimate.items.map((item: any) => ({
+              description: item.description || "",
+              quantity: Number(item.qty || item.quantity || 1),
+              unitPrice: Number(item.price || item.unitPrice || 0),
+              unit: item.unit || "Adet",
+              discount: 0,
+              discountType: "percent" as const,
+              taxRate: Number(item.taxRate || 0),
+              taxLabel: item.taxLabel || "Tax Free",
+            })));
+          }
+        })
+        .catch(() => {});
+    } else if (urlCustomerId) {
+      fetch(`/api/customers/${urlCustomerId}`, { credentials: "include" })
+        .then(r => r.json())
+        .then(c => {
+          if (!c || c.error) return;
+          setCustomerId(c.id);
+          setClientName(c.name);
+          setClientEmail(c.email || "");
+          setClientPhone(c.phone || "");
+          setBillTo({
+            name: c.name,
+            contactPerson: c.contactPerson || undefined,
+            address: c.address || undefined,
+            city: c.city || undefined,
+            country: c.country || undefined,
+            postalCode: c.postalCode || undefined,
+            phone: c.phone || undefined,
+            email: c.email || undefined,
+          });
+        })
+        .catch(() => {});
+    }
+  }, [editId]);
+
+  useEffect(() => {
     if (!existingQuote) return;
     const q = existingQuote;
     setQuoteType(q.type || "proforma");
@@ -584,8 +635,9 @@ export default function CreateQuote() {
                           <Label className="text-xs">Tax</Label>
                           <Select value={item.taxLabel || "KDV %18"} onValueChange={v => {
                             const opt = TAX_OPTIONS.find(t => t.label === v);
-                            updateItem(index, "taxRate", opt?.rate || 0);
-                            updateItem(index, "taxLabel", v);
+                            const updated2 = [...items];
+                            updated2[index] = { ...updated2[index], taxRate: opt?.rate ?? 0, taxLabel: v };
+                            setItems(updated2);
                           }}>
                             <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                             <SelectContent>

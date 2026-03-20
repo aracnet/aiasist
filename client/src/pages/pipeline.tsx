@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Pencil, Trash2, DollarSign, GitBranch, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Pencil, Trash2, DollarSign, GitBranch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { PipelineStage, PipelineDeal, Customer } from "@shared/schema";
@@ -41,18 +42,17 @@ const emptyForm = (): DealFormState => ({
   title: "", value: "", currency: "TRY", stageId: "", customerId: "", contactName: "", expectedCloseDate: "", notes: "",
 });
 
-function DealCard({ deal, stages, onEdit, onDelete, onMoveLeft, onMoveRight, stageIdx, stageCount }: {
+function DealCard({ deal, onEdit, onDelete, isDragging }: {
   deal: PipelineDeal;
-  stages: PipelineStage[];
   onEdit: (d: PipelineDeal) => void;
   onDelete: (id: number) => void;
-  onMoveLeft: () => void;
-  onMoveRight: () => void;
-  stageIdx: number;
-  stageCount: number;
+  isDragging?: boolean;
 }) {
   return (
-    <div className="bg-background rounded-lg border shadow-sm p-3 group" data-testid={`card-deal-${deal.id}`}>
+    <div
+      className={`bg-background rounded-lg border shadow-sm p-3 group select-none ${isDragging ? "shadow-lg ring-2 ring-primary/30" : ""}`}
+      data-testid={`card-deal-${deal.id}`}
+    >
       <div className="flex items-start justify-between gap-2">
         <p className="font-medium text-sm leading-snug flex-1" data-testid={`text-deal-title-${deal.id}`}>{deal.title}</p>
         <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -87,14 +87,6 @@ function DealCard({ deal, stages, onEdit, onDelete, onMoveLeft, onMoveRight, sta
       {deal.expectedCloseDate && (
         <p className="text-xs text-muted-foreground mt-0.5">Close: {new Date(deal.expectedCloseDate).toLocaleDateString()}</p>
       )}
-      <div className="flex gap-1 mt-2 pt-2 border-t">
-        <Button variant="ghost" size="icon" className="h-6 w-6" disabled={stageIdx === 0} onClick={onMoveLeft} data-testid={`button-move-left-${deal.id}`}>
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </Button>
-        <Button variant="ghost" size="icon" className="h-6 w-6" disabled={stageIdx === stageCount - 1} onClick={onMoveRight} data-testid={`button-move-right-${deal.id}`}>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </Button>
-      </div>
     </div>
   );
 }
@@ -124,12 +116,13 @@ export default function PipelinePage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/pipeline/deals"] }),
   });
 
-  const moveDeal = (deal: PipelineDeal, direction: "left" | "right") => {
-    const stageOrder = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
-    const currentIdx = stageOrder.findIndex(s => s.id === deal.stageId);
-    const newIdx = direction === "left" ? currentIdx - 1 : currentIdx + 1;
-    if (newIdx < 0 || newIdx >= stageOrder.length) return;
-    updateMutation.mutate({ id: deal.id, data: { stageId: stageOrder[newIdx].id } });
+  const handleDragEnd = (result: DropResult) => {
+    if (!result.destination) return;
+    const destStageId = parseInt(result.destination.droppableId);
+    const dealId = parseInt(result.draggableId);
+    const deal = deals.find(d => d.id === dealId);
+    if (!deal || deal.stageId === destStageId) return;
+    updateMutation.mutate({ id: dealId, data: { stageId: destStageId } });
   };
 
   const openCreate = (stageId?: number) => {
@@ -203,53 +196,69 @@ export default function PipelinePage() {
           <p>No pipeline stages configured</p>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto pb-4 items-start">
-          {sortedStages.map((stage, stageIdx) => {
-            const stageDeals = deals.filter(d => d.stageId === stage.id).sort((a, b) => a.sortOrder - b.sortOrder);
-            const stageValue = stageDeals.reduce((s, d) => s + Number(d.value || 0), 0);
-            const colorClass = STAGE_COLORS[stage.color] || "bg-slate-400";
-            return (
-              <div key={stage.id} className="flex-shrink-0 w-64" data-testid={`column-stage-${stage.id}`}>
-                <div className="bg-muted/50 rounded-xl border">
-                  <div className="p-3 flex items-center gap-2">
-                    <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${colorClass}`} />
-                    <span className="font-semibold text-sm flex-1 truncate" data-testid={`text-stage-name-${stage.id}`}>{stage.name}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{stageDeals.length}</span>
-                  </div>
-                  {stageValue > 0 && (
-                    <div className="px-3 pb-2 -mt-1">
-                      <span className="text-xs font-medium text-primary tabular-nums">{stageValue.toLocaleString()} TRY</span>
+        <DragDropContext onDragEnd={handleDragEnd}>
+          <div className="flex gap-4 overflow-x-auto pb-4 items-start">
+            {sortedStages.map((stage) => {
+              const stageDeals = deals.filter(d => d.stageId === stage.id).sort((a, b) => a.sortOrder - b.sortOrder);
+              const stageValue = stageDeals.reduce((s, d) => s + Number(d.value || 0), 0);
+              const colorClass = STAGE_COLORS[stage.color] || "bg-slate-400";
+              return (
+                <div key={stage.id} className="flex-shrink-0 w-64" data-testid={`column-stage-${stage.id}`}>
+                  <div className="bg-muted/50 rounded-xl border">
+                    <div className="p-3 flex items-center gap-2">
+                      <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${colorClass}`} />
+                      <span className="font-semibold text-sm flex-1 truncate" data-testid={`text-stage-name-${stage.id}`}>{stage.name}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{stageDeals.length}</span>
                     </div>
-                  )}
-                  <div className="px-2 pb-2 space-y-2 min-h-[60px]">
-                    {stageDeals.map(deal => (
-                      <DealCard
-                        key={deal.id}
-                        deal={deal}
-                        stages={sortedStages}
-                        onEdit={openEdit}
-                        onDelete={id => deleteMutation.mutate(id)}
-                        onMoveLeft={() => moveDeal(deal, "left")}
-                        onMoveRight={() => moveDeal(deal, "right")}
-                        stageIdx={stageIdx}
-                        stageCount={sortedStages.length}
-                      />
-                    ))}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-full h-8 text-xs text-muted-foreground border border-dashed hover:border-primary/40"
-                      onClick={() => openCreate(stage.id)}
-                      data-testid={`button-add-deal-${stage.id}`}
-                    >
-                      <Plus className="w-3 h-3 mr-1" /> Add deal
-                    </Button>
+                    {stageValue > 0 && (
+                      <div className="px-3 pb-2 -mt-1">
+                        <span className="text-xs font-medium text-primary tabular-nums">{stageValue.toLocaleString()} TRY</span>
+                      </div>
+                    )}
+                    <Droppable droppableId={String(stage.id)}>
+                      {(provided, snapshot) => (
+                        <div
+                          ref={provided.innerRef}
+                          {...provided.droppableProps}
+                          className={`px-2 pb-2 space-y-2 min-h-[60px] transition-colors rounded-b-xl ${snapshot.isDraggingOver ? "bg-primary/5" : ""}`}
+                        >
+                          {stageDeals.map((deal, index) => (
+                            <Draggable key={deal.id} draggableId={String(deal.id)} index={index}>
+                              {(dragProvided, dragSnapshot) => (
+                                <div
+                                  ref={dragProvided.innerRef}
+                                  {...dragProvided.draggableProps}
+                                  {...dragProvided.dragHandleProps}
+                                >
+                                  <DealCard
+                                    deal={deal}
+                                    onEdit={openEdit}
+                                    onDelete={id => deleteMutation.mutate(id)}
+                                    isDragging={dragSnapshot.isDragging}
+                                  />
+                                </div>
+                              )}
+                            </Draggable>
+                          ))}
+                          {provided.placeholder}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="w-full h-8 text-xs text-muted-foreground border border-dashed hover:border-primary/40"
+                            onClick={() => openCreate(stage.id)}
+                            data-testid={`button-add-deal-${stage.id}`}
+                          >
+                            <Plus className="w-3 h-3 mr-1" /> Add deal
+                          </Button>
+                        </div>
+                      )}
+                    </Droppable>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </DragDropContext>
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

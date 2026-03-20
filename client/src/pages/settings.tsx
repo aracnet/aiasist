@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash } from "lucide-react";
 import type { AppSettings, CompanyProfile } from "@shared/schema";
 
 export default function Settings() {
@@ -20,6 +20,7 @@ export default function Settings() {
   const [defaultCurrency, setDefaultCurrency] = useState("TRY");
   const [customerTags, setCustomerTags] = useState<string[]>([]);
   const [productTags, setProductTags] = useState<string[]>([]);
+  const [priceDecimals, setPriceDecimals] = useState(2);
   const [newTaxType, setNewTaxType] = useState("");
   const [newTag, setNewTag] = useState("");
   const [newProductTag, setNewProductTag] = useState("");
@@ -49,6 +50,7 @@ export default function Settings() {
       setDefaultCurrency(settings.defaultCurrency || "TRY");
       setCustomerTags(settings.customerTags || []);
       setProductTags(settings.productTags || []);
+      setPriceDecimals((settings as any).priceDecimals ?? 2);
     }
   }, [settings]);
 
@@ -74,6 +76,7 @@ export default function Settings() {
         defaultCurrency,
         customerTags,
         productTags,
+        priceDecimals,
       });
     },
     onSuccess: () => {
@@ -329,6 +332,29 @@ export default function Settings() {
                   <SelectItem value="USD">USD - US Dollar</SelectItem>
                   <SelectItem value="EUR">EUR - Euro</SelectItem>
                   <SelectItem value="GBP">GBP - British Pound</SelectItem>
+                </SelectContent>
+              </Select>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Hash className="w-5 h-5" />
+                Price Decimal Places
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground mb-3">Number of decimal places shown for prices in documents and line items.</p>
+              <Select value={String(priceDecimals)} onValueChange={v => setPriceDecimals(parseInt(v))}>
+                <SelectTrigger className="w-48" data-testid="select-price-decimals">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0">0 — No decimals (e.g. 1,250)</SelectItem>
+                  <SelectItem value="2">2 — Standard (e.g. 1,250.00)</SelectItem>
+                  <SelectItem value="3">3 — Extended (e.g. 1,250.000)</SelectItem>
+                  <SelectItem value="4">4 — Precise (e.g. 1,250.0000)</SelectItem>
                 </SelectContent>
               </Select>
             </CardContent>

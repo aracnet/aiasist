@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Edit, Trash2, Copy, Check, ExternalLink, Calculator } from "lucide-react";
+import { ArrowLeft, Edit, Trash2, Copy, Check, ExternalLink, Calculator, FileText } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Estimate, EstimateItem } from "@shared/schema";
@@ -86,6 +86,10 @@ export default function EstimateDetailPage() {
           </Select>
           <Button variant="outline" size="icon" className="h-8 w-8" onClick={copyLink} title="Copy public link" data-testid="button-copy-public-link">
             {linkCopied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
+          </Button>
+          <Button variant="outline" size="sm" className="h-8 text-xs gap-1" onClick={() => navigate(`/quotes/new?fromEstimate=${id}`)} data-testid="button-convert-to-proforma">
+            <FileText className="w-3.5 h-3.5" />
+            Convert to Proforma
           </Button>
           <Link href={`/estimates/${id}/edit`}>
             <Button variant="outline" size="icon" className="h-8 w-8" data-testid="button-edit-estimate">
