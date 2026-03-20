@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Textarea } from "@/components/ui/textarea";
 import { User, Save, Lock, Mail, Eye, EyeOff, Send } from "lucide-react";
 
 export default function Profile() {
@@ -27,6 +28,7 @@ export default function Profile() {
   const [smtpUser, setSmtpUser] = useState("");
   const [smtpPass, setSmtpPass] = useState("");
   const [smtpFrom, setSmtpFrom] = useState("");
+  const [emailSignature, setEmailSignature] = useState("");
   const [showSmtpPass, setShowSmtpPass] = useState(false);
   const [smtpPassSet, setSmtpPassSet] = useState(false);
 
@@ -43,6 +45,7 @@ export default function Profile() {
     smtpUser: string;
     smtpFrom: string;
     smtpPassSet: boolean;
+    emailSignature: string;
   }>({
     queryKey: ["/api/profile/smtp"],
   });
@@ -54,6 +57,7 @@ export default function Profile() {
       setSmtpUser(smtpData.smtpUser || "");
       setSmtpFrom(smtpData.smtpFrom || "");
       setSmtpPassSet(smtpData.smtpPassSet);
+      setEmailSignature(smtpData.emailSignature || "");
     }
   }, [smtpData]);
 
@@ -136,6 +140,7 @@ export default function Profile() {
       smtpPort: parseInt(smtpPort) || 587,
       smtpUser: smtpUser.trim(),
       smtpFrom: smtpFrom.trim(),
+      emailSignature: emailSignature,
     };
     if (smtpPass) data.smtpPass = smtpPass;
     smtpMutation.mutate(data);
@@ -289,6 +294,17 @@ export default function Profile() {
                   onChange={e => setSmtpFrom(e.target.value)}
                   placeholder="Your Name or Company"
                   data-testid="input-smtp-from"
+                />
+              </div>
+              <div>
+                <Label>Email Signature (optional)</Label>
+                <p className="text-xs text-muted-foreground mb-1">Appended to every email you send. Supports plain text or simple HTML.</p>
+                <Textarea
+                  value={emailSignature}
+                  onChange={e => setEmailSignature(e.target.value)}
+                  placeholder={"Best regards,\nYour Name\nYour Title | Company\nphone@email.com"}
+                  rows={5}
+                  data-testid="textarea-email-signature"
                 />
               </div>
               <div className="flex gap-2 flex-wrap">

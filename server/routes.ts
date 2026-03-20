@@ -1346,6 +1346,7 @@ export async function registerRoutes(
         smtpUser: user.smtpUser || "",
         smtpFrom: user.smtpFrom || "",
         smtpPassSet: !!(user.smtpPass),
+        emailSignature: user.emailSignature || "",
       });
     } catch (e: any) {
       res.status(500).json({ error: "Failed to get SMTP settings" });
@@ -1354,7 +1355,7 @@ export async function registerRoutes(
 
   app.patch("/api/profile/smtp", requireAuth, async (req, res) => {
     try {
-      const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom } = req.body;
+      const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, emailSignature } = req.body;
       const user = await storage.getUserById(req.session.userId!);
       if (!user) return res.status(404).json({ error: "User not found" });
       const updates: any = {
@@ -1362,6 +1363,7 @@ export async function registerRoutes(
         smtpPort: smtpPort ? Number(smtpPort) : null,
         smtpUser: smtpUser || null,
         smtpFrom: smtpFrom || null,
+        emailSignature: emailSignature || null,
       };
       if (smtpPass) updates.smtpPass = smtpPass;
       await storage.updateUser(req.session.userId!, updates);

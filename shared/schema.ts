@@ -15,6 +15,7 @@ export const users = pgTable("users", {
   smtpUser: varchar("smtp_user", { length: 255 }),
   smtpPass: text("smtp_pass"),
   smtpFrom: varchar("smtp_from", { length: 255 }),
+  emailSignature: text("email_signature"),
 });
 
 export const appSettings = pgTable("app_settings", {
