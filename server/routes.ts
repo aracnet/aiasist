@@ -1416,7 +1416,33 @@ export async function registerRoutes(
         bankAccount = defaultBank ?? null;
       }
 
-      const pdfBuffer = await generateQuotePdf(quote, companyProfile ?? null, bankAccount ?? null);
+      // Enrich billTo from customer record when address fields are missing
+      let pdfQuote = quote;
+      if (quote.customerId) {
+        const customer = await storage.getCustomer(quote.customerId);
+        if (customer) {
+          const existingBillTo = (quote.billTo as any) || {};
+          const enrichedBillTo = {
+            name: existingBillTo.name || customer.name || "",
+            contactPerson: existingBillTo.contactPerson || customer.contactPerson || "",
+            address: existingBillTo.address || customer.address || "",
+            city: existingBillTo.city || customer.city || "",
+            country: existingBillTo.country || customer.country || "",
+            postalCode: existingBillTo.postalCode || customer.postalCode || "",
+            phone: existingBillTo.phone || customer.phone || "",
+            email: existingBillTo.email || customer.email || "",
+          };
+          pdfQuote = { ...quote, billTo: enrichedBillTo };
+        }
+      } else if (quote.clientName) {
+        // No customerId — at least ensure name is populated
+        const existingBillTo = (quote.billTo as any) || {};
+        if (!existingBillTo.name) {
+          pdfQuote = { ...quote, billTo: { ...existingBillTo, name: quote.clientName } };
+        }
+      }
+
+      const pdfBuffer = await generateQuotePdf(pdfQuote, companyProfile ?? null, bankAccount ?? null);
       const docNum = quote.docNumber || `doc-${quote.id}`;
       const pdfFilename = `${docNum.replace(/[^a-zA-Z0-9-_]/g, "_")}.pdf`;
 

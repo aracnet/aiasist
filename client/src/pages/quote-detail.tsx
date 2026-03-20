@@ -14,7 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Download, Trash2, Copy, Eye, Clock,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, Link2Off,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MailOpen, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, Link2Off,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
@@ -395,6 +395,29 @@ export default function QuoteDetail() {
 
   const sendEmail = () => openEmailDialog(quote);
 
+  const openEmailInApp = () => {
+    const subject = encodeURIComponent(`${quoteTypeLabel} ${docNum} — ${quote.clientName}`);
+    const bodyLines = [
+      `Dear ${quote.clientName},`,
+      ``,
+      `Please find your ${quoteTypeLabel.toLowerCase()} details below:`,
+      ``,
+      `Document No: ${docNum}`,
+      `Amount: ${totalStr} ${quote.currency}`,
+      ...(quote.paymentTerms ? [`Payment Terms: ${quote.paymentTerms}`] : []),
+      ...(quote.deliveryTerms && quote.deliveryTerms !== "none" ? [`Delivery Terms: ${quote.deliveryTerms}`] : []),
+      ...(quote.deliveryDate ? [`Delivery Date: ${quote.deliveryDate}`] : []),
+      ``,
+      `View & approve online:`,
+      publicUrl,
+      ``,
+      `Kind regards,`,
+      companyName,
+    ];
+    const to = encodeURIComponent(quote.clientEmail || "");
+    window.location.href = `mailto:${to}?subject=${subject}&body=${encodeURIComponent(bodyLines.join("\n"))}`;
+  };
+
   const copyLink = () => {
     navigator.clipboard.writeText(publicUrl);
     toast({ title: "Link copied to clipboard" });
@@ -477,6 +500,10 @@ export default function QuoteDetail() {
         <Button size="sm" variant="outline" onClick={sendEmail} data-testid="button-email">
           <Mail className="w-4 h-4 mr-1" />
           Email
+        </Button>
+        <Button size="sm" variant="outline" onClick={openEmailInApp} data-testid="button-email-in-app">
+          <MailOpen className="w-4 h-4 mr-1" />
+          Email in App
         </Button>
         <Button size="sm" variant="outline" onClick={shareWhatsApp} data-testid="button-whatsapp">
           <SiWhatsapp className="w-4 h-4 mr-1" />
