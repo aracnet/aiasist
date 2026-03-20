@@ -42,9 +42,9 @@ function navItems(role?: string) {
   const items = [
     { title: "Dashboard",     url: "/",             icon: LayoutDashboard },
     ...(isOwnerOrSales ? [
+      { title: "Estimates",     url: "/estimates",     icon: Calculator },
       { title: "Documents",     url: "/quotes",        icon: FileText },
       { title: "Invoice",       url: "/quotes/new",    icon: Plus },
-      { title: "Estimates",     url: "/estimates",     icon: Calculator },
       { title: "Pipeline",      url: "/pipeline",      icon: GitBranch },
       { title: "Notes",         url: "/notes",         icon: StickyNote },
       { title: "Calendar",      url: "/calendar",      icon: CalendarDays },

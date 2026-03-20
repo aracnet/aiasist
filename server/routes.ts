@@ -433,6 +433,16 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/customers/document-counts", requireAuth, async (_req, res) => {
+    try {
+      const counts = await storage.getCustomerDocumentCounts();
+      res.json(counts);
+    } catch (error) {
+      console.error("Error getting customer document counts:", error);
+      res.status(500).json({ error: "Failed to get document counts" });
+    }
+  });
+
   app.post("/api/customers", async (req, res) => {
     try {
       const parsed = insertCustomerSchema.safeParse(req.body);
@@ -1366,7 +1376,7 @@ export async function registerRoutes(
   app.post("/api/quotes/:id/send-email", requireAuth, async (req, res) => {
     try {
       const quoteId = parseInt(req.params.id);
-      const { recipientEmail, subject, htmlBody } = req.body;
+      const { recipientEmail, subject, htmlBody, bcc } = req.body;
       if (!recipientEmail || !subject || !htmlBody) {
         return res.status(400).json({ error: "recipientEmail, subject, and htmlBody are required" });
       }
@@ -1397,6 +1407,7 @@ export async function registerRoutes(
         htmlBody,
         pdfBuffer,
         pdfFilename,
+        ...(bcc ? { bcc } : {}),
       });
 
       await storage.createAuditLog(

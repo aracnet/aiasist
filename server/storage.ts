@@ -117,6 +117,8 @@ export interface IStorage {
   updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined>;
   deleteEstimate(id: number): Promise<void>;
 
+  getCustomerDocumentCounts(): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]>;
+
   getAllPipelineStages(): Promise<PipelineStage[]>;
   getAllPipelineDeals(): Promise<PipelineDeal[]>;
   createPipelineDeal(data: InsertPipelineDeal): Promise<PipelineDeal>;
@@ -568,6 +570,36 @@ export class DatabaseStorage implements IStorage {
 
   async deleteEstimate(id: number): Promise<void> {
     await db.delete(estimates).where(eq(estimates.id, id));
+  }
+
+  async getCustomerDocumentCounts(): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]> {
+    const result = await pool.query(`
+      SELECT
+        customer_id AS "customerId",
+        SUM(est_count) AS estimates,
+        SUM(proforma_count) AS proformas,
+        SUM(invoice_count) AS invoices
+      FROM (
+        SELECT customer_id, COUNT(*) AS est_count, 0 AS proforma_count, 0 AS invoice_count
+        FROM estimates
+        WHERE customer_id IS NOT NULL
+        GROUP BY customer_id
+        UNION ALL
+        SELECT customer_id, 0 AS est_count,
+          COUNT(CASE WHEN type = 'proforma' THEN 1 END) AS proforma_count,
+          COUNT(CASE WHEN type = 'invoice' THEN 1 END) AS invoice_count
+        FROM quotes
+        WHERE customer_id IS NOT NULL
+        GROUP BY customer_id
+      ) sub
+      GROUP BY customer_id
+    `);
+    return result.rows.map((r: any) => ({
+      customerId: Number(r.customerId),
+      estimates: Number(r.estimates),
+      proformas: Number(r.proformas),
+      invoices: Number(r.invoices),
+    }));
   }
 
   async getAllPipelineStages(): Promise<PipelineStage[]> {

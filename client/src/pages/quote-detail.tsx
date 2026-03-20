@@ -66,9 +66,13 @@ export default function QuoteDetail() {
   const [commentSearch, setCommentSearch] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
-  const [emailRecipient, setEmailRecipient] = useState("");
+  const [emailRecipients, setEmailRecipients] = useState<string[]>([]);
+  const [emailRecipientInput, setEmailRecipientInput] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailDraftLoading, setEmailDraftLoading] = useState(false);
+  const [emailBcc, setEmailBcc] = useState("");
+  const [emailContactPersons, setEmailContactPersons] = useState<{ id: number; name: string; email: string }[]>([]);
+  const [emailCustomerType, setEmailCustomerType] = useState<string>("individual");
   const recognitionRef = useRef<any>(null);
 
   const emailEditor = useEditor({
@@ -115,6 +119,10 @@ export default function QuoteDetail() {
 
   const { data: profile } = useQuery<CompanyProfile | null>({
     queryKey: ["/api/profile"],
+  });
+
+  const { data: currentUser } = useQuery<{ id: number; email: string; name: string }>({
+    queryKey: ["/api/auth/me"],
   });
 
   const updateMutation = useMutation({
@@ -195,8 +203,8 @@ export default function QuoteDetail() {
   });
 
   const sendEmailMutation = useMutation({
-    mutationFn: async ({ recipientEmail, subject, htmlBody }: { recipientEmail: string; subject: string; htmlBody: string }) => {
-      const res = await apiRequest("POST", `/api/quotes/${id}/send-email`, { recipientEmail, subject, htmlBody });
+    mutationFn: async ({ recipientEmail, subject, htmlBody, bcc }: { recipientEmail: string; subject: string; htmlBody: string; bcc?: string }) => {
+      const res = await apiRequest("POST", `/api/quotes/${id}/send-email`, { recipientEmail, subject, htmlBody, ...(bcc ? { bcc } : {}) });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Failed to send email");
@@ -205,7 +213,7 @@ export default function QuoteDetail() {
     },
     onSuccess: () => {
       setEmailDialogOpen(false);
-      toast({ title: "Email sent successfully", description: `PDF attached and sent to ${emailRecipient}` });
+      toast({ title: "Email sent successfully", description: `PDF attached and sent to ${emailRecipients.join(", ")}` });
     },
     onError: (err: Error) => {
       toast({ title: "Failed to send email", description: err.message, variant: "destructive" });
@@ -215,8 +223,40 @@ export default function QuoteDetail() {
   const openEmailDialog = useCallback(async (q: Quote) => {
     const quoteTypeLabel = q.type === "invoice" ? "Invoice" : "Proforma Invoice";
     const docNum = q.docNumber || `#${q.id}`;
-    setEmailRecipient(q.clientEmail || "");
     setEmailSubject(`${quoteTypeLabel} ${docNum} — ${q.clientName}`);
+    setEmailBcc(currentUser?.email || "");
+    setEmailRecipientInput("");
+    setEmailContactPersons([]);
+
+    if (q.customerId) {
+      try {
+        const custRes = await fetch(`/api/customers/${q.customerId}`, { credentials: "include" });
+        if (custRes.ok) {
+          const cust = await custRes.json();
+          setEmailCustomerType(cust.type);
+          if (cust.type === "corporate") {
+            setEmailRecipients([]);
+            const cpRes = await fetch(`/api/customers/${q.customerId}/contacts`, { credentials: "include" });
+            if (cpRes.ok) {
+              const contacts: any[] = await cpRes.json();
+              setEmailContactPersons(contacts.filter(c => c.email).map(c => ({ id: c.id, name: c.name, email: c.email })));
+            }
+          } else {
+            setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+          }
+        } else {
+          setEmailCustomerType("individual");
+          setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+        }
+      } catch {
+        setEmailCustomerType("individual");
+        setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+      }
+    } else {
+      setEmailCustomerType("individual");
+      setEmailRecipients(q.clientEmail ? [q.clientEmail] : []);
+    }
+
     setEmailDialogOpen(true);
     if (!emailEditor) return;
     emailEditor.commands.setContent("<p>Loading draft...</p>");
@@ -240,7 +280,7 @@ export default function QuoteDetail() {
     } finally {
       setEmailDraftLoading(false);
     }
-  }, [id, emailEditor]);
+  }, [id, emailEditor, currentUser]);
 
   const toggleVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -714,12 +754,68 @@ export default function QuoteDetail() {
           <div className="space-y-3">
             <div>
               <Label>To</Label>
+              {emailCustomerType === "corporate" && emailContactPersons.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="text-xs text-muted-foreground">Contact persons — click to add:</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {emailContactPersons.map(cp => {
+                      const selected = emailRecipients.includes(cp.email);
+                      return (
+                        <button
+                          key={cp.id}
+                          type="button"
+                          onClick={() => {
+                            setEmailRecipients(prev =>
+                              selected ? prev.filter(e => e !== cp.email) : [...prev, cp.email]
+                            );
+                          }}
+                          className={`flex items-center gap-1 text-xs px-2 py-1 rounded-full border transition-colors ${
+                            selected
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-muted/40 text-foreground border-border hover:bg-muted"
+                          }`}
+                          data-testid={`chip-contact-${cp.id}`}
+                        >
+                          <Mail className="w-3 h-3" />
+                          {cp.name} &lt;{cp.email}&gt;
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {emailRecipients.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 p-2 border rounded-md bg-muted/20">
+                      {emailRecipients.map(email => (
+                        <span key={email} className="flex items-center gap-1 text-xs bg-primary/10 text-primary rounded-full px-2 py-0.5">
+                          {email}
+                          <button type="button" onClick={() => setEmailRecipients(prev => prev.filter(e => e !== email))}>
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <Input
+                  type="email"
+                  value={emailRecipients[0] || emailRecipientInput}
+                  onChange={e => {
+                    setEmailRecipientInput(e.target.value);
+                    setEmailRecipients(e.target.value ? [e.target.value] : []);
+                  }}
+                  placeholder="recipient@example.com"
+                  data-testid="input-email-recipient"
+                />
+              )}
+            </div>
+            <div>
+              <Label>BCC (yourself)</Label>
               <Input
                 type="email"
-                value={emailRecipient}
-                onChange={e => setEmailRecipient(e.target.value)}
-                placeholder="recipient@example.com"
-                data-testid="input-email-recipient"
+                value={emailBcc}
+                onChange={e => setEmailBcc(e.target.value)}
+                placeholder="your@email.com"
+                data-testid="input-email-bcc"
               />
             </div>
             <div>
@@ -806,13 +902,15 @@ export default function QuoteDetail() {
             <Button
               onClick={() => {
                 if (!emailEditor) return;
+                const recipientEmail = emailRecipients.join(", ");
                 sendEmailMutation.mutate({
-                  recipientEmail: emailRecipient,
+                  recipientEmail,
                   subject: emailSubject,
                   htmlBody: emailEditor.getHTML(),
+                  ...(emailBcc ? { bcc: emailBcc } : {}),
                 });
               }}
-              disabled={!emailRecipient || !emailSubject || sendEmailMutation.isPending}
+              disabled={emailRecipients.length === 0 || !emailSubject || sendEmailMutation.isPending}
               data-testid="button-email-send"
             >
               {sendEmailMutation.isPending ? (

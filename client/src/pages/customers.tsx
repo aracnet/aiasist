@@ -525,6 +525,18 @@ export default function Customers() {
     queryKey: ["/api/customers"],
   });
 
+  const { data: docCounts = [] } = useQuery<{ customerId: number; estimates: number; proformas: number; invoices: number }[]>({
+    queryKey: ["/api/customers/document-counts"],
+  });
+
+  const docCountMap = useMemo(() => {
+    const map: Record<number, { estimates: number; proformas: number; invoices: number }> = {};
+    for (const row of docCounts) {
+      map[row.customerId] = { estimates: row.estimates, proformas: row.proformas, invoices: row.invoices };
+    }
+    return map;
+  }, [docCounts]);
+
   const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
   const availableTags = settings?.customerTags || [];
 
@@ -697,6 +709,31 @@ export default function Customers() {
                     {customer.address && (
                       <p className="text-xs text-muted-foreground mt-1">{[customer.address, customer.city, customer.country].filter(Boolean).join(", ")}</p>
                     )}
+                    {(() => {
+                      const counts = docCountMap[customer.id];
+                      if (!counts) return null;
+                      const total = counts.estimates + counts.proformas + counts.invoices;
+                      if (total === 0) return null;
+                      return (
+                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap" data-testid={`doc-counts-${customer.id}`}>
+                          {counts.estimates > 0 && (
+                            <Badge variant="outline" className="text-xs px-1.5 py-0 h-5">
+                              Est: {counts.estimates}
+                            </Badge>
+                          )}
+                          {counts.proformas > 0 && (
+                            <Badge variant="outline" className="text-xs px-1.5 py-0 h-5">
+                              Pro: {counts.proformas}
+                            </Badge>
+                          )}
+                          {counts.invoices > 0 && (
+                            <Badge variant="outline" className="text-xs px-1.5 py-0 h-5">
+                              Inv: {counts.invoices}
+                            </Badge>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="flex items-center gap-2 mt-1">
                       {customer.website && (
                         <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary" onClick={e => e.stopPropagation()}>

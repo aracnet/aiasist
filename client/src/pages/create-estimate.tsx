@@ -37,7 +37,6 @@ export default function CreateEstimatePage() {
 
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
-  const [clientEmail, setClientEmail] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [customerId, setCustomerId] = useState<string>("");
   const [currency, setCurrency] = useState("TRY");
@@ -49,7 +48,6 @@ export default function CreateEstimatePage() {
     if (existing) {
       setTitle(existing.title);
       setClientName(existing.clientName);
-      setClientEmail(existing.clientEmail || "");
       setClientPhone(existing.clientPhone || "");
       setCustomerId(existing.customerId ? String(existing.customerId) : "");
       setCurrency(existing.currency);
@@ -91,7 +89,7 @@ export default function CreateEstimatePage() {
     }
     const validItems = items.filter(i => i.name.trim());
     const payload = {
-      title, clientName, clientEmail: clientEmail || null, clientPhone: clientPhone || null,
+      title, clientName, clientPhone: clientPhone || null,
       customerId: customerId ? parseInt(customerId) : null,
       items: validItems, currency, validUntil: validUntil || null, notes: notes || null,
     };
@@ -112,7 +110,6 @@ export default function CreateEstimatePage() {
       const c = customers.find(c => c.id === parseInt(val));
       if (c) {
         setClientName(c.name);
-        setClientEmail(c.email || "");
         setClientPhone(c.phone || "");
       }
     }
@@ -167,14 +164,10 @@ export default function CreateEstimatePage() {
                 </Select>
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="est-client">Client Name *</Label>
                 <Input id="est-client" value={clientName} onChange={e => setClientName(e.target.value)} placeholder="Client name" required data-testid="input-estimate-client" />
-              </div>
-              <div>
-                <Label htmlFor="est-email">Email</Label>
-                <Input id="est-email" type="email" value={clientEmail} onChange={e => setClientEmail(e.target.value)} placeholder="email@example.com" data-testid="input-estimate-email" />
               </div>
               <div>
                 <Label htmlFor="est-phone">Phone</Label>

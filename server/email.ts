@@ -2,11 +2,12 @@ import nodemailer from "nodemailer";
 import type { User } from "@shared/schema";
 
 export interface SendEmailOptions {
-  recipientEmail: string;
+  recipientEmail: string | string[];
   subject: string;
   htmlBody: string;
   pdfBuffer: Buffer;
   pdfFilename: string;
+  bcc?: string;
 }
 
 export async function sendQuoteByEmail(
@@ -33,9 +34,14 @@ export async function sendQuoteByEmail(
     ? `${user.smtpFrom} <${user.smtpUser}>`
     : user.smtpUser;
 
+  const toAddresses = Array.isArray(options.recipientEmail)
+    ? options.recipientEmail.join(", ")
+    : options.recipientEmail;
+
   await transporter.sendMail({
     from: fromAddress,
-    to: options.recipientEmail,
+    to: toAddresses,
+    ...(options.bcc ? { bcc: options.bcc } : {}),
     subject: options.subject,
     html: options.htmlBody,
     attachments: [
