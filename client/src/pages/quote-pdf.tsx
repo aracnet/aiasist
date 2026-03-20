@@ -27,7 +27,7 @@ export default function QuotePDF() {
   const [, navigate] = useLocation();
   const id = params?.id;
 
-  const { data, isLoading } = useQuery<Quote & { bankAccount?: BankAccount | null }>({
+  const { data, isLoading } = useQuery<Quote & { bankAccount?: BankAccount | null; customer?: any | null }>({
     queryKey: ["/api/quotes", id],
     enabled: !!id,
   });
@@ -42,6 +42,39 @@ export default function QuotePDF() {
 
   const quote = data;
   const bankAccount = data.bankAccount;
+  const customer = data.customer;
+
+  // Enrich billTo/shipTo with customer DB data when address fields are missing
+  function enrichAddr(addr: QuoteAddress | null | undefined): QuoteAddress | null | undefined {
+    if (!customer) return addr;
+    if (!addr || !Object.values(addr).some(v => v)) {
+      // No address at all — build from customer
+      return {
+        name: customer.name || "",
+        contactPerson: customer.contactPerson || "",
+        address: customer.address || "",
+        city: customer.city || "",
+        country: customer.country || "",
+        postalCode: customer.postalCode || "",
+        phone: customer.phone || "",
+        email: customer.email || "",
+      };
+    }
+    // Partial address — fill missing fields from customer
+    return {
+      name: addr.name || customer.name || "",
+      contactPerson: addr.contactPerson || customer.contactPerson || "",
+      address: addr.address || customer.address || "",
+      city: addr.city || customer.city || "",
+      country: addr.country || customer.country || "",
+      postalCode: addr.postalCode || customer.postalCode || "",
+      phone: addr.phone || customer.phone || "",
+      email: addr.email || customer.email || "",
+    };
+  }
+
+  const enrichedBillTo = enrichAddr(quote.billTo);
+  const enrichedShipTo = quote.shipTo && Object.values(quote.shipTo).some(v => v) ? quote.shipTo : null;
 
   const hasLogistics = quote.items.some(item => item.hsCode || item.grossWeight || item.width || item.originCountry);
   const hasPerItemTax = quote.items.some(item => item.taxRate && item.taxRate > 0);
@@ -109,8 +142,8 @@ export default function QuotePDF() {
         </div>
 
         <div className="mb-6 grid grid-cols-2 gap-6">
-          {quote.billTo && Object.values(quote.billTo).some(v => v) ? (
-            <AddressBlock label="Bill To" addr={quote.billTo} />
+          {enrichedBillTo && Object.values(enrichedBillTo).some(v => v) ? (
+            <AddressBlock label="Bill To" addr={enrichedBillTo} />
           ) : (
             <div>
               <p className="text-sm text-gray-500 uppercase tracking-wider mb-1">Bill To</p>
@@ -119,7 +152,7 @@ export default function QuotePDF() {
               {quote.clientPhone && <p className="text-gray-600 text-sm">{quote.clientPhone}</p>}
             </div>
           )}
-          <AddressBlock label="Ship To" addr={quote.shipTo} />
+          <AddressBlock label="Ship To" addr={enrichedShipTo} />
         </div>
 
         {(quote.deliveryTerms || quote.paymentTerms || quote.deliveryDate) && (
@@ -255,12 +288,6 @@ export default function QuotePDF() {
           </div>
         )}
 
-        <div className="mt-12 pt-4 border-t border-gray-200 text-center text-xs text-gray-400">
-          {quote.type === "invoice"
-            ? <p>This is an official invoice. Please retain for your records.</p>
-            : <p>This is a proforma invoice and is not a demand for payment.</p>
-          }
-        </div>
       </div>
     </div>
   );

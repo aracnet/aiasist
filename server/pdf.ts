@@ -91,10 +91,11 @@ export function generateQuotePdf(
     if (companyProfile?.address) {
       doc.text(companyProfile.address, 50, leftY); leftY += 12;
     }
-    const cityLine = [companyProfile?.city, companyProfile?.country].filter(Boolean).join(", ");
-    if (cityLine) { doc.text(cityLine, leftY === 130 ? 50 : 50, leftY); leftY += 12; }
+    const cityLine = [companyProfile?.city, companyProfile?.postalCode, companyProfile?.country].filter(Boolean).join(", ");
+    if (cityLine) { doc.text(cityLine, 50, leftY); leftY += 12; }
     if (companyProfile?.phone) { doc.text(companyProfile.phone, 50, leftY); leftY += 12; }
     if (companyProfile?.email) { doc.text(companyProfile.email, 50, leftY); leftY += 12; }
+    if (companyProfile?.taxId) { doc.text(`Tax ID: ${companyProfile.taxId}`, 50, leftY); leftY += 12; }
 
     // ── Bill To + Ship To ──────────────────────────────────────────────────
     const billTo: QuoteAddress = (quote.billTo as QuoteAddress) || {};

@@ -658,7 +658,19 @@ export async function registerRoutes(
       if (quote.bankAccountId) {
         bankAccount = await storage.getBankAccount(quote.bankAccountId);
       }
-      res.json({ ...quote, views, bankAccount });
+
+      // Resolve customer for address enrichment (used in PDF/print views)
+      let customer = null;
+      if (quote.customerId) {
+        customer = await storage.getCustomer(quote.customerId);
+      } else if (quote.clientName) {
+        const allCustomers = await storage.getAllCustomers();
+        customer = allCustomers.find(
+          c => c.name.trim().toLowerCase() === quote.clientName!.trim().toLowerCase()
+        ) || null;
+      }
+
+      res.json({ ...quote, views, bankAccount, customer: customer || null });
     } catch (error) {
       console.error("Error fetching quote:", error);
       res.status(500).json({ error: "Failed to fetch quote" });
@@ -1435,10 +1447,29 @@ export async function registerRoutes(
           pdfQuote = { ...quote, billTo: enrichedBillTo };
         }
       } else if (quote.clientName) {
-        // No customerId — at least ensure name is populated
-        const existingBillTo = (quote.billTo as any) || {};
-        if (!existingBillTo.name) {
-          pdfQuote = { ...quote, billTo: { ...existingBillTo, name: quote.clientName } };
+        // No customerId — search by client name
+        const allCustomers = await storage.getAllCustomers();
+        const matched = allCustomers.find(
+          c => c.name.trim().toLowerCase() === quote.clientName!.trim().toLowerCase()
+        );
+        if (matched) {
+          const existingBillTo = (quote.billTo as any) || {};
+          const enrichedBillTo = {
+            name: existingBillTo.name || matched.name || "",
+            contactPerson: existingBillTo.contactPerson || matched.contactPerson || "",
+            address: existingBillTo.address || matched.address || "",
+            city: existingBillTo.city || matched.city || "",
+            country: existingBillTo.country || matched.country || "",
+            postalCode: existingBillTo.postalCode || matched.postalCode || "",
+            phone: existingBillTo.phone || matched.phone || "",
+            email: existingBillTo.email || matched.email || "",
+          };
+          pdfQuote = { ...quote, billTo: enrichedBillTo };
+        } else {
+          const existingBillTo = (quote.billTo as any) || {};
+          if (!existingBillTo.name) {
+            pdfQuote = { ...quote, billTo: { ...existingBillTo, name: quote.clientName } };
+          }
         }
       }
 
