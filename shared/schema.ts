@@ -192,6 +192,7 @@ export const notes = pgTable("notes", {
   title: text("title").notNull(),
   content: text("content").notNull(),
   rawInput: text("raw_input"),
+  reminderAt: timestamp("reminder_at"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "wouter";
 import {
   CalendarClock, CalendarCheck, Clock, FileText,
-  StickyNote, User, Calendar, ChevronRight, Inbox,
+  StickyNote, User, ChevronLeft, ChevronRight, Bell,
 } from "lucide-react";
 import type { CalendarEvent } from "@shared/schema";
 
@@ -16,131 +17,64 @@ type EnrichedEvent = CalendarEvent & {
   briefing?: string | null;
 };
 
-function formatRelativeTime(date: Date): string {
-  const now = Date.now();
-  const diff = date.getTime() - now;
-  const abs = Math.abs(diff);
-  const mins = Math.round(abs / 60000);
-  const hours = Math.round(abs / 3600000);
-  const days = Math.round(abs / 86400000);
+const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+const MONTHS = [
+  "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+];
 
-  if (abs < 60000) return diff > 0 ? "Starting now" : "Just ended";
-  if (abs < 3600000) return diff > 0 ? `in ${mins}m` : `${mins}m ago`;
-  if (abs < 86400000) return diff > 0 ? `in ${hours}h` : `${hours}h ago`;
-  return diff > 0 ? `in ${days}d` : `${days}d ago`;
+function isSameDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
 }
 
-function formatDateTime(date: Date): string {
-  return date.toLocaleDateString("en-US", {
-    weekday: "short", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
-}
-
-function EventCard({ event, isPast }: { event: EnrichedEvent; isPast: boolean }) {
-  const startTime = new Date(event.startTime);
-  const minutesUntil = Math.round((startTime.getTime() - Date.now()) / 60000);
-  const isImminent = !isPast && minutesUntil <= 30;
-  const relTime = formatRelativeTime(startTime);
+function EventRow({ event }: { event: EnrichedEvent }) {
+  const start = new Date(event.startTime);
+  const timeStr = start.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const isNote = !!event.noteId;
 
   return (
-    <Card
-      className={`transition-all duration-200 border ${
-        isImminent ? "border-blue-300 dark:border-blue-700 bg-blue-50/60 dark:bg-blue-950/20" :
-        isPast ? "opacity-70 hover:opacity-100" :
-        "hover:shadow-md"
-      }`}
-      data-testid={`card-event-${event.id}`}
-    >
-      <CardContent className="p-4">
-        <div className="flex items-start gap-3">
-          <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 ${
-            isPast
-              ? "bg-slate-100 dark:bg-slate-800"
-              : isImminent
-              ? "bg-blue-100 dark:bg-blue-900/40"
-              : "bg-primary/10"
-          }`}>
-            {isPast
-              ? <CalendarCheck className="w-4 h-4 text-slate-500" />
-              : isImminent
-              ? <CalendarClock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              : <Calendar className="w-4 h-4 text-primary" />
-            }
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-              <p className="font-semibold text-sm leading-snug" data-testid={`text-event-title-${event.id}`}>
-                {event.title}
-              </p>
-              <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold flex-shrink-0 ${
-                isPast
-                  ? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                  : isImminent
-                  ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
-                  : "bg-primary/10 text-primary"
-              }`} data-testid={`badge-event-time-${event.id}`}>
-                <Clock className="w-3 h-3" />
-                {relTime}
-              </span>
-            </div>
-
-            <p className="text-xs text-muted-foreground mb-2" data-testid={`text-event-date-${event.id}`}>
-              {formatDateTime(startTime)}
-            </p>
-
-            {event.customer && (
-              <div className="flex items-center gap-1 mb-2">
-                <User className="w-3 h-3 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground" data-testid={`text-event-customer-${event.id}`}>
-                  {event.customer.name}
+    <div className="flex items-start gap-2 py-2 border-b last:border-0">
+      <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 mt-0.5 ${isNote ? "bg-amber-100 dark:bg-amber-900/30" : "bg-primary/10"}`}>
+        {isNote
+          ? <Bell className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+          : <CalendarClock className="w-3 h-3 text-primary" />
+        }
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium leading-snug">{event.title}</p>
+        <p className="text-xs text-muted-foreground mt-0.5">{timeStr}</p>
+        {event.customer && (
+          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+            <User className="w-3 h-3" /> {event.customer.name}
+          </p>
+        )}
+        {event.description && (
+          <p className="text-xs text-foreground/60 mt-0.5 line-clamp-2">{event.description}</p>
+        )}
+        {(event.openQuotes?.length ?? 0) > 0 && (
+          <div className="flex gap-1 flex-wrap mt-1">
+            {event.openQuotes!.map((q: any) => (
+              <Link key={q.id} href={`/quotes/${q.id}`}>
+                <span className="inline-flex items-center gap-1 text-[11px] rounded bg-background border px-1.5 py-0.5 text-primary cursor-pointer hover:underline">
+                  <FileText className="w-2.5 h-2.5" />
+                  {q.docNumber || "Draft"} — {Number(q.total).toLocaleString()} {q.currency}
                 </span>
-              </div>
-            )}
-
-            {event.description && (
-              <p className="text-xs text-foreground/70 leading-relaxed mb-2">{event.description}</p>
-            )}
-
-            {(event.openQuotes?.length ?? 0) > 0 && (
-              <div className="flex gap-1.5 flex-wrap mb-2">
-                {event.openQuotes!.map((q: any) => (
-                  <Link key={q.id} href={`/quotes/${q.id}`}>
-                    <span className="inline-flex items-center gap-1 text-[11px] rounded-md bg-background border px-2 py-0.5 font-medium text-primary cursor-pointer hover:underline transition-all" data-testid={`link-event-quote-${q.id}`}>
-                      <FileText className="w-3 h-3" />
-                      {q.docNumber || "Draft"} — {Number(q.total).toLocaleString()} {q.currency}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-
-            {event.briefing && (
-              <div className="bg-muted/60 rounded-md p-2.5 border">
-                <p className="text-[11px] font-medium text-muted-foreground mb-1 flex items-center gap-1">
-                  AI Briefing
-                </p>
-                <p className="text-xs leading-relaxed" data-testid={`text-event-briefing-${event.id}`}>
-                  {event.briefing}
-                </p>
-              </div>
-            )}
-
-            {event.noteId && (
-              <div className="flex items-center gap-1 mt-2">
-                <StickyNote className="w-3 h-3 text-muted-foreground" />
-                <span className="text-[11px] text-muted-foreground">Created from a sales note</span>
-              </div>
-            )}
+              </Link>
+            ))}
           </div>
-        </div>
-      </CardContent>
-    </Card>
+        )}
+      </div>
+    </div>
   );
 }
 
 export default function CalendarPage() {
+  const today = new Date();
+  const [viewDate, setViewDate] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selectedDay, setSelectedDay] = useState<Date | null>(today);
+
   const { data: allEvents = [], isLoading } = useQuery<EnrichedEvent[]>({
     queryKey: ["/api/calendar-events/upcoming"],
     queryFn: async () => {
@@ -150,45 +84,65 @@ export default function CalendarPage() {
     },
   });
 
-  const now = Date.now();
-  const upcoming = allEvents.filter(e => new Date(e.startTime).getTime() >= now - 3600000).sort(
-    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-  );
-  const past = allEvents.filter(e => new Date(e.startTime).getTime() < now - 3600000).sort(
-    (a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
-  );
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
 
-  const today = allEvents.filter(e => {
-    const d = new Date(e.startTime);
-    const n = new Date();
-    return d.toDateString() === n.toDateString();
-  });
+  // Build calendar grid
+  const firstDay = new Date(year, month, 1).getDay(); // 0=Sun
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-  const thisWeek = upcoming.filter(e => {
+  // cells: null = empty padding, number = day
+  const cells: (number | null)[] = [
+    ...Array(firstDay).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  // Pad to full rows
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  const prevMonth = () => setViewDate(new Date(year, month - 1, 1));
+  const nextMonth = () => setViewDate(new Date(year, month + 1, 1));
+  const goToday = () => { setViewDate(new Date(today.getFullYear(), today.getMonth(), 1)); setSelectedDay(today); };
+
+  const eventsForDay = (day: number) => {
+    const d = new Date(year, month, day);
+    return allEvents.filter(e => isSameDay(new Date(e.startTime), d));
+  };
+
+  const selectedEvents = selectedDay
+    ? allEvents.filter(e => isSameDay(new Date(e.startTime), selectedDay)).sort(
+        (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      )
+    : [];
+
+  const todayEvents = allEvents.filter(e => isSameDay(new Date(e.startTime), today));
+  const monthEvents = allEvents.filter(e => {
     const d = new Date(e.startTime);
-    const n = new Date();
-    return d.getTime() - n.getTime() < 7 * 86400000;
+    return d.getFullYear() === year && d.getMonth() === month;
   });
 
   return (
-    <div className="p-6 md:p-8 space-y-8 max-w-3xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Calendar</h1>
-        <p className="text-sm text-muted-foreground mt-0.5">Follow-up events extracted from your smart notes</p>
+    <div className="p-6 md:p-8 space-y-6 max-w-5xl mx-auto">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Takvim</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">Notlardan otomatik oluşturulan takip etkinlikleri ve hatırlatmalar</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={goToday} data-testid="button-today">Bugün</Button>
       </div>
 
+      {/* Stats */}
       {!isLoading && allEvents.length > 0 && (
         <div className="grid grid-cols-3 gap-3">
           {[
-            { label: "Today", value: today.length, icon: CalendarCheck, color: "text-emerald-600" },
-            { label: "This Week", value: thisWeek.length, icon: Calendar, color: "text-primary" },
-            { label: "Total Events", value: allEvents.length, icon: CalendarClock, color: "text-violet-600" },
+            { label: "Bugün", value: todayEvents.length, icon: CalendarCheck, color: "text-emerald-600" },
+            { label: "Bu Ay", value: monthEvents.length, icon: CalendarClock, color: "text-primary" },
+            { label: "Toplam", value: allEvents.length, icon: CalendarClock, color: "text-violet-600" },
           ].map(({ label, value, icon: Icon, color }) => (
             <Card key={label}>
               <CardContent className="p-4 flex items-center gap-3">
                 <Icon className={`w-5 h-5 flex-shrink-0 ${color}`} />
                 <div>
-                  <p className="text-xl font-bold leading-none" data-testid={`text-cal-${label.toLowerCase().replace(" ", "-")}`}>{value}</p>
+                  <p className="text-xl font-bold leading-none">{value}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
                 </div>
               </CardContent>
@@ -197,77 +151,112 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {isLoading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map(i => (
-            <Card key={i}>
-              <CardContent className="p-4 space-y-2">
-                <div className="flex gap-3">
-                  <Skeleton className="h-8 w-8 rounded-lg" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-4 w-48" />
-                    <Skeleton className="h-3 w-32" />
-                    <Skeleton className="h-12 w-full" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : allEvents.length === 0 ? (
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6">
+        {/* Monthly grid */}
         <Card>
-          <CardContent className="p-12 text-center">
-            <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
-              <Inbox className="w-7 h-7 text-muted-foreground" />
+          <CardContent className="p-4">
+            {/* Month nav */}
+            <div className="flex items-center justify-between mb-4">
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={prevMonth} data-testid="button-prev-month">
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+              <h2 className="font-semibold text-base" data-testid="text-month-label">
+                {MONTHS[month]} {year}
+              </h2>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={nextMonth} data-testid="button-next-month">
+                <ChevronRight className="w-4 h-4" />
+              </Button>
             </div>
-            <p className="font-medium mb-1">No calendar events yet</p>
-            <p className="text-sm text-muted-foreground mb-4">
-              Events are created automatically when you write smart notes with follow-up actions
-            </p>
-            <Link href="/notes">
-              <span className="text-sm text-primary font-medium hover:underline cursor-pointer">
-                Go to Notes to create your first event
-              </span>
-            </Link>
+
+            {/* Day headers */}
+            <div className="grid grid-cols-7 mb-1">
+              {DAYS.map(d => (
+                <div key={d} className="text-center text-xs font-medium text-muted-foreground py-1">{d}</div>
+              ))}
+            </div>
+
+            {/* Day cells */}
+            {isLoading ? (
+              <div className="grid grid-cols-7 gap-1">
+                {Array(35).fill(0).map((_, i) => (
+                  <Skeleton key={i} className="h-10 rounded" />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-7 gap-0.5">
+                {cells.map((day, idx) => {
+                  if (day === null) {
+                    return <div key={`empty-${idx}`} className="h-12" />;
+                  }
+                  const cellDate = new Date(year, month, day);
+                  const isToday = isSameDay(cellDate, today);
+                  const isSelected = selectedDay ? isSameDay(cellDate, selectedDay) : false;
+                  const dayEvents = eventsForDay(day);
+                  const hasEvents = dayEvents.length > 0;
+
+                  return (
+                    <button
+                      key={day}
+                      onClick={() => setSelectedDay(cellDate)}
+                      data-testid={`day-cell-${year}-${month + 1}-${day}`}
+                      className={`h-12 flex flex-col items-center justify-start pt-1 rounded-lg text-sm transition-colors relative
+                        ${isSelected ? "bg-primary text-primary-foreground" : isToday ? "bg-primary/10 font-semibold text-primary" : "hover:bg-muted"}
+                      `}
+                    >
+                      <span className="leading-none">{day}</span>
+                      {hasEvents && (
+                        <div className="flex gap-0.5 mt-1 flex-wrap justify-center px-1">
+                          {dayEvents.slice(0, 3).map((e, i) => (
+                            <span
+                              key={i}
+                              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${e.noteId ? "bg-amber-400" : isSelected ? "bg-primary-foreground" : "bg-primary"}`}
+                            />
+                          ))}
+                          {dayEvents.length > 3 && (
+                            <span className={`text-[9px] leading-none ${isSelected ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                              +{dayEvents.length - 3}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </CardContent>
         </Card>
-      ) : (
-        <div className="space-y-8">
-          {upcoming.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 mb-4">
-                <CalendarClock className="w-4 h-4 text-primary" />
-                <h2 className="text-base font-semibold tracking-tight">Upcoming</h2>
-                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-primary/10 text-primary">
-                  {upcoming.length}
-                </span>
-              </div>
-              <div className="space-y-3">
-                {upcoming.map(event => (
-                  <EventCard key={event.id} event={event} isPast={false} />
-                ))}
-              </div>
-            </div>
-          )}
 
-          {past.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 mb-4">
-                <CalendarCheck className="w-4 h-4 text-muted-foreground" />
-                <h2 className="text-base font-semibold tracking-tight text-muted-foreground">Past Events</h2>
-                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-muted text-muted-foreground">
-                  {past.length}
-                </span>
+        {/* Selected day events */}
+        <Card>
+          <CardContent className="p-4">
+            {selectedDay ? (
+              <>
+                <h3 className="font-semibold text-sm mb-3 flex items-center gap-2" data-testid="text-selected-day">
+                  <CalendarCheck className="w-4 h-4 text-primary" />
+                  {selectedDay.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}
+                </h3>
+                {selectedEvents.length === 0 ? (
+                  <div className="text-center py-8">
+                    <StickyNote className="w-8 h-8 text-muted-foreground/40 mx-auto mb-2" />
+                    <p className="text-sm text-muted-foreground">Bu gün için etkinlik yok</p>
+                  </div>
+                ) : (
+                  <div>
+                    {selectedEvents.map(event => (
+                      <EventRow key={event.id} event={event} />
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-center py-8 text-muted-foreground">
+                <p className="text-sm">Bir gün seçin</p>
               </div>
-              <div className="space-y-3">
-                {past.map(event => (
-                  <EventCard key={event.id} event={event} isPast={true} />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

@@ -1077,7 +1077,7 @@ export async function registerRoutes(
 
   app.post("/api/notes", requireAuth, async (req, res) => {
     try {
-      const { rawInput, customerId } = req.body;
+      const { rawInput, customerId, reminderAt } = req.body;
       if (!rawInput) return res.status(400).json({ error: "Note text is required" });
 
       const parsed = await processSalesNote(rawInput);
@@ -1087,14 +1087,44 @@ export async function registerRoutes(
         content: parsed.content,
         rawInput,
         customerId: customerId || null,
+        reminderAt: reminderAt ? new Date(reminderAt) : null,
       });
 
       let calendarEvent = null;
+
+      // Create calendar event from AI-extracted action item
       if (parsed.actionItem) {
         calendarEvent = await storage.createCalendarEvent({
           title: parsed.actionItem.title,
           description: parsed.actionItem.description,
           startTime: new Date(parsed.actionItem.scheduledAt),
+          customerId: customerId || null,
+          noteId: note.id,
+          quoteId: null,
+          endTime: null,
+          briefing: null,
+        });
+      }
+
+      // Also create a reminder calendar event if reminderAt is provided and different from AI action
+      if (reminderAt && !parsed.actionItem) {
+        const customer = customerId ? await storage.getCustomer(customerId) : null;
+        calendarEvent = await storage.createCalendarEvent({
+          title: `Reminder: ${parsed.title}`,
+          description: parsed.content,
+          startTime: new Date(reminderAt),
+          customerId: customerId || null,
+          noteId: note.id,
+          quoteId: null,
+          endTime: null,
+          briefing: customer ? `Note reminder linked to ${customer.name}` : null,
+        });
+      } else if (reminderAt && parsed.actionItem) {
+        // Both exist — also save a separate reminder
+        await storage.createCalendarEvent({
+          title: `Reminder: ${parsed.title}`,
+          description: parsed.content,
+          startTime: new Date(reminderAt),
           customerId: customerId || null,
           noteId: note.id,
           quoteId: null,
