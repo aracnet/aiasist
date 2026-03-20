@@ -10,6 +10,34 @@ export interface SendEmailOptions {
   bcc?: string;
 }
 
+export async function testSmtpConnection(
+  user: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">,
+): Promise<void> {
+  if (!user.smtpHost || !user.smtpUser || !user.smtpPass) {
+    throw new Error("SMTP settings are not fully configured. Please save your settings first.");
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: user.smtpHost,
+    port: user.smtpPort || 587,
+    secure: (user.smtpPort || 587) === 465,
+    auth: { user: user.smtpUser, pass: user.smtpPass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 10000,
+  });
+
+  await transporter.verify();
+
+  const fromAddress = user.smtpFrom ? `${user.smtpFrom} <${user.smtpUser}>` : user.smtpUser;
+  await transporter.sendMail({
+    from: fromAddress,
+    to: user.smtpUser,
+    subject: "Test Email — SMTP Configuration",
+    html: `<p>Hello,</p><p>This is a test email confirming your SMTP settings are configured correctly.</p><p>If you received this message, your email account is working properly.</p><p><small>Sent from your app at ${new Date().toLocaleString()}</small></p>`,
+  });
+}
+
 export async function sendQuoteByEmail(
   user: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">,
   options: SendEmailOptions,
