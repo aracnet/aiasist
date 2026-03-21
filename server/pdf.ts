@@ -140,11 +140,10 @@ export function generateQuotePdf(
   if (companyProfile?.taxId)    companyAddressLines.push(`Tax ID: ${companyProfile.taxId}`);
   if (companyProfile?.website)  companyAddressLines.push(companyProfile.website);
 
-  const leftColumn: any = {
-    width: "*",
-    stack: [
-      // Logo placeholder box
-      {
+  // Logo: use uploaded image if available, else show placeholder box
+  const logoElement: any = companyProfile?.logoUrl
+    ? { image: companyProfile.logoUrl, fit: [120, 45], marginBottom: 8 }
+    : {
         table: {
           widths: [90],
           body: [[{
@@ -161,7 +160,12 @@ export function generateQuotePdf(
         },
         layout: "noBorders",
         marginBottom: 8,
-      },
+      };
+
+  const leftColumn: any = {
+    width: "*",
+    stack: [
+      logoElement,
       { text: companyName, fontSize: 13, bold: true, color: DARK, marginBottom: 4 },
       ...(companyAddressLines.length
         ? [{ text: companyAddressLines.join("\n"), fontSize: 8, color: MUTED, lineHeight: 1.5 }]
@@ -371,27 +375,29 @@ export function generateQuotePdf(
     { text: `${fmt(total)} ${currency}`, fontSize: 13, bold: true, color: BLUE, alignment: "right", border: noBorder, margin: [0, 3, 0, 3] },
   ]);
 
-  // ── BANK ACCOUNT ──────────────────────────────────────────────────────────
-  function bankRow(label: string, value: string): any {
+  // ── BANK ACCOUNT (compact) ────────────────────────────────────────────────
+  // Each row: label and value on the same line to save vertical space
+  function bankLine(label: string, value: string): any {
     return {
-      stack: [
-        { text: label, fontSize: 7, bold: true, color: MUTED, characterSpacing: 0.5 },
-        { text: value, fontSize: 9, color: DARK, marginBottom: 4 },
+      columns: [
+        { text: label, fontSize: 6.5, bold: true, color: MUTED, width: 58, characterSpacing: 0.3 },
+        { text: value, fontSize: 7.5, color: DARK, width: "*" },
       ],
+      marginBottom: 2,
     };
   }
 
   const bankStack: any[] = [];
   if (bankAccount) {
     bankStack.push(
-      { text: "BANK ACCOUNT DETAILS", fontSize: 7, bold: true, color: MUTED, characterSpacing: 0.8, marginBottom: 6 },
-      bankRow("BANK", bankAccount.bankName),
+      { text: "BANK ACCOUNT DETAILS", fontSize: 6.5, bold: true, color: MUTED, characterSpacing: 0.8, marginBottom: 5 },
+      bankLine("BANK", bankAccount.bankName),
     );
-    if (bankAccount.branchName)    bankStack.push(bankRow("BRANCH", bankAccount.branchName));
-    if (bankAccount.iban)          bankStack.push(bankRow("IBAN", bankAccount.iban));
-    if (bankAccount.swiftCode)     bankStack.push(bankRow("SWIFT / BIC", bankAccount.swiftCode));
-    if (bankAccount.accountNumber) bankStack.push(bankRow("ACCOUNT NO", bankAccount.accountNumber));
-    bankStack.push({ text: bankAccount.currency, fontSize: 7, color: MUTED });
+    if (bankAccount.branchName)    bankStack.push(bankLine("BRANCH", bankAccount.branchName));
+    if (bankAccount.iban)          bankStack.push(bankLine("IBAN", bankAccount.iban));
+    if (bankAccount.swiftCode)     bankStack.push(bankLine("SWIFT / BIC", bankAccount.swiftCode));
+    if (bankAccount.accountNumber) bankStack.push(bankLine("ACCOUNT NO", bankAccount.accountNumber));
+    bankStack.push(bankLine("CURRENCY", bankAccount.currency));
   }
 
   // ── FOOTER COLUMNS (bank | totals) ────────────────────────────────────────
@@ -400,7 +406,7 @@ export function generateQuotePdf(
         width: "*",
         table: {
           widths: ["*"],
-          body: [[{ stack: bankStack, margin: [12, 10, 12, 10] }]],
+          body: [[{ stack: bankStack, margin: [10, 8, 10, 8] }]],
         },
         layout: {
           hLineWidth: () => 1,
