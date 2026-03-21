@@ -1,0 +1,44 @@
+We need to completely redesign the PDF generation template for our "Proforma Invoice" and "Invoice" documents that are attached to emails.The current output is just a raw, unstyled vertical dump of text. I want a highly professional, modern, and corporate layout using a clean Grid/Flexbox structure. Assume the PDF generation uses an HTML-to-PDF engine (like Puppeteer or html-pdf). Please use inline CSS or Tailwind CSS classes in the HTML template to achieve this.
+
+Development Agent Task: Redesign Document PDF Template
+Please rewrite the HTML/CSS template for the PDF document generator based on the following strict visual hierarchy and layout rules:
+
+1. Header Section (Two Columns)
+
+Left Side: A placeholder for the Company Logo, followed by the Company Name (Bold, larger font), Address, Phone, Email, and Tax ID in a clean, small sans-serif font.
+
+Right Side: The Document Title (e.g., "PROFORMA INVOICE") in a large, prominent, perhaps colored (primary brand color) font. Below it, clearly display the Document Number, Date, and Due Date inside a subtle gray box or with clean labels.
+
+2. Client Information Section (Two Equal Columns)
+
+Create a two-column grid below the header with a top border.
+
+Left Column (BILL TO): A small, bold heading "BILL TO" followed by the client's company name (bold), full address, phone, and email.
+
+Right Column (SHIP TO): A small, bold heading "SHIP TO" followed by the shipping details.
+
+3. Terms & Delivery Ribbon
+
+Create a horizontal ribbon or a 3-column subtle gray box spanning the full width.
+
+Display the terms clearly: Payment: Cash Advance | Delivery: EXW | Delivery Date: 4-6 Weeks.
+
+4. Line Items Table (Modern SaaS Look)
+
+Redesign the table. The header row should have a solid background color (e.g., #f3f4f6 or a brand accent color) with bold, uppercase text.
+
+Columns: #, Description (left-aligned), Qty (center), Unit Price (right), Net (right), Tax (right), Total (right).
+
+Add a subtle light gray bottom border to each row. Do not use heavy grid lines. Add adequate cell padding (12px or similar) so the text breathes.
+
+5. Footer Section (Two Columns - Bank & Totals)
+
+Below the table, split the layout.
+
+Left Side (Payment Info): A dedicated, neat box titled "Bank Account Details". List the Bank Name, IBAN, and SWIFT code clearly. Make this section narrow and compact as discussed previously.
+
+Right Side (Totals): A clean summary block. "Subtotal", "Tax", and a much larger, bolded "TOTAL" row (e.g., TOTAL: 575.00 EUR).
+
+Typography & Spacing: Use a modern font family like 'Inter', 'Helvetica', or 'Open Sans'. Use distinct font weights (bold for labels and totals, regular for data). Ensure there is plenty of whitespace (margin, padding) between the sections.
+
+Please provide the updated HTML/CSS template code for this PDF generation.
