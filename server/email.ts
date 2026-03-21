@@ -51,6 +51,29 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+function buildTransporter(user: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass">) {
+  const port = user.smtpPort || 587;
+  return nodemailer.createTransport({
+    host: user.smtpHost!,
+    port,
+    secure: port === 465,
+    auth: { user: user.smtpUser!, pass: user.smtpPass! },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 30000,
+    tls: {
+      rejectUnauthorized: false,
+    },
+  });
+}
+
+function buildFrom(smtpFrom: string | null | undefined, smtpUser: string) {
+  if (smtpFrom && smtpFrom.trim()) {
+    return { name: smtpFrom.trim(), address: smtpUser };
+  }
+  return smtpUser;
+}
+
 export async function testSmtpConnection(
   user: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">,
 ): Promise<void> {
@@ -58,29 +81,24 @@ export async function testSmtpConnection(
     throw new Error("SMTP settings are not fully configured. Please save your settings first.");
   }
 
-  const transporter = nodemailer.createTransport({
-    host: user.smtpHost,
-    port: user.smtpPort || 587,
-    secure: (user.smtpPort || 587) === 465,
-    auth: { user: user.smtpUser, pass: user.smtpPass },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 10000,
-  });
-
+  const transporter = buildTransporter(user);
   await transporter.verify();
 
-  const fromAddress = user.smtpFrom ? `${user.smtpFrom} <${user.smtpUser}>` : user.smtpUser;
+  const from = buildFrom(user.smtpFrom, user.smtpUser);
   const testHtml = buildEmailHtml(
     "<p>Hello,</p><p>This is a test email confirming your SMTP settings are configured correctly.</p><p>If you received this message, your email account is working properly.</p>",
   );
-  await transporter.sendMail({
-    from: fromAddress,
+
+  const info = await transporter.sendMail({
+    from,
+    replyTo: from,
     to: user.smtpUser,
     subject: "Test Email — SMTP Configuration",
     html: testHtml,
     text: "This is a test email confirming your SMTP settings are configured correctly.",
   });
+
+  console.log(`[email] Test email sent — messageId: ${info.messageId}, accepted: ${info.accepted?.join(", ")}, response: ${info.response}`);
 }
 
 export async function sendQuoteByEmail(
@@ -91,21 +109,10 @@ export async function sendQuoteByEmail(
     throw new Error("SMTP settings are not configured. Please add your SMTP credentials in Profile > Email (SMTP) Settings.");
   }
 
-  const transporter = nodemailer.createTransport({
-    host: user.smtpHost,
-    port: user.smtpPort || 587,
-    secure: (user.smtpPort || 587) === 465,
-    auth: {
-      user: user.smtpUser,
-      pass: user.smtpPass,
-    },
-  });
-
+  const transporter = buildTransporter(user);
   await transporter.verify();
 
-  const fromAddress = user.smtpFrom
-    ? `${user.smtpFrom} <${user.smtpUser}>`
-    : user.smtpUser;
+  const from = buildFrom(user.smtpFrom, user.smtpUser);
 
   const toAddresses = Array.isArray(options.recipientEmail)
     ? options.recipientEmail.join(", ")
@@ -114,9 +121,9 @@ export async function sendQuoteByEmail(
   const fullHtml = buildEmailHtml(options.htmlBody);
   const plainText = htmlToText(options.htmlBody);
 
-  await transporter.sendMail({
-    from: fromAddress,
-    replyTo: fromAddress,
+  const info = await transporter.sendMail({
+    from,
+    replyTo: from,
     to: toAddresses,
     ...(options.bcc ? { bcc: options.bcc } : {}),
     subject: options.subject,
@@ -130,4 +137,10 @@ export async function sendQuoteByEmail(
       },
     ],
   });
+
+  console.log(`[email] Quote email sent to ${toAddresses} — messageId: ${info.messageId}, accepted: ${info.accepted?.join(", ")}, rejected: ${info.rejected?.join(", ")}, response: ${info.response}`);
+
+  if (info.rejected && info.rejected.length > 0) {
+    throw new Error(`The following recipients were rejected by the mail server: ${info.rejected.join(", ")}`);
+  }
 }
