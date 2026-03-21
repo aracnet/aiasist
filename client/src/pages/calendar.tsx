@@ -53,6 +53,14 @@ function EventRow({ event }: { event: EnrichedEvent }) {
         {event.description && (
           <p className="text-xs text-foreground/60 mt-0.5 line-clamp-2">{event.description}</p>
         )}
+        {isNote && (
+          <Link href={`/notes?highlight=${event.noteId}`}>
+            <span className="inline-flex items-center gap-1 text-[11px] rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 text-amber-700 dark:text-amber-400 cursor-pointer hover:underline mt-1">
+              <StickyNote className="w-2.5 h-2.5" />
+              Notu görüntüle
+            </span>
+          </Link>
+        )}
         {(event.openQuotes?.length ?? 0) > 0 && (
           <div className="flex gap-1 flex-wrap mt-1">
             {event.openQuotes!.map((q: any) => (
@@ -82,6 +90,7 @@ export default function CalendarPage() {
       if (!res.ok) throw new Error("Failed to fetch events");
       return res.json();
     },
+    staleTime: 0,
   });
 
   const year = viewDate.getFullYear();

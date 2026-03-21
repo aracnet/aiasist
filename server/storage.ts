@@ -88,6 +88,8 @@ export interface IStorage {
   updateCalendarEvent(id: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined>;
   deleteCalendarEventByNoteId(noteId: number): Promise<void>;
   getCalendarEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
+  getReminderEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
+  deleteReminderEventByNoteId(noteId: number): Promise<void>;
   getUpcomingCalendarEvents(withinHours?: number): Promise<CalendarEvent[]>;
   getAllCalendarEvents(): Promise<CalendarEvent[]>;
   getNotesWithUpcomingReminders(withinHours: number): Promise<NoteWithTags[]>;
@@ -514,6 +516,19 @@ export class DatabaseStorage implements IStorage {
   async getCalendarEventByNoteId(noteId: number): Promise<CalendarEvent | undefined> {
     const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.noteId, noteId));
     return event;
+  }
+
+  async getReminderEventByNoteId(noteId: number): Promise<CalendarEvent | undefined> {
+    const rows = await db.select().from(calendarEvents).where(eq(calendarEvents.noteId, noteId));
+    return rows.find(e => e.title.startsWith("Reminder:") || e.title.startsWith("Hatırlatma:"));
+  }
+
+  async deleteReminderEventByNoteId(noteId: number): Promise<void> {
+    const rows = await db.select().from(calendarEvents).where(eq(calendarEvents.noteId, noteId));
+    const reminderEvents = rows.filter(e => e.title.startsWith("Reminder:") || e.title.startsWith("Hatırlatma:"));
+    for (const ev of reminderEvents) {
+      await db.delete(calendarEvents).where(eq(calendarEvents.id, ev.id));
+    }
   }
 
   async getNotesWithUpcomingReminders(withinHours: number): Promise<NoteWithTags[]> {

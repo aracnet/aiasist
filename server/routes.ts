@@ -1191,14 +1191,14 @@ export async function registerRoutes(
       }, Array.isArray(tagIds) ? tagIds.map(Number) : undefined);
       if (!note) return res.status(404).json({ error: "Note not found" });
 
-      // Sync calendar event when reminderAt changes
+      // Sync REMINDER calendar event when reminderAt changes
       if (reminderAt !== undefined) {
-        const existingEvent = await storage.getCalendarEventByNoteId(id);
+        const reminderEvent = await storage.getReminderEventByNoteId(id);
         if (reminderAt) {
           const newStart = new Date(reminderAt);
           const eventTitle = `Reminder: ${note.title}`;
-          if (existingEvent) {
-            await storage.updateCalendarEvent(existingEvent.id, {
+          if (reminderEvent) {
+            await storage.updateCalendarEvent(reminderEvent.id, {
               startTime: newStart,
               title: eventTitle,
               customerId: note.customerId,
@@ -1216,7 +1216,7 @@ export async function registerRoutes(
             });
           }
         } else {
-          if (existingEvent) await storage.deleteCalendarEventByNoteId(id);
+          await storage.deleteReminderEventByNoteId(id);
         }
       }
 

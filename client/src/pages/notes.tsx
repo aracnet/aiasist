@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -254,6 +254,7 @@ function EditNoteDialog({
     mutationFn: (payload: object) => apiRequest("PUT", `/api/notes/${note.id}`, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notes"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["/api/calendar-events/upcoming"] });
       toast({ title: "Not güncellendi" });
       onClose();
     },
@@ -353,15 +354,25 @@ function EditNoteDialog({
   );
 }
 
-function NoteCard({ note, customers, tags }: { note: NoteWithTags; customers: Customer[]; tags: NoteTag[] }) {
+function NoteCard({ note, customers, tags, highlighted }: { note: NoteWithTags; customers: Customer[]; tags: NoteTag[]; highlighted?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (highlighted && cardRef.current) {
+      setTimeout(() => {
+        cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 300);
+    }
+  }, [highlighted]);
 
   const deleteNote = useMutation({
     mutationFn: () => apiRequest("DELETE", `/api/notes/${note.id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notes"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["/api/calendar-events/upcoming"] });
       toast({ title: "Not silindi" });
     },
     onError: (err: any) => {
@@ -407,7 +418,8 @@ function NoteCard({ note, customers, tags }: { note: NoteWithTags; customers: Cu
         </AlertDialogContent>
       </AlertDialog>
 
-      <Card className="hover:shadow-md transition-all duration-200 border" data-testid={`card-note-${note.id}`}>
+      <div ref={cardRef} id={`note-${note.id}`}>
+      <Card className={`hover:shadow-md transition-all duration-200 border ${highlighted ? "ring-2 ring-amber-400" : ""}`} data-testid={`card-note-${note.id}`}>
         <CardContent className="p-4">
           <div className="flex items-start justify-between gap-3 mb-2">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -485,6 +497,7 @@ function NoteCard({ note, customers, tags }: { note: NoteWithTags; customers: Cu
           )}
         </CardContent>
       </Card>
+      </div>
     </>
   );
 }
@@ -495,6 +508,11 @@ export default function NotesPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [filterTagIds, setFilterTagIds] = useState<number[]>([]);
+  const highlightId = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get("highlight");
+    return v ? Number(v) : null;
+  }, []);
 
   const { data: customers = [] } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
   const { data: allTags = [] } = useQuery<NoteTag[]>({ queryKey: ["/api/note-tags"] });
@@ -639,7 +657,7 @@ export default function NotesPage() {
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">{filtered.length} not</p>
           {filtered.map(note => (
-            <NoteCard key={note.id} note={note} customers={customers} tags={allTags} />
+            <NoteCard key={note.id} note={note} customers={customers} tags={allTags} highlighted={highlightId === note.id} />
           ))}
         </div>
       )}
