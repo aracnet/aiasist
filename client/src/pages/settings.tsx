@@ -9,8 +9,204 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash } from "lucide-react";
-import type { AppSettings, CompanyProfile } from "@shared/schema";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check } from "lucide-react";
+import type { AppSettings, CompanyProfile, NoteTag } from "@shared/schema";
+
+const PRESET_COLORS = [
+  "#6366f1", "#8b5cf6", "#ec4899", "#ef4444",
+  "#f97316", "#eab308", "#22c55e", "#14b8a6",
+  "#3b82f6", "#64748b",
+];
+
+function NoteTagsSection() {
+  const { toast } = useToast();
+  const [newName, setNewName] = useState("");
+  const [newColor, setNewColor] = useState("#6366f1");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editColor, setEditColor] = useState("");
+
+  const { data: tags = [], isLoading } = useQuery<NoteTag[]>({ queryKey: ["/api/note-tags"] });
+
+  const createTag = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/note-tags", { name: newName.trim(), colorCode: newColor }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/note-tags"] });
+      setNewName(""); setNewColor("#6366f1");
+      toast({ title: "Etiket oluşturuldu" });
+    },
+    onError: (err: any) => toast({ title: "Hata", description: err.message, variant: "destructive" }),
+  });
+
+  const updateTag = useMutation({
+    mutationFn: ({ id, name, colorCode }: { id: number; name: string; colorCode: string }) =>
+      apiRequest("PUT", `/api/note-tags/${id}`, { name, colorCode }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/note-tags"] });
+      setEditingId(null);
+      toast({ title: "Etiket güncellendi" });
+    },
+    onError: (err: any) => toast({ title: "Hata", description: err.message, variant: "destructive" }),
+  });
+
+  const deleteTag = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/note-tags/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/note-tags"] });
+      toast({ title: "Etiket silindi" });
+    },
+    onError: (err: any) => toast({ title: "Hata", description: err.message, variant: "destructive" }),
+  });
+
+  const startEdit = (tag: NoteTag) => {
+    setEditingId(tag.id);
+    setEditName(tag.name);
+    setEditColor(tag.colorCode);
+  };
+
+  const saveEdit = () => {
+    if (!editName.trim() || !editingId) return;
+    updateTag.mutate({ id: editingId, name: editName.trim(), colorCode: editColor });
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <StickyNote className="w-5 h-5" />
+          Note Tags Management
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">Not etiketleri oluşturun, renk atayın ve notlarınızı kategorilere ayırın.</p>
+
+        {isLoading ? (
+          <Skeleton className="h-10 w-full" />
+        ) : (
+          <div className="space-y-2">
+            {tags.length === 0 && (
+              <p className="text-sm text-muted-foreground">Henüz etiket yok.</p>
+            )}
+            {tags.map(tag => (
+              <div key={tag.id} className="flex items-center gap-2 p-2 border rounded-md">
+                {editingId === tag.id ? (
+                  <>
+                    <div className="flex gap-1 flex-wrap">
+                      {PRESET_COLORS.map(c => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setEditColor(c)}
+                          className="w-5 h-5 rounded-sm border-2 transition-all"
+                          style={{ backgroundColor: c, borderColor: editColor === c ? "#000" : "transparent" }}
+                          data-testid={`button-edit-color-${c}`}
+                        />
+                      ))}
+                    </div>
+                    <Input
+                      value={editName}
+                      onChange={e => setEditName(e.target.value)}
+                      className="h-7 text-sm flex-1"
+                      onKeyDown={e => e.key === "Enter" && saveEdit()}
+                      data-testid={`input-edit-tag-name-${tag.id}`}
+                    />
+                    <button
+                      onClick={saveEdit}
+                      className="p-1.5 rounded text-green-600 hover:bg-green-50 dark:hover:bg-green-950"
+                      data-testid={`button-save-tag-${tag.id}`}
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setEditingId(null)}
+                      className="p-1.5 rounded text-muted-foreground hover:bg-muted"
+                      data-testid={`button-cancel-edit-tag-${tag.id}`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span
+                      className="w-4 h-4 rounded-sm flex-shrink-0"
+                      style={{ backgroundColor: tag.colorCode }}
+                    />
+                    <span
+                      className="flex-1 text-sm font-medium px-2 py-0.5 rounded text-white text-xs"
+                      style={{ backgroundColor: tag.colorCode }}
+                    >
+                      {tag.name}
+                    </span>
+                    <button
+                      onClick={() => startEdit(tag)}
+                      className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted"
+                      data-testid={`button-edit-tag-${tag.id}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => deleteTag.mutate(tag.id)}
+                      className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                      data-testid={`button-delete-tag-${tag.id}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="border-t pt-3 space-y-3">
+          <p className="text-xs font-medium text-muted-foreground">Yeni etiket ekle</p>
+          <div className="flex gap-1 flex-wrap">
+            {PRESET_COLORS.map(c => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setNewColor(c)}
+                className="w-6 h-6 rounded-sm border-2 transition-all"
+                style={{ backgroundColor: c, borderColor: newColor === c ? "#000" : "transparent" }}
+                data-testid={`button-color-${c}`}
+              />
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Input
+              value={newName}
+              onChange={e => setNewName(e.target.value)}
+              placeholder="e.g. MEETING, DEAL, REMINDER"
+              onKeyDown={e => e.key === "Enter" && newName.trim() && createTag.mutate()}
+              data-testid="input-new-tag-name"
+              className="text-sm"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => createTag.mutate()}
+              disabled={!newName.trim() || createTag.isPending}
+              data-testid="button-add-note-tag"
+            >
+              <Plus className="w-4 h-4" />
+            </Button>
+          </div>
+          {newName && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Önizleme:</span>
+              <span
+                className="px-2 py-0.5 rounded text-[11px] font-medium text-white"
+                style={{ backgroundColor: newColor }}
+              >
+                {newName}
+              </span>
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function Settings() {
   const { toast } = useToast();
@@ -433,6 +629,8 @@ export default function Settings() {
               </div>
             </CardContent>
           </Card>
+
+          <NoteTagsSection />
         </div>
       </div>
     </div>

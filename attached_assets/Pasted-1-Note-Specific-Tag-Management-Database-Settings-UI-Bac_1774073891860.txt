@@ -1,0 +1,33 @@
+1. Note-Specific Tag Management (Database & Settings UI)
+
+Backend (Drizzle): Create a new table named NoteTags (Columns: id, name e.g., 'MEETING', 'DEAL', 'REMINDER', and color_code). Create a many-to-many junction table named NotesToNoteTags to link the existing Notes table with the new NoteTags table.
+
+Frontend (React): In the global Settings menu, add a new specific section titled "Note Tags Management". Users must be able to create, edit names/colors, and delete these note-specific tags from here.
+
+2. Note Editing and Deletion (CRUD)
+
+Frontend: Add "Edit" (Pen icon) and "Delete" (Trash icon) buttons from Lucide React to the existing Note cards.
+
+UX/UI: * Clicking "Delete" must trigger a Shadcn AlertDialog asking for confirmation before actual deletion.
+
+Clicking "Edit" should open the note content in a Shadcn form/textarea for updating.
+
+Backend: Implement the corresponding PUT /notes/:id and DELETE /notes/:id Express routes using Drizzle ORM.
+
+3. Applying Tags to Notes
+
+Integrate a Shadcn MultiSelect or Command (Combobox) component into the Note creation (POST) and editing (PUT) forms.
+
+Users should be able to select multiple tags (from the NoteTags table) to assign to a note.
+
+On the Notes list view, render the selected tags natively inside the Note card using Shadcn Badge components, utilizing their assigned color_code.
+
+4. Search/Filter by Date and Tags
+
+Frontend: Above the Notes list, add a Shadcn DatePickerWithRange component for date filtering, and a Select/MultiSelect filter for filtering notes by assigned NoteTags.
+
+Backend: Update the GET /notes API route to accept ?startDate=, ?endDate=, and ?tags= query parameters. Update the Drizzle ORM query to filter by the creation/update date using gte/lte operators, and filter by the linked tags if provided.
+
+Data Fetching: Ensure TanStack Query automatically refetches the notes list when these filters change.
+
+Please start by providing the Drizzle ORM schema updates specifically for the NoteTags and the junction table.

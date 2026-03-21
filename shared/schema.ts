@@ -186,6 +186,13 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
+export const noteTags = pgTable("note_tags", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 50 }).notNull(),
+  colorCode: varchar("color_code", { length: 7 }).default("#6366f1").notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
 export const notes = pgTable("notes", {
   id: serial("id").primaryKey(),
   customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
@@ -194,6 +201,11 @@ export const notes = pgTable("notes", {
   rawInput: text("raw_input"),
   reminderAt: timestamp("reminder_at"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const notesToNoteTags = pgTable("notes_to_note_tags", {
+  noteId: integer("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
+  noteTagId: integer("note_tag_id").notNull().references(() => noteTags.id, { onDelete: "cascade" }),
 });
 
 export const calendarEvents = pgTable("calendar_events", {
@@ -382,6 +394,7 @@ export const insertQuoteCommentSchema = createInsertSchema(quoteComments).omit({
   createdAt: true,
 });
 
+export const insertNoteTagSchema = createInsertSchema(noteTags).omit({ id: true, createdAt: true });
 export const insertNoteSchema = createInsertSchema(notes).omit({
   id: true,
   createdAt: true,
@@ -424,8 +437,11 @@ export type QuoteComment = typeof quoteComments.$inferSelect;
 export type InsertQuoteComment = z.infer<typeof insertQuoteCommentSchema>;
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
 export type DocumentSequence = typeof documentSequences.$inferSelect;
+export type NoteTag = typeof noteTags.$inferSelect;
+export type InsertNoteTag = z.infer<typeof insertNoteTagSchema>;
 export type Note = typeof notes.$inferSelect;
 export type InsertNote = z.infer<typeof insertNoteSchema>;
+export type NoteWithTags = Note & { tags: NoteTag[] };
 export type CalendarEvent = typeof calendarEvents.$inferSelect;
 export type InsertCalendarEvent = z.infer<typeof insertCalendarEventSchema>;
 export type Conversation = typeof conversations.$inferSelect;

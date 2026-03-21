@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -12,13 +12,13 @@ import type {
   AppSettings, InsertAppSettings,
   User, InsertUser,
   PasswordResetToken,
-  Note, InsertNote,
+  Note, InsertNote, NoteTag, InsertNoteTag, NoteWithTags,
   CalendarEvent, InsertCalendarEvent,
   InviteToken, AuditLog,
   Estimate, InsertEstimate,
   PipelineStage, PipelineDeal, InsertPipelineDeal,
 } from "@shared/schema";
-import { eq, desc, asc, ilike, or, lt, gte, and, lte } from "drizzle-orm";
+import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray } from "drizzle-orm";
 
 export interface IStorage {
   createUser(data: InsertUser): Promise<User>;
@@ -73,9 +73,16 @@ export interface IStorage {
   updateBankAccount(id: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined>;
   deleteBankAccount(id: number): Promise<void>;
 
-  createNote(data: InsertNote): Promise<Note>;
-  getNotesByCustomer(customerId: number): Promise<Note[]>;
-  getAllNotes(): Promise<Note[]>;
+  createNote(data: InsertNote, tagIds?: number[]): Promise<NoteWithTags>;
+  updateNote(id: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined>;
+  deleteNote(id: number): Promise<void>;
+  getNotesByCustomer(customerId: number): Promise<NoteWithTags[]>;
+  getAllNotes(filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]>;
+
+  getAllNoteTags(): Promise<NoteTag[]>;
+  createNoteTag(data: InsertNoteTag): Promise<NoteTag>;
+  updateNoteTag(id: number, data: Partial<InsertNoteTag>): Promise<NoteTag | undefined>;
+  deleteNoteTag(id: number): Promise<void>;
 
   createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent>;
   getUpcomingCalendarEvents(withinHours?: number): Promise<CalendarEvent[]>;
@@ -395,17 +402,95 @@ export class DatabaseStorage implements IStorage {
     await db.delete(bankAccounts).where(eq(bankAccounts.id, id));
   }
 
-  async createNote(data: InsertNote): Promise<Note> {
+  private async getTagsForNotes(noteIds: number[]): Promise<Map<number, NoteTag[]>> {
+    if (noteIds.length === 0) return new Map();
+    const rows = await db
+      .select({ noteId: notesToNoteTags.noteId, tag: noteTags })
+      .from(notesToNoteTags)
+      .innerJoin(noteTags, eq(notesToNoteTags.noteTagId, noteTags.id))
+      .where(inArray(notesToNoteTags.noteId, noteIds));
+    const map = new Map<number, NoteTag[]>();
+    for (const row of rows) {
+      if (!map.has(row.noteId)) map.set(row.noteId, []);
+      map.get(row.noteId)!.push(row.tag);
+    }
+    return map;
+  }
+
+  private async setNoteTags(noteId: number, tagIds: number[]): Promise<void> {
+    await db.delete(notesToNoteTags).where(eq(notesToNoteTags.noteId, noteId));
+    if (tagIds.length > 0) {
+      await db.insert(notesToNoteTags).values(tagIds.map(tid => ({ noteId, noteTagId: tid })));
+    }
+  }
+
+  async createNote(data: InsertNote, tagIds: number[] = []): Promise<NoteWithTags> {
     const [note] = await db.insert(notes).values(data).returning();
-    return note;
+    if (tagIds.length > 0) await this.setNoteTags(note.id, tagIds);
+    const tagMap = await this.getTagsForNotes([note.id]);
+    return { ...note, tags: tagMap.get(note.id) ?? [] };
   }
 
-  async getNotesByCustomer(customerId: number): Promise<Note[]> {
-    return db.select().from(notes).where(eq(notes.customerId, customerId)).orderBy(desc(notes.createdAt));
+  async updateNote(id: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined> {
+    const [note] = await db.update(notes).set(data).where(eq(notes.id, id)).returning();
+    if (!note) return undefined;
+    if (tagIds !== undefined) await this.setNoteTags(id, tagIds);
+    const tagMap = await this.getTagsForNotes([id]);
+    return { ...note, tags: tagMap.get(id) ?? [] };
   }
 
-  async getAllNotes(): Promise<Note[]> {
-    return db.select().from(notes).orderBy(desc(notes.createdAt));
+  async deleteNote(id: number): Promise<void> {
+    await db.delete(notes).where(eq(notes.id, id));
+  }
+
+  async getNotesByCustomer(customerId: number): Promise<NoteWithTags[]> {
+    const rows = await db.select().from(notes).where(eq(notes.customerId, customerId)).orderBy(desc(notes.createdAt));
+    const ids = rows.map(n => n.id);
+    const tagMap = await this.getTagsForNotes(ids);
+    return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
+  }
+
+  async getAllNotes(filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]> {
+    let conditions: any[] = [];
+    if (filters?.startDate) conditions.push(gte(notes.createdAt, filters.startDate));
+    if (filters?.endDate) conditions.push(lte(notes.createdAt, filters.endDate));
+
+    let rows: Note[];
+    if (filters?.tagIds && filters.tagIds.length > 0) {
+      const taggedNoteIds = await db
+        .selectDistinct({ noteId: notesToNoteTags.noteId })
+        .from(notesToNoteTags)
+        .where(inArray(notesToNoteTags.noteTagId, filters.tagIds));
+      const ids = taggedNoteIds.map(r => r.noteId);
+      if (ids.length === 0) return [];
+      conditions.push(inArray(notes.id, ids));
+    }
+
+    rows = conditions.length > 0
+      ? await db.select().from(notes).where(and(...conditions)).orderBy(desc(notes.createdAt))
+      : await db.select().from(notes).orderBy(desc(notes.createdAt));
+
+    const ids = rows.map(n => n.id);
+    const tagMap = await this.getTagsForNotes(ids);
+    return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
+  }
+
+  async getAllNoteTags(): Promise<NoteTag[]> {
+    return db.select().from(noteTags).orderBy(asc(noteTags.name));
+  }
+
+  async createNoteTag(data: InsertNoteTag): Promise<NoteTag> {
+    const [tag] = await db.insert(noteTags).values(data).returning();
+    return tag;
+  }
+
+  async updateNoteTag(id: number, data: Partial<InsertNoteTag>): Promise<NoteTag | undefined> {
+    const [tag] = await db.update(noteTags).set(data).where(eq(noteTags.id, id)).returning();
+    return tag;
+  }
+
+  async deleteNoteTag(id: number): Promise<void> {
+    await db.delete(noteTags).where(eq(noteTags.id, id));
   }
 
   async createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent> {

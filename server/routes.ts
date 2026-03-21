@@ -1073,11 +1073,53 @@ export async function registerRoutes(
     }
   });
 
+  // ── Note Tags ──
+
+  app.get("/api/note-tags", requireAuth, async (_req, res) => {
+    try {
+      res.json(await storage.getAllNoteTags());
+    } catch {
+      res.status(500).json({ error: "Failed to fetch note tags" });
+    }
+  });
+
+  app.post("/api/note-tags", requireAuth, async (req, res) => {
+    try {
+      const { name, colorCode } = req.body;
+      if (!name?.trim()) return res.status(400).json({ error: "Name required" });
+      const tag = await storage.createNoteTag({ name: name.trim(), colorCode: colorCode || "#6366f1" });
+      res.status(201).json(tag);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Failed to create tag" });
+    }
+  });
+
+  app.put("/api/note-tags/:id", requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { name, colorCode } = req.body;
+      const tag = await storage.updateNoteTag(id, { ...(name ? { name: name.trim() } : {}), ...(colorCode ? { colorCode } : {}) });
+      if (!tag) return res.status(404).json({ error: "Tag not found" });
+      res.json(tag);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Failed to update tag" });
+    }
+  });
+
+  app.delete("/api/note-tags/:id", requireAuth, async (req, res) => {
+    try {
+      await storage.deleteNoteTag(Number(req.params.id));
+      res.status(204).end();
+    } catch {
+      res.status(500).json({ error: "Failed to delete tag" });
+    }
+  });
+
   // ── Notes ──
 
   app.post("/api/notes", requireAuth, async (req, res) => {
     try {
-      const { rawInput, customerId, reminderAt } = req.body;
+      const { rawInput, customerId, reminderAt, tagIds } = req.body;
       if (!rawInput) return res.status(400).json({ error: "Note text is required" });
 
       const parsed = await processSalesNote(rawInput);
@@ -1088,11 +1130,10 @@ export async function registerRoutes(
         rawInput,
         customerId: customerId || null,
         reminderAt: reminderAt ? new Date(reminderAt) : null,
-      });
+      }, Array.isArray(tagIds) ? tagIds.map(Number) : []);
 
       let calendarEvent = null;
 
-      // Create calendar event from AI-extracted action item
       if (parsed.actionItem) {
         calendarEvent = await storage.createCalendarEvent({
           title: parsed.actionItem.title,
@@ -1106,7 +1147,6 @@ export async function registerRoutes(
         });
       }
 
-      // Also create a reminder calendar event if reminderAt is provided and different from AI action
       if (reminderAt && !parsed.actionItem) {
         const customer = customerId ? await storage.getCustomer(customerId) : null;
         calendarEvent = await storage.createCalendarEvent({
@@ -1120,7 +1160,6 @@ export async function registerRoutes(
           briefing: customer ? `Note reminder linked to ${customer.name}` : null,
         });
       } else if (reminderAt && parsed.actionItem) {
-        // Both exist — also save a separate reminder
         await storage.createCalendarEvent({
           title: `Reminder: ${parsed.title}`,
           description: parsed.content,
@@ -1140,13 +1179,49 @@ export async function registerRoutes(
     }
   });
 
+  app.put("/api/notes/:id", requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { title, content, customerId, reminderAt, tagIds } = req.body;
+      const note = await storage.updateNote(id, {
+        ...(title !== undefined ? { title } : {}),
+        ...(content !== undefined ? { content } : {}),
+        ...(customerId !== undefined ? { customerId: customerId || null } : {}),
+        ...(reminderAt !== undefined ? { reminderAt: reminderAt ? new Date(reminderAt) : null } : {}),
+      }, Array.isArray(tagIds) ? tagIds.map(Number) : undefined);
+      if (!note) return res.status(404).json({ error: "Note not found" });
+      res.json(note);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Failed to update note" });
+    }
+  });
+
+  app.delete("/api/notes/:id", requireAuth, async (req, res) => {
+    try {
+      await storage.deleteNote(Number(req.params.id));
+      res.status(204).end();
+    } catch {
+      res.status(500).json({ error: "Failed to delete note" });
+    }
+  });
+
   app.get("/api/notes", requireAuth, async (req, res) => {
     try {
       const customerId = req.query.customerId ? Number(req.query.customerId) : null;
-      const notesList = customerId
-        ? await storage.getNotesByCustomer(customerId)
-        : await storage.getAllNotes();
-      res.json(notesList);
+      if (customerId) {
+        return res.json(await storage.getNotesByCustomer(customerId));
+      }
+      const filters: { startDate?: Date; endDate?: Date; tagIds?: number[] } = {};
+      if (req.query.startDate) filters.startDate = new Date(req.query.startDate as string);
+      if (req.query.endDate) {
+        const end = new Date(req.query.endDate as string);
+        end.setHours(23, 59, 59, 999);
+        filters.endDate = end;
+      }
+      if (req.query.tags) {
+        filters.tagIds = (req.query.tags as string).split(",").map(Number).filter(Boolean);
+      }
+      res.json(await storage.getAllNotes(Object.keys(filters).length ? filters : undefined));
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch notes" });
     }
