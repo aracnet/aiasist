@@ -280,7 +280,7 @@ export default function QuoteDetail() {
 
     setEmailDialogOpen(true);
     if (!emailEditor) return;
-    emailEditor.commands.setContent("<p>Loading draft...</p>");
+    emailEditor.commands.setContent("<p>Loading template...</p>");
     setEmailDraftLoading(true);
     try {
       const res = await apiRequest("POST", "/api/ai/draft-followup", { quoteId: Number(id), type: "email" });
@@ -880,7 +880,7 @@ export default function QuoteDetail() {
               {emailDraftLoading && (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  Generating AI draft...
+                  Loading template...
                 </div>
               )}
               <div className="border rounded-md">
