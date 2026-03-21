@@ -16,7 +16,7 @@ import type {
   CalendarEvent, InsertCalendarEvent,
   InviteToken, AuditLog,
   Estimate, InsertEstimate,
-  PipelineStage, PipelineDeal, InsertPipelineDeal,
+  PipelineStage, InsertPipelineStage, PipelineDeal, InsertPipelineDeal,
   EmailTemplate, InsertEmailTemplate,
 } from "@shared/schema";
 import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray } from "drizzle-orm";
@@ -134,6 +134,9 @@ export interface IStorage {
   getCustomerDocumentCounts(): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]>;
 
   getAllPipelineStages(): Promise<PipelineStage[]>;
+  createPipelineStage(data: InsertPipelineStage): Promise<PipelineStage>;
+  updatePipelineStage(id: number, data: Partial<InsertPipelineStage>): Promise<PipelineStage | undefined>;
+  deletePipelineStage(id: number): Promise<void>;
   getAllPipelineDeals(): Promise<PipelineDeal[]>;
   createPipelineDeal(data: InsertPipelineDeal): Promise<PipelineDeal>;
   getPipelineDeal(id: number): Promise<PipelineDeal | undefined>;
@@ -743,6 +746,20 @@ export class DatabaseStorage implements IStorage {
 
   async getAllPipelineStages(): Promise<PipelineStage[]> {
     return db.select().from(pipelineStages).orderBy(asc(pipelineStages.sortOrder));
+  }
+
+  async createPipelineStage(data: InsertPipelineStage): Promise<PipelineStage> {
+    const [stage] = await db.insert(pipelineStages).values(data).returning();
+    return stage;
+  }
+
+  async updatePipelineStage(id: number, data: Partial<InsertPipelineStage>): Promise<PipelineStage | undefined> {
+    const [stage] = await db.update(pipelineStages).set(data).where(eq(pipelineStages.id, id)).returning();
+    return stage;
+  }
+
+  async deletePipelineStage(id: number): Promise<void> {
+    await db.delete(pipelineStages).where(eq(pipelineStages.id, id));
   }
 
   async getAllPipelineDeals(): Promise<PipelineDeal[]> {

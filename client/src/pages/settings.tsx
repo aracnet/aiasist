@@ -11,8 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail } from "lucide-react";
-import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate } from "@shared/schema";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2 } from "lucide-react";
+import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage } from "@shared/schema";
 
 const PRESET_COLORS = [
   "#6366f1", "#8b5cf6", "#ec4899", "#ef4444",
@@ -220,6 +220,168 @@ const TEMPLATE_OPTIONS = [
   { value: "payment_reminder",  label: "Payment Reminder" },
 ];
 
+const STAGE_COLOR_OPTIONS = [
+  { value: "blue",   bg: "bg-blue-500" },
+  { value: "green",  bg: "bg-emerald-500" },
+  { value: "yellow", bg: "bg-amber-400" },
+  { value: "orange", bg: "bg-orange-500" },
+  { value: "red",    bg: "bg-red-500" },
+  { value: "violet", bg: "bg-violet-500" },
+  { value: "slate",  bg: "bg-slate-400" },
+];
+
+function PipelineStagesSection() {
+  const { toast } = useToast();
+  const [newName, setNewName] = useState("");
+  const [newColor, setNewColor] = useState("blue");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editColor, setEditColor] = useState("blue");
+
+  const { data: stages = [], isLoading } = useQuery<PipelineStage[]>({
+    queryKey: ["/api/pipeline/stages"],
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (data: { name: string; color: string; sortOrder: number }) =>
+      apiRequest("POST", "/api/pipeline/stages", data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] });
+      setNewName("");
+      setNewColor("blue");
+      toast({ title: "Stage added" });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, ...data }: { id: number; name?: string; color?: string }) =>
+      apiRequest("PATCH", `/api/pipeline/stages/${id}`, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] });
+      setEditingId(null);
+      toast({ title: "Stage updated" });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/pipeline/stages/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] });
+      toast({ title: "Stage deleted" });
+    },
+    onError: (err: any) => toast({ title: "Cannot delete stage", description: err.message, variant: "destructive" }),
+  });
+
+  function startEdit(stage: PipelineStage) {
+    setEditingId(stage.id);
+    setEditName(stage.name);
+    setEditColor(stage.color);
+  }
+
+  function saveEdit() {
+    if (!editName.trim() || editingId === null) return;
+    updateMutation.mutate({ id: editingId, name: editName.trim(), color: editColor });
+  }
+
+  function addStage() {
+    if (!newName.trim()) return;
+    const sortOrder = stages.length > 0 ? Math.max(...stages.map((s) => s.sortOrder)) + 1 : 0;
+    createMutation.mutate({ name: newName.trim(), color: newColor, sortOrder });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base font-semibold">
+          <Layers className="w-4 h-4" />
+          Pipeline Stages
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {isLoading ? (
+          <div className="space-y-2">{[...Array(4)].map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+        ) : (
+          <>
+            {stages.map((stage) =>
+              editingId === stage.id ? (
+                <div key={stage.id} className="flex items-center gap-2">
+                  <Input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="flex-1 h-9"
+                    data-testid={`input-stage-name-${stage.id}`}
+                    onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
+                    autoFocus
+                  />
+                  <div className="flex gap-1">
+                    {STAGE_COLOR_OPTIONS.map((c) => (
+                      <button
+                        key={c.value}
+                        type="button"
+                        onClick={() => setEditColor(c.value)}
+                        className={`w-5 h-5 rounded-full ${c.bg} ${editColor === c.value ? "ring-2 ring-offset-1 ring-foreground/50" : ""}`}
+                        data-testid={`color-edit-${c.value}-${stage.id}`}
+                      />
+                    ))}
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={saveEdit} disabled={updateMutation.isPending} data-testid={`button-save-stage-${stage.id}`}>
+                    <Check className="w-4 h-4" />
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditingId(null)} data-testid={`button-cancel-stage-${stage.id}`}>
+                    <X className="w-4 h-4" />
+                  </Button>
+                </div>
+              ) : (
+                <div key={stage.id} className="flex items-center gap-2 group">
+                  <div className={`w-3 h-3 rounded-full shrink-0 ${STAGE_COLOR_OPTIONS.find((c) => c.value === stage.color)?.bg ?? "bg-slate-400"}`} />
+                  <span className="flex-1 text-sm" data-testid={`text-stage-name-${stage.id}`}>{stage.name}</span>
+                  <Button size="sm" variant="ghost" onClick={() => startEdit(stage)} data-testid={`button-edit-stage-${stage.id}`}>
+                    <Pencil className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => deleteMutation.mutate(stage.id)} disabled={deleteMutation.isPending} data-testid={`button-delete-stage-${stage.id}`}>
+                    <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                  </Button>
+                </div>
+              )
+            )}
+          </>
+        )}
+
+        <div className="border-t pt-3 space-y-2">
+          <p className="text-xs text-muted-foreground font-medium">Add new stage</p>
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="Stage name..."
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              className="flex-1 h-9"
+              data-testid="input-new-stage-name"
+              onKeyDown={(e) => { if (e.key === "Enter") addStage(); }}
+            />
+            <div className="flex gap-1">
+              {STAGE_COLOR_OPTIONS.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  onClick={() => setNewColor(c.value)}
+                  className={`w-5 h-5 rounded-full ${c.bg} ${newColor === c.value ? "ring-2 ring-offset-1 ring-foreground/50" : ""}`}
+                  data-testid={`color-new-${c.value}`}
+                />
+              ))}
+            </div>
+            <Button size="sm" onClick={addStage} disabled={!newName.trim() || createMutation.isPending} data-testid="button-add-stage">
+              <Plus className="w-4 h-4 mr-1" />
+              Add
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function Settings() {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -425,6 +587,10 @@ export default function Settings() {
           <TabsTrigger value="email-templates" data-testid="tab-email-templates">
             <Mail className="w-4 h-4 mr-1.5" />
             Email Templates
+          </TabsTrigger>
+          <TabsTrigger value="pipeline" data-testid="tab-pipeline">
+            <Layers className="w-4 h-4 mr-1.5" />
+            Pipeline
           </TabsTrigger>
         </TabsList>
 
@@ -768,6 +934,10 @@ export default function Settings() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="pipeline" className="space-y-4">
+          <PipelineStagesSection />
         </TabsContent>
       </Tabs>
     </div>

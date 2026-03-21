@@ -1540,6 +1540,50 @@ export async function registerRoutes(
     res.json(await storage.getAllPipelineStages());
   });
 
+  app.post("/api/pipeline/stages", requireAuth, async (req, res) => {
+    try {
+      const { name, color, sortOrder } = req.body;
+      if (!name || !name.trim()) return res.status(400).json({ error: "Stage name is required" });
+      const stage = await storage.createPipelineStage({
+        name: name.trim(),
+        color: color || "blue",
+        sortOrder: sortOrder ?? 0,
+      });
+      res.json(stage);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.patch("/api/pipeline/stages/:id", requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { name, color, sortOrder } = req.body;
+      const updates: Record<string, any> = {};
+      if (name !== undefined) updates.name = name.trim();
+      if (color !== undefined) updates.color = color;
+      if (sortOrder !== undefined) updates.sortOrder = sortOrder;
+      const stage = await storage.updatePipelineStage(id, updates);
+      if (!stage) return res.status(404).json({ error: "Stage not found" });
+      res.json(stage);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.delete("/api/pipeline/stages/:id", requireAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const deals = await storage.getAllPipelineDeals();
+      const hasDeals = deals.some((d) => d.stageId === id);
+      if (hasDeals) return res.status(400).json({ error: "Cannot delete a stage that has active deals. Move or delete those deals first." });
+      await storage.deletePipelineStage(id);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get("/api/pipeline/deals", requireAuth, async (_req, res) => {
     res.json(await storage.getAllPipelineDeals());
   });
