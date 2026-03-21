@@ -17,10 +17,10 @@ type EnrichedEvent = CalendarEvent & {
   briefing?: string | null;
 };
 
-const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
-  "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
-  "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
 ];
 
 function isSameDay(a: Date, b: Date) {
@@ -31,7 +31,7 @@ function isSameDay(a: Date, b: Date) {
 
 function EventRow({ event }: { event: EnrichedEvent }) {
   const start = new Date(event.startTime);
-  const timeStr = start.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = start.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
   const isNote = !!event.noteId;
 
   return (
@@ -57,7 +57,7 @@ function EventRow({ event }: { event: EnrichedEvent }) {
           <Link href={`/notes?highlight=${event.noteId}`}>
             <span className="inline-flex items-center gap-1 text-[11px] rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 text-amber-700 dark:text-amber-400 cursor-pointer hover:underline mt-1">
               <StickyNote className="w-2.5 h-2.5" />
-              Notu görüntüle
+              View note
             </span>
           </Link>
         )}
@@ -133,19 +133,19 @@ export default function CalendarPage() {
     <div className="p-6 md:p-8 space-y-6 max-w-5xl mx-auto">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Takvim</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Notlardan otomatik oluşturulan takip etkinlikleri ve hatırlatmalar</p>
+          <h1 className="text-2xl font-bold tracking-tight">Calendar</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">Auto-generated follow-up events and reminders from notes</p>
         </div>
-        <Button variant="outline" size="sm" onClick={goToday} data-testid="button-today">Bugün</Button>
+        <Button variant="outline" size="sm" onClick={goToday} data-testid="button-today">Today</Button>
       </div>
 
       {/* Stats */}
       {!isLoading && allEvents.length > 0 && (
         <div className="grid grid-cols-3 gap-3">
           {[
-            { label: "Bugün", value: todayEvents.length, icon: CalendarCheck, color: "text-emerald-600" },
-            { label: "Bu Ay", value: monthEvents.length, icon: CalendarClock, color: "text-primary" },
-            { label: "Toplam", value: allEvents.length, icon: CalendarClock, color: "text-violet-600" },
+            { label: "Today", value: todayEvents.length, icon: CalendarCheck, color: "text-emerald-600" },
+            { label: "This Month", value: monthEvents.length, icon: CalendarClock, color: "text-primary" },
+            { label: "Total", value: allEvents.length, icon: CalendarClock, color: "text-violet-600" },
           ].map(({ label, value, icon: Icon, color }) => (
             <Card key={label}>
               <CardContent className="p-4 flex items-center gap-3">
@@ -243,12 +243,12 @@ export default function CalendarPage() {
               <>
                 <h3 className="font-semibold text-sm mb-3 flex items-center gap-2" data-testid="text-selected-day">
                   <CalendarCheck className="w-4 h-4 text-primary" />
-                  {selectedDay.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}
+                  {selectedDay.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" })}
                 </h3>
                 {selectedEvents.length === 0 ? (
                   <div className="text-center py-8">
                     <StickyNote className="w-8 h-8 text-muted-foreground/40 mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">Bu gün için etkinlik yok</p>
+                    <p className="text-sm text-muted-foreground">No events for this day</p>
                   </div>
                 ) : (
                   <div>
@@ -260,7 +260,7 @@ export default function CalendarPage() {
               </>
             ) : (
               <div className="text-center py-8 text-muted-foreground">
-                <p className="text-sm">Bir gün seçin</p>
+                <p className="text-sm">Select a day</p>
               </div>
             )}
           </CardContent>

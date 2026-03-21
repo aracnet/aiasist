@@ -43,8 +43,7 @@ function navItems(role?: string) {
     { title: "Dashboard",     url: "/",             icon: LayoutDashboard },
     ...(isOwnerOrSales ? [
       { title: "Estimates",     url: "/estimates",     icon: Calculator },
-      { title: "Documents",     url: "/quotes",        icon: FileText },
-      { title: "Invoice",       url: "/quotes/new",    icon: Plus },
+      { title: "Invoice",       url: "/quotes",        icon: FileText },
       { title: "Pipeline",      url: "/pipeline",      icon: GitBranch },
       { title: "Notes",         url: "/notes",         icon: StickyNote },
       { title: "Calendar",      url: "/calendar",      icon: CalendarDays },
@@ -69,7 +68,7 @@ function navItems(role?: string) {
   if (r === "viewer") {
     return [
       { title: "Dashboard",  url: "/",         icon: LayoutDashboard },
-      { title: "Documents",  url: "/quotes",   icon: FileText },
+      { title: "Invoice",    url: "/quotes",   icon: FileText },
       { title: "Products",   url: "/products", icon: Package },
       { title: "Profile",    url: "/profile",  icon: User },
     ];

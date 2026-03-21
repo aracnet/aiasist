@@ -1286,7 +1286,7 @@ export async function registerRoutes(
         .filter(n => !coveredNoteIds.has(n.id))
         .map(n => ({
           id: -(n.id),  // negative ID signals synthetic (no DB row)
-          title: `Hatırlatma: ${n.title}`,
+          title: `Reminder: ${n.title}`,
           description: n.content,
           startTime: n.reminderAt!,
           endTime: null,

@@ -69,7 +69,7 @@ function TagMultiSelect({
       </PopoverTrigger>
       <PopoverContent className="w-56 p-1.5" align="start">
         {tags.length === 0 ? (
-          <p className="text-xs text-muted-foreground p-2">Henüz etiket yok. Ayarlardan ekleyin.</p>
+          <p className="text-xs text-muted-foreground p-2">No tags yet. Add them in Settings.</p>
         ) : (
           tags.map(t => (
             <button
@@ -115,20 +115,20 @@ function QuickNoteInput({ onSaved, customers, tags }: {
       queryClient.invalidateQueries({ queryKey: ["/api/calendar-events/upcoming"] });
       const hasAction = !!data.calendarEvent;
       const actionDate = hasAction
-        ? new Date(data.calendarEvent.startTime).toLocaleDateString("tr-TR", {
+        ? new Date(data.calendarEvent.startTime).toLocaleDateString("en-US", {
             weekday: "long", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
           })
         : null;
       toast({
-        title: "Not kaydedildi",
+        title: "Note saved",
         description: hasAction
-          ? `"${data.note.title}" — Takvime eklendi: ${actionDate}`
-          : `"${data.note.title}" başarıyla kaydedildi`,
+          ? `"${data.note.title}" — Added to calendar: ${actionDate}`
+          : `"${data.note.title}" saved successfully`,
       });
       onSaved();
     },
     onError: (err: any) => {
-      toast({ title: "Not kaydedilemedi", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to save note", description: err.message, variant: "destructive" });
     },
   });
 
@@ -145,11 +145,11 @@ function QuickNoteInput({ onSaved, customers, tags }: {
   const startVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      toast({ title: "Ses desteklenmiyor", description: "Chrome veya Edge kullanın.", variant: "destructive" });
+      toast({ title: "Voice not supported", description: "Use Chrome or Edge.", variant: "destructive" });
       return;
     }
     const recognition = new SpeechRecognition();
-    recognition.continuous = false; recognition.interimResults = true; recognition.lang = "tr-TR";
+    recognition.continuous = false; recognition.interimResults = true; recognition.lang = "en-US";
     setIsListening(true);
     recognition.onresult = (e: any) => {
       setNote(Array.from(e.results).map((r: any) => r[0].transcript).join(""));
@@ -164,14 +164,14 @@ function QuickNoteInput({ onSaved, customers, tags }: {
       <CardContent className="p-4 space-y-3">
         <div className="flex items-center gap-2 mb-1">
           <Brain className="w-4 h-4 text-primary" />
-          <span className="text-sm font-semibold">Yeni Not</span>
-          <span className="text-xs text-muted-foreground">AI özet çıkaracak ve takvim etkinliği oluşturabilecek</span>
+          <span className="text-sm font-semibold">New Note</span>
+          <span className="text-xs text-muted-foreground">AI will summarize and can create a calendar event</span>
         </div>
         <div className="relative">
           <Textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={"örn. \"NID Global ile i-Control görüşmesi. %5 indirim istiyorlar. Pazartesi 14:00'te yeni proforma ile arayacağım.\""}
+            placeholder={"e.g. \"Call with NID Global about i-Control. They want 5% discount. Will call back Monday 2pm with a revised proforma.\""}
             className="min-h-[80px] pr-10 text-sm resize-none"
             data-testid="textarea-note-input"
             onKeyDown={(e) => {
@@ -189,13 +189,13 @@ function QuickNoteInput({ onSaved, customers, tags }: {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label className="text-xs text-muted-foreground mb-1.5 block">Müşteri (isteğe bağlı)</Label>
+            <Label className="text-xs text-muted-foreground mb-1.5 block">Customer (optional)</Label>
             <Select value={customerId || "none"} onValueChange={v => setCustomerId(v === "none" ? "" : v)}>
               <SelectTrigger className="h-8 text-sm" data-testid="select-note-customer">
-                <SelectValue placeholder="Müşteri seç..." />
+                <SelectValue placeholder="Select customer..." />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">Kişisel not</SelectItem>
+                <SelectItem value="none">Personal note</SelectItem>
                 {customers.map(c => (
                   <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
                 ))}
@@ -203,7 +203,7 @@ function QuickNoteInput({ onSaved, customers, tags }: {
             </Select>
           </div>
           <div>
-            <Label className="text-xs text-muted-foreground mb-1.5 block">Hatırlatma (isteğe bağlı)</Label>
+            <Label className="text-xs text-muted-foreground mb-1.5 block">Reminder (optional)</Label>
             <Input
               type="datetime-local"
               value={reminderAt}
@@ -215,12 +215,12 @@ function QuickNoteInput({ onSaved, customers, tags }: {
         </div>
         {tags.length > 0 && (
           <div>
-            <Label className="text-xs text-muted-foreground mb-1.5 block">Etiketler (isteğe bağlı)</Label>
+            <Label className="text-xs text-muted-foreground mb-1.5 block">Tags (optional)</Label>
             <TagMultiSelect tags={tags} selected={selectedTagIds} onChange={setSelectedTagIds} />
           </div>
         )}
         <div className="flex justify-between items-center">
-          <span className="text-[11px] text-muted-foreground">Ctrl+Enter ile kaydet</span>
+          <span className="text-[11px] text-muted-foreground">Ctrl+Enter to save</span>
           <Button
             size="sm"
             onClick={handleSave}
@@ -229,8 +229,8 @@ function QuickNoteInput({ onSaved, customers, tags }: {
             data-testid="button-save-note"
           >
             {createNote.isPending
-              ? <><LoaderCircle className="w-3.5 h-3.5 animate-spin" /> Kaydediliyor...</>
-              : <><Send className="w-3.5 h-3.5" /> Notu Kaydet</>}
+              ? <><LoaderCircle className="w-3.5 h-3.5 animate-spin" /> Saving...</>
+              : <><Send className="w-3.5 h-3.5" /> Save Note</>}
           </Button>
         </div>
       </CardContent>
@@ -255,11 +255,11 @@ function EditNoteDialog({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notes"], exact: false });
       queryClient.invalidateQueries({ queryKey: ["/api/calendar-events/upcoming"] });
-      toast({ title: "Not güncellendi" });
+      toast({ title: "Note updated" });
       onClose();
     },
     onError: (err: any) => {
-      toast({ title: "Hata", description: err.message, variant: "destructive" });
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
 
@@ -279,14 +279,14 @@ function EditNoteDialog({
       <Card className="w-full max-w-lg">
         <CardContent className="p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-semibold">Notu Düzenle</h3>
+            <h3 className="font-semibold">Edit Note</h3>
             <button onClick={onClose} className="text-muted-foreground hover:text-foreground" data-testid="button-close-edit-note">
               <X className="w-4 h-4" />
             </button>
           </div>
           <div className="space-y-3">
             <div>
-              <Label className="text-xs text-muted-foreground mb-1.5 block">Başlık</Label>
+              <Label className="text-xs text-muted-foreground mb-1.5 block">Title</Label>
               <Input
                 value={title}
                 onChange={e => setTitle(e.target.value)}
@@ -295,7 +295,7 @@ function EditNoteDialog({
               />
             </div>
             <div>
-              <Label className="text-xs text-muted-foreground mb-1.5 block">İçerik</Label>
+              <Label className="text-xs text-muted-foreground mb-1.5 block">Content</Label>
               <Textarea
                 value={content}
                 onChange={e => setContent(e.target.value)}
@@ -305,13 +305,13 @@ function EditNoteDialog({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5 block">Müşteri</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5 block">Customer</Label>
                 <Select value={customerId} onValueChange={setCustomerId}>
                   <SelectTrigger className="h-8 text-sm" data-testid="select-edit-note-customer">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Kişisel not</SelectItem>
+                    <SelectItem value="none">Personal note</SelectItem>
                     {customers.map(c => (
                       <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
                     ))}
@@ -319,7 +319,7 @@ function EditNoteDialog({
                 </Select>
               </div>
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5 block">Hatırlatma</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5 block">Reminder</Label>
                 <Input
                   type="datetime-local"
                   value={reminderAt}
@@ -331,13 +331,13 @@ function EditNoteDialog({
             </div>
             {tags.length > 0 && (
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5 block">Etiketler</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5 block">Tags</Label>
                 <TagMultiSelect tags={tags} selected={selectedTagIds} onChange={setSelectedTagIds} />
               </div>
             )}
           </div>
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" size="sm" onClick={onClose} data-testid="button-cancel-edit-note">İptal</Button>
+            <Button variant="outline" size="sm" onClick={onClose} data-testid="button-cancel-edit-note">Cancel</Button>
             <Button
               size="sm"
               onClick={handleSave}
@@ -345,7 +345,7 @@ function EditNoteDialog({
               data-testid="button-confirm-edit-note"
             >
               {updateNote.isPending ? <LoaderCircle className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
-              Kaydet
+              Save
             </Button>
           </div>
         </CardContent>
@@ -373,16 +373,16 @@ function NoteCard({ note, customers, tags, highlighted }: { note: NoteWithTags; 
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notes"], exact: false });
       queryClient.invalidateQueries({ queryKey: ["/api/calendar-events/upcoming"] });
-      toast({ title: "Not silindi" });
+      toast({ title: "Note deleted" });
     },
     onError: (err: any) => {
-      toast({ title: "Silinemedi", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to delete", description: err.message, variant: "destructive" });
     },
   });
 
   const date = new Date(note.createdAt);
-  const dateLabel = date.toLocaleDateString("tr-TR", { month: "short", day: "numeric", year: "numeric" });
-  const timeLabel = date.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const dateLabel = date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const timeLabel = date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
   const customer = note.customerId ? customers.find(c => c.id === note.customerId) : null;
   const reminderDate = note.reminderAt ? new Date(note.reminderAt) : null;
 
@@ -399,20 +399,20 @@ function NoteCard({ note, customers, tags, highlighted }: { note: NoteWithTags; 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Notu sil</AlertDialogTitle>
+            <AlertDialogTitle>Delete note</AlertDialogTitle>
             <AlertDialogDescription>
-              "{note.title}" notunu kalıcı olarak silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.
+              Are you sure you want to permanently delete "{note.title}"? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="button-cancel-delete-note">İptal</AlertDialogCancel>
+            <AlertDialogCancel data-testid="button-cancel-delete-note">Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteNote.mutate()}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               data-testid="button-confirm-delete-note"
             >
               {deleteNote.isPending ? <LoaderCircle className="w-4 h-4 animate-spin mr-1" /> : null}
-              Sil
+              Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -437,13 +437,13 @@ function NoteCard({ note, customers, tags, highlighted }: { note: NoteWithTags; 
                     </Link>
                   ) : (
                     <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <User className="w-3 h-3" />Kişisel not
+                      <User className="w-3 h-3" />Personal note
                     </span>
                   )}
                   {reminderDate && (
                     <span className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400" data-testid={`text-note-reminder-${note.id}`}>
                       <Bell className="w-3 h-3" />
-                      {reminderDate.toLocaleDateString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      {reminderDate.toLocaleDateString("en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                     </span>
                   )}
                 </div>
@@ -458,7 +458,7 @@ function NoteCard({ note, customers, tags, highlighted }: { note: NoteWithTags; 
                 onClick={() => setEditing(true)}
                 className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 data-testid={`button-edit-note-${note.id}`}
-                title="Düzenle"
+                title="Edit"
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
@@ -466,7 +466,7 @@ function NoteCard({ note, customers, tags, highlighted }: { note: NoteWithTags; 
                 onClick={() => setConfirmDelete(true)}
                 className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                 data-testid={`button-delete-note-${note.id}`}
-                title="Sil"
+                title="Delete"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -552,8 +552,8 @@ export default function NotesPage() {
     <div className="p-6 md:p-8 space-y-6 max-w-3xl mx-auto">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Notlar</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">AI destekli satış notları — otomatik takip oluşturma</p>
+          <h1 className="text-2xl font-bold tracking-tight">Notes</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">AI-powered sales notes — automatic follow-up creation</p>
         </div>
         <Button
           size="sm"
@@ -562,7 +562,7 @@ export default function NotesPage() {
           data-testid="button-new-note"
         >
           <Brain className="w-4 h-4" />
-          {showInput ? "Kapat" : "Yeni Not"}
+          {showInput ? "Close" : "New Note"}
         </Button>
       </div>
 
@@ -578,7 +578,7 @@ export default function NotesPage() {
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Notlarda ara..."
+            placeholder="Search notes..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -593,7 +593,7 @@ export default function NotesPage() {
               value={startDate}
               onChange={e => setStartDate(e.target.value)}
               className="h-8 text-sm w-36"
-              placeholder="Başlangıç"
+              placeholder="Start"
               data-testid="input-filter-start-date"
             />
             <span className="text-muted-foreground text-sm">—</span>
@@ -602,7 +602,7 @@ export default function NotesPage() {
               value={endDate}
               onChange={e => setEndDate(e.target.value)}
               className="h-8 text-sm w-36"
-              placeholder="Bitiş"
+              placeholder="End"
               data-testid="input-filter-end-date"
             />
           </div>
@@ -618,7 +618,7 @@ export default function NotesPage() {
               data-testid="button-clear-filters"
             >
               <X className="w-3 h-3" />
-              Filtreleri temizle
+              Clear filters
             </button>
           )}
         </div>
@@ -641,21 +641,21 @@ export default function NotesPage() {
             <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
               <StickyNote className="w-7 h-7 text-muted-foreground" />
             </div>
-            <p className="font-medium mb-1">{search || hasFilters ? "Eşleşen not bulunamadı" : "Henüz not yok"}</p>
+            <p className="font-medium mb-1">{search || hasFilters ? "No matching notes found" : "No notes yet"}</p>
             <p className="text-sm text-muted-foreground mb-4">
-              {search || hasFilters ? "Farklı filtreler deneyin" : "Yeni Not butonuna tıklayarak ilk notunuzu ekleyin"}
+              {search || hasFilters ? "Try different filters" : "Click New Note to add your first note"}
             </p>
             {!search && !hasFilters && (
               <Button variant="outline" size="sm" onClick={() => setShowInput(true)} data-testid="button-empty-new-note">
                 <Brain className="w-4 h-4 mr-1.5" />
-                İlk notunuzu yazın
+                Write your first note
               </Button>
             )}
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">{filtered.length} not</p>
+          <p className="text-xs text-muted-foreground">{filtered.length} {filtered.length === 1 ? "note" : "notes"}</p>
           {filtered.map(note => (
             <NoteCard key={note.id} note={note} customers={customers} tags={allTags} highlighted={highlightId === note.id} />
           ))}
