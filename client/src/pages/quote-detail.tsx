@@ -285,13 +285,10 @@ export default function QuoteDetail() {
     try {
       const res = await apiRequest("POST", "/api/ai/draft-followup", { quoteId: Number(id), type: "email" });
       const data = await res.json();
-      const raw: string = data.message || "";
-      const lines = raw.split("\n");
-      let body = raw;
-      if (lines.length > 1 && lines[1].trim() === "") {
-        body = lines.slice(2).join("\n");
-      }
-      const html = body
+      // Template response: { subject, body }; fallback for legacy { message }
+      const bodyText: string = data.body || data.message || "";
+      if (data.subject) setEmailSubject(data.subject);
+      const html = bodyText
         .split(/\n{2,}/)
         .map(p => `<p>${p.replace(/\n/g, "<br>")}</p>`)
         .join("");

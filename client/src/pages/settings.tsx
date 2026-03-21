@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check } from "lucide-react";
-import type { AppSettings, CompanyProfile, NoteTag } from "@shared/schema";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail } from "lucide-react";
+import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate } from "@shared/schema";
 
 const PRESET_COLORS = [
   "#6366f1", "#8b5cf6", "#ec4899", "#ef4444",
@@ -208,9 +210,24 @@ function NoteTagsSection() {
   );
 }
 
+const EMAIL_TEMPLATE_VARS = [
+  "[ClientName]", "[DocumentType]", "[DocumentNumber]",
+  "[TotalAmount]", "[SenderName]", "[CompanyName]",
+];
+
+const TEMPLATE_OPTIONS = [
+  { value: "document_send",     label: "Document Delivery" },
+  { value: "payment_reminder",  label: "Payment Reminder" },
+];
+
 export default function Settings() {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // ── Email template state ──
+  const [selectedTemplateType, setSelectedTemplateType] = useState("document_send");
+  const [tplSubject, setTplSubject] = useState("");
+  const [tplBody, setTplBody] = useState("");
 
   const [taxTypes, setTaxTypes] = useState<string[]>([]);
   const [defaultCurrency, setDefaultCurrency] = useState("TRY");
@@ -238,6 +255,35 @@ export default function Settings() {
 
   const { data: profile, isLoading: profileLoading } = useQuery<CompanyProfile | null>({
     queryKey: ["/api/profile"],
+  });
+
+  const { data: emailTemplates = [] } = useQuery<EmailTemplate[]>({
+    queryKey: ["/api/email-templates"],
+  });
+
+  // Sync form when template selection or data changes
+  useEffect(() => {
+    const tpl = emailTemplates.find(t => t.templateType === selectedTemplateType);
+    if (tpl) {
+      setTplSubject(tpl.subject);
+      setTplBody(tpl.body);
+    } else {
+      setTplSubject("");
+      setTplBody("");
+    }
+  }, [selectedTemplateType, emailTemplates]);
+
+  const saveTemplateMutation = useMutation({
+    mutationFn: () =>
+      apiRequest("PUT", `/api/email-templates/${selectedTemplateType}`, {
+        subject: tplSubject,
+        body: tplBody,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/email-templates"] });
+      toast({ title: "Template saved" });
+    },
+    onError: (err: any) => toast({ title: "Failed to save template", description: err.message, variant: "destructive" }),
   });
 
   useEffect(() => {
@@ -363,12 +409,22 @@ export default function Settings() {
   }
 
   return (
-    <div className="p-6 md:p-8 space-y-8 max-w-2xl mx-auto pb-8">
-      <div>
+    <div className="p-6 md:p-8 max-w-2xl mx-auto pb-8">
+      <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight" data-testid="text-settings-title">Settings</h1>
         <p className="text-sm text-muted-foreground mt-0.5">Manage your company profile and app preferences</p>
       </div>
 
+      <Tabs defaultValue="general">
+        <TabsList className="mb-6">
+          <TabsTrigger value="general" data-testid="tab-general">General</TabsTrigger>
+          <TabsTrigger value="email-templates" data-testid="tab-email-templates">
+            <Mail className="w-4 h-4 mr-1.5" />
+            Email Templates
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="general" className="space-y-8">
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -633,6 +689,81 @@ export default function Settings() {
           <NoteTagsSection />
         </div>
       </div>
+        </TabsContent>
+
+        <TabsContent value="email-templates" className="space-y-6">
+          <div>
+            <h2 className="text-lg font-semibold flex items-center gap-2 mb-1">
+              <Mail className="w-5 h-5" />
+              Email Templates
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Customise the emails that are pre-filled when sending documents.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <Label>Template</Label>
+            <Select value={selectedTemplateType} onValueChange={setSelectedTemplateType}>
+              <SelectTrigger data-testid="select-template-type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TEMPLATE_OPTIONS.map(opt => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Card>
+            <CardContent className="pt-5 space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="tpl-subject">Subject</Label>
+                <Input
+                  id="tpl-subject"
+                  value={tplSubject}
+                  onChange={e => setTplSubject(e.target.value)}
+                  placeholder="Email subject line"
+                  data-testid="input-tpl-subject"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="tpl-body">Body</Label>
+                <Textarea
+                  id="tpl-body"
+                  value={tplBody}
+                  onChange={e => setTplBody(e.target.value)}
+                  placeholder="Email body..."
+                  className="min-h-[220px] font-mono text-sm resize-y"
+                  data-testid="input-tpl-body"
+                />
+              </div>
+
+              <div className="rounded-md bg-muted/50 border px-4 py-3 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Available variables</p>
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {EMAIL_TEMPLATE_VARS.map(v => (
+                    <code key={v} className="text-xs bg-background border rounded px-1.5 py-0.5 text-foreground">{v}</code>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  onClick={() => saveTemplateMutation.mutate()}
+                  disabled={!tplSubject.trim() || !tplBody.trim() || saveTemplateMutation.isPending}
+                  data-testid="button-save-template"
+                >
+                  <Save className="w-4 h-4 mr-1" />
+                  {saveTemplateMutation.isPending ? "Saving..." : "Save Template"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

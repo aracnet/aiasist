@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals } from "@shared/schema";
+import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals, emailTemplates } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
@@ -17,6 +17,7 @@ import type {
   InviteToken, AuditLog,
   Estimate, InsertEstimate,
   PipelineStage, PipelineDeal, InsertPipelineDeal,
+  EmailTemplate, InsertEmailTemplate,
 } from "@shared/schema";
 import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray } from "drizzle-orm";
 
@@ -138,6 +139,12 @@ export interface IStorage {
   getPipelineDeal(id: number): Promise<PipelineDeal | undefined>;
   updatePipelineDeal(id: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined>;
   deletePipelineDeal(id: number): Promise<void>;
+
+  // Email Templates
+  getAllEmailTemplates(): Promise<EmailTemplate[]>;
+  getEmailTemplate(templateType: string): Promise<EmailTemplate | undefined>;
+  upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
+  seedEmailTemplates(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -759,6 +766,52 @@ export class DatabaseStorage implements IStorage {
 
   async deletePipelineDeal(id: number): Promise<void> {
     await db.delete(pipelineDeals).where(eq(pipelineDeals.id, id));
+  }
+
+  // ── Email Templates ──────────────────────────────────────────────────────
+  async getAllEmailTemplates(): Promise<EmailTemplate[]> {
+    return db.select().from(emailTemplates).orderBy(asc(emailTemplates.templateType));
+  }
+
+  async getEmailTemplate(templateType: string): Promise<EmailTemplate | undefined> {
+    const [row] = await db.select().from(emailTemplates).where(eq(emailTemplates.templateType, templateType));
+    return row;
+  }
+
+  async upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate> {
+    const existing = await this.getEmailTemplate(data.templateType);
+    if (existing) {
+      const [row] = await db
+        .update(emailTemplates)
+        .set({ subject: data.subject, body: data.body, updatedAt: new Date() })
+        .where(eq(emailTemplates.templateType, data.templateType))
+        .returning();
+      return row;
+    }
+    const [row] = await db.insert(emailTemplates).values(data).returning();
+    return row;
+  }
+
+  async seedEmailTemplates(): Promise<void> {
+    const existing = await this.getAllEmailTemplates();
+    if (existing.length > 0) return;
+
+    const defaults: InsertEmailTemplate[] = [
+      {
+        templateType: "document_send",
+        subject: "Your [DocumentType] from [CompanyName]",
+        body: "Dear [ClientName],\n\nThank you for your interest in our company, products, and services. Please find your [DocumentType] ([DocumentNumber]) attached to this email.\n\nIf you have any further questions, please do not hesitate to contact us.\n\nBest Regards,\n[SenderName]",
+      },
+      {
+        templateType: "payment_reminder",
+        subject: "Reminder: Pending [DocumentType] - [DocumentNumber]",
+        body: "Dear [ClientName],\n\nThis is a gentle reminder regarding your pending [DocumentType] ([DocumentNumber]) for the amount of [TotalAmount]. Please find the document attached for your reference.\n\nIf you have already processed the payment or have any questions, please let us know.\n\nBest Regards,\n[SenderName]",
+      },
+    ];
+
+    for (const tpl of defaults) {
+      await db.insert(emailTemplates).values(tpl);
+    }
   }
 }
 

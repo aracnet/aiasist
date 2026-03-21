@@ -114,10 +114,22 @@ function calculateQuoteTotals(items: any[], globalDiscount = 0, globalDiscountTy
   return { subtotal, taxTotal, total, globalDiscountAmount };
 }
 
+// ── Template variable parser ──────────────────────────────────────────────
+function parseTemplateVars(text: string, vars: Record<string, string>): string {
+  let result = text;
+  for (const [key, value] of Object.entries(vars)) {
+    result = result.replaceAll(`[${key}]`, value);
+  }
+  return result;
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  // Seed default email templates on startup
+  await storage.seedEmailTemplates();
 
   // ── Auth ──
 
@@ -1361,21 +1373,71 @@ export async function registerRoutes(
       const quote = await storage.getQuote(quoteId);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
-      const message = await draftFollowUpMessage(
-        {
-          docNumber: quote.docNumber,
-          total: quote.total,
-          currency: quote.currency,
-          clientName: quote.clientName,
-          createdAt: quote.createdAt.toISOString(),
-        },
-        type === "email" ? "email" : "whatsapp",
-      );
+      // WhatsApp still uses AI; email now uses templates
+      if (type !== "email") {
+        const { draftFollowUpMessage } = await import("./ai");
+        const message = await draftFollowUpMessage(
+          {
+            docNumber: quote.docNumber,
+            total: quote.total,
+            currency: quote.currency,
+            clientName: quote.clientName,
+            createdAt: quote.createdAt.toISOString(),
+          },
+          "whatsapp",
+        );
+        return res.json({ message });
+      }
 
-      res.json({ message });
+      // Email: fetch template and fill variables
+      const templateType = "document_send";
+      const tpl = await storage.getEmailTemplate(templateType);
+      if (!tpl) return res.status(404).json({ error: "Email template not found" });
+
+      const user = await storage.getUserById(req.session.userId!);
+      const companyProfile = await storage.getCompanyProfile();
+      const docTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma Invoice";
+      const formattedTotal = `${Number(quote.total).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote.currency || ""}`.trim();
+
+      const vars: Record<string, string> = {
+        ClientName:     quote.clientName || "",
+        DocumentType:   docTypeLabel,
+        DocumentNumber: quote.docNumber || `#${quote.id}`,
+        TotalAmount:    formattedTotal,
+        SenderName:     user?.name || "",
+        CompanyName:    companyProfile?.companyName || "",
+      };
+
+      const subject = parseTemplateVars(tpl.subject, vars);
+      const body    = parseTemplateVars(tpl.body, vars);
+
+      res.json({ subject, body });
     } catch (error: any) {
       console.error("Error drafting follow-up:", error);
       res.status(500).json({ error: error.message || "Failed to draft follow-up" });
+    }
+  });
+
+  // ── Email Templates ──────────────────────────────────────────────────────
+
+  app.get("/api/email-templates", requireAuth, async (_req, res) => {
+    try {
+      const templates = await storage.getAllEmailTemplates();
+      res.json(templates);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch email templates" });
+    }
+  });
+
+  app.put("/api/email-templates/:type", requireAuth, async (req, res) => {
+    try {
+      const templateType = req.params.type;
+      const { subject, body } = req.body;
+      if (!subject || !body) return res.status(400).json({ error: "subject and body are required" });
+      const tpl = await storage.upsertEmailTemplate({ templateType, subject, body });
+      res.json(tpl);
+    } catch {
+      res.status(500).json({ error: "Failed to save email template" });
     }
   });
 
