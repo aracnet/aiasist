@@ -1,0 +1,47 @@
+Goal: Replace the AI-generated email feature with a static, user-editable Email Template system using dynamic variables.
+
+Development Agent Update Prompt:
+Please implement an editable Email Template system for sending documents and reminders. We are removing the AI generation for this specific feature to ensure consistent, professional corporate communication.
+
+1. Database Schema (Drizzle ORM)
+Create a new table named EmailTemplates:
+
+Columns: id, template_type (varchar/enum: e.g., 'document_send', 'payment_reminder'), subject (varchar), body (text).
+
+Create a database seed or migration to insert these two default templates:
+
+Type: document_send
+
+Subject: Your [DocumentType] from [CompanyName]
+
+Body: Dear [ClientName],\n\nThank you for your interest in our company, products, and services. Please find your [DocumentType] ([DocumentNumber]) attached to this email.\n\nIf you have any further questions, please let me know.\n\nBest Regards,\n[SenderName]
+
+Type: payment_reminder
+
+Subject: Reminder: Pending [DocumentType] - [DocumentNumber]
+
+Body: Dear [ClientName],\n\nThis is a gentle reminder regarding your pending [DocumentType] ([DocumentNumber]) for the amount of [TotalAmount]. Please find the document attached for your reference.\n\nLet us know if you have already processed the payment or if you have any questions.\n\nBest Regards,\n[SenderName]
+
+2. Settings Menu UI (Frontend)
+
+Inside the global "Settings" page, add a new tab titled "Email Templates".
+
+Display a list or dropdown to select which template to edit (e.g., "Document Delivery", "Payment Reminder").
+
+Provide a Shadcn Form with inputs for the Subject and a Textarea for the Body.
+
+Crucial UI Detail: Next to or below the textarea, display a helper box titled "Available Variables". List the exact variables the user can type into the text (e.g., [ClientName], [DocumentType], [DocumentNumber], [TotalAmount], [SenderName], [CompanyName]).
+
+3. Express API & Variable Parsing (Backend)
+
+Create CRUD endpoints for EmailTemplates.
+
+Update the existing POST /documents/:id/send endpoint. Instead of calling an AI service, it must:
+
+Fetch the appropriate template from the database.
+
+Parse the text and perform string replacements (e.g., replacing [ClientName] with the actual customer.name from the database, [DocumentType] with 'Proforma Invoice' or 'Invoice', and [SenderName] with the current logged-in user's name).
+
+Send the email using nodemailer (or the existing email service) with the parsed Subject, Body, and the attached PDF.
+
+Please start by providing the Drizzle ORM schema for EmailTemplates and the parser logic/function in Express that will replace the string variables.
