@@ -155,6 +155,9 @@ export default function CreateQuote() {
   const [isEditRoute, editParams] = useRoute<{ id: string }>("/quotes/:id/edit");
   const editId = isEditRoute ? editParams?.id : null;
 
+  // Tracks the estimate ID this document was converted from, so we can clean it up after creation
+  const fromEstimateRef = useRef<string | null>(null);
+
   const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
   const taxTypes = settings?.taxTypes || DEFAULT_TAX_TYPES;
   const TAX_OPTIONS = taxTypes.map(label => ({ label, rate: parseTaxRate(label) }));
@@ -226,6 +229,7 @@ export default function CreateQuote() {
     const urlFromEstimate = params.get("fromEstimate");
 
     if (urlFromEstimate) {
+      fromEstimateRef.current = urlFromEstimate;
       fetch(`/api/estimates/${urlFromEstimate}`, { credentials: "include" })
         .then(r => r.json())
         .then(estimate => {
@@ -428,9 +432,20 @@ export default function CreateQuote() {
       const res = await apiRequest("POST", "/api/quotes", buildPayload(status));
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      // If converted from an estimate, delete the estimate and its pipeline deals
+      if (fromEstimateRef.current) {
+        try {
+          await apiRequest("POST", `/api/estimates/${fromEstimateRef.current}/convert`, {});
+          queryClient.invalidateQueries({ queryKey: ["/api/estimates"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/pipeline/deals"] });
+        } catch {
+          // Non-critical: don't block navigation if cleanup fails
+        }
+        fromEstimateRef.current = null;
+      }
       toast({ title: "Document created successfully" });
       navigate(`/quotes/${data.id}`);
     },

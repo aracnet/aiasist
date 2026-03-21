@@ -415,16 +415,20 @@ export default function Settings() {
         <p className="text-sm text-muted-foreground mt-0.5">Manage your company profile and app preferences</p>
       </div>
 
-      <Tabs defaultValue="general">
+      <Tabs defaultValue="company">
         <TabsList className="mb-6">
-          <TabsTrigger value="general" data-testid="tab-general">General</TabsTrigger>
+          <TabsTrigger value="company" data-testid="tab-company">
+            <Building2 className="w-4 h-4 mr-1.5" />
+            Company
+          </TabsTrigger>
+          <TabsTrigger value="app-settings" data-testid="tab-app-settings">App Settings</TabsTrigger>
           <TabsTrigger value="email-templates" data-testid="tab-email-templates">
             <Mail className="w-4 h-4 mr-1.5" />
             Email Templates
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="general" className="space-y-8">
+        <TabsContent value="company" className="space-y-4">
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -521,8 +525,10 @@ export default function Settings() {
           </CardContent>
         </Card>
       </section>
+        </TabsContent>
 
-      <div className="border-t pt-6">
+        <TabsContent value="app-settings" className="space-y-4">
+        <div>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">App Settings</h2>
           <Button size="sm" onClick={() => saveSettingsMutation.mutate()} disabled={saveSettingsMutation.isPending} data-testid="button-save-settings">

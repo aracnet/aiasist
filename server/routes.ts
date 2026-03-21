@@ -1515,6 +1515,25 @@ export async function registerRoutes(
     res.status(204).send();
   });
 
+  // Convert estimate → quote/invoice: delete estimate + any linked pipeline deals
+  app.post("/api/estimates/:id/convert", requireAuth, async (req, res) => {
+    try {
+      const estimateId = parseInt(req.params.id);
+      // Remove any pipeline deals that reference this estimate
+      const allDeals = await storage.getAllPipelineDeals();
+      const linked = allDeals.filter(d => d.estimateId === estimateId);
+      for (const deal of linked) {
+        await storage.deletePipelineDeal(deal.id);
+      }
+      // Delete the estimate
+      await storage.deleteEstimate(estimateId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      console.error("Error converting estimate:", err);
+      res.status(500).json({ error: "Failed to convert estimate" });
+    }
+  });
+
   // ── Pipeline ──
 
   app.get("/api/pipeline/stages", requireAuth, async (_req, res) => {
