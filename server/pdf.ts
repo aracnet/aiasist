@@ -11,6 +11,8 @@ const MUTED       = "#64748b";
 const ROW_ALT     = "#f1f5f9";
 const BORDER      = "#e2e8f0";
 const GRAY_BG     = "#f8fafc";
+const HDR_GRAY    = "#e2e8f0"; // table header row background
+const LOGO_BG     = "#eff6ff"; // logo placeholder box
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function fmt(n: number | string, decimals = 2): string {
@@ -66,6 +68,15 @@ function addressBlock(label: string, addr: QuoteAddress): any {
   return { stack: lines };
 }
 
+function termsCell(label: string, value: string): any {
+  return {
+    stack: [
+      { text: label, fontSize: 7, bold: true, color: MUTED, characterSpacing: 0.5, marginBottom: 3 },
+      { text: value || "—", fontSize: 9, bold: true, color: DARK },
+    ],
+  };
+}
+
 // Singleton font registration
 let _fontsAdded = false;
 
@@ -93,7 +104,7 @@ export function generateQuotePdf(
     _fontsAdded = true;
   }
 
-  const currency      = quote.currency || "USD";
+  const currency      = quote.currency || "TRY";
   const docTypeLabel  = quote.type === "invoice" ? "INVOICE" : "PROFORMA INVOICE";
   const docNum        = quote.docNumber || `#${quote.id}`;
   const docDate       = new Date(quote.createdAt).toLocaleDateString("en-US", {
@@ -119,6 +130,7 @@ export function generateQuotePdf(
   }
 
   // ── HEADER ────────────────────────────────────────────────────────────────
+  // Left column: logo placeholder box + company name + address
   const companyAddressLines: string[] = [];
   if (companyProfile?.address)  companyAddressLines.push(companyProfile.address);
   const cityParts = [companyProfile?.city, companyProfile?.postalCode, companyProfile?.country].filter(Boolean);
@@ -128,32 +140,64 @@ export function generateQuotePdf(
   if (companyProfile?.taxId)    companyAddressLines.push(`Tax ID: ${companyProfile.taxId}`);
   if (companyProfile?.website)  companyAddressLines.push(companyProfile.website);
 
-  const header: any = {
-    columns: [
+  const leftColumn: any = {
+    width: "*",
+    stack: [
+      // Logo placeholder box
       {
-        width: "*",
-        stack: [
-          { text: companyName, fontSize: 18, bold: true, color: DARK, marginBottom: 6 },
-          ...(companyAddressLines.length
-            ? [{ text: companyAddressLines.join("\n"), fontSize: 8, color: MUTED, lineHeight: 1.5 }]
-            : []),
-        ],
+        table: {
+          widths: [90],
+          body: [[{
+            text: "YOUR LOGO",
+            fontSize: 8,
+            bold: true,
+            color: BLUE,
+            fillColor: LOGO_BG,
+            alignment: "center",
+            border: [true, true, true, true],
+            borderColor: [BLUE, BLUE, BLUE, BLUE],
+            margin: [0, 8, 0, 8],
+          }]],
+        },
+        layout: "noBorders",
+        marginBottom: 8,
       },
-      {
-        width: 210,
+      { text: companyName, fontSize: 13, bold: true, color: DARK, marginBottom: 4 },
+      ...(companyAddressLines.length
+        ? [{ text: companyAddressLines.join("\n"), fontSize: 8, color: MUTED, lineHeight: 1.5 }]
+        : []),
+    ],
+  };
+
+  // Right column: doc title + number + date in a subtle gray box
+  const rightColumn: any = {
+    width: 210,
+    table: {
+      widths: ["*"],
+      body: [[{
         stack: [
-          { text: docTypeLabel, fontSize: 22, bold: true, color: BLUE, alignment: "right", marginBottom: 4 },
-          { text: docNum, fontSize: 11, color: DARK, alignment: "right", marginBottom: 2 },
+          { text: docTypeLabel, fontSize: 20, bold: true, color: BLUE, alignment: "right", marginBottom: 6 },
+          { text: docNum, fontSize: 11, color: DARK, alignment: "right", marginBottom: 3 },
           { text: docDate, fontSize: 8.5, color: MUTED, alignment: "right" },
         ],
-      },
-    ],
+        fillColor: GRAY_BG,
+        border: [true, true, true, true],
+        borderColor: [BORDER, BORDER, BORDER, BORDER],
+        margin: [14, 12, 14, 12],
+      }]],
+    },
+    layout: "noBorders",
+  };
+
+  const header: any = {
+    columns: [leftColumn, rightColumn],
+    columnGap: 20,
     marginBottom: 16,
   };
 
   // ── DIVIDER ───────────────────────────────────────────────────────────────
   const divider: any = {
-    canvas: [{ type: "line", x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 2, lineColor: BLUE }],
+    canvas: [{ type: "line", x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 1.5, lineColor: BLUE }],
     marginBottom: 18,
   };
 
@@ -175,54 +219,46 @@ export function generateQuotePdf(
         marginBottom: 18,
       };
 
-  // ── TERMS RIBBON ──────────────────────────────────────────────────────────
-  const hasTerms =
-    !!quote.paymentTerms ||
-    (!!quote.deliveryTerms && quote.deliveryTerms !== "none") ||
-    !!quote.deliveryDate;
+  // ── TERMS RIBBON (always shown) ───────────────────────────────────────────
+  const deliveryTermsVal =
+    quote.deliveryTerms && quote.deliveryTerms !== "none" ? quote.deliveryTerms : "—";
 
-  const termsRibbon: any | null = hasTerms
-    ? {
-        table: {
-          widths: ["*", "*", "*"],
-          body: [
-            [
-              termsCell("PAYMENT TERMS",  quote.paymentTerms || "—"),
-              termsCell(
-                "DELIVERY TERMS",
-                quote.deliveryTerms && quote.deliveryTerms !== "none" ? quote.deliveryTerms : "—",
-              ),
-              termsCell("DELIVERY DATE",  quote.deliveryDate || "—"),
-            ],
-          ],
-        },
-        layout: {
-          hLineWidth: () => 0,
-          vLineWidth: (i: number, node: any) =>
-            i > 0 && i < node.table.widths.length ? 1 : 0,
-          vLineColor: () => BORDER,
-          paddingLeft:   () => 12,
-          paddingRight:  () => 12,
-          paddingTop:    () => 8,
-          paddingBottom: () => 8,
-          fillColor:     () => GRAY_BG,
-        },
-        marginBottom: 18,
-      }
-    : null;
+  const termsRibbon: any = {
+    table: {
+      widths: ["*", "*", "*"],
+      body: [[
+        termsCell("PAYMENT TERMS",  quote.paymentTerms  || "—"),
+        termsCell("DELIVERY TERMS", deliveryTermsVal),
+        termsCell("DELIVERY DATE",  quote.deliveryDate  || "—"),
+      ]],
+    },
+    layout: {
+      hLineWidth: () => 0,
+      vLineWidth: (i: number, node: any) =>
+        i > 0 && i < node.table.widths.length ? 1 : 0,
+      vLineColor: () => BORDER,
+      paddingLeft:   () => 12,
+      paddingRight:  () => 12,
+      paddingTop:    () => 8,
+      paddingBottom: () => 8,
+      fillColor:     () => GRAY_BG,
+    },
+    marginBottom: 18,
+  };
 
   // ── ITEMS TABLE ───────────────────────────────────────────────────────────
   const COL_WIDTHS = [18, "*", 38, 65, 58, 42, 62];
 
-  const noBorder  = [false, false, false, false] as [boolean,boolean,boolean,boolean];
-  const botBorder = [false, false, false, true]  as [boolean,boolean,boolean,boolean];
+  const noBorder  = [false, false, false, false] as [boolean, boolean, boolean, boolean];
+  const botBorder = [false, false, false, true]  as [boolean, boolean, boolean, boolean];
 
-  function hdrCell(text: string, align: string = "left"): any {
+  // Gray header row (bold uppercase dark text)
+  function hdrCell(text: string, align = "left"): any {
     return {
       text,
       bold: true,
-      color: "#ffffff",
-      fillColor: BLUE,
+      color: DARK,
+      fillColor: HDR_GRAY,
       fontSize: 8,
       alignment: align,
       border: noBorder,
@@ -270,7 +306,7 @@ export function generateQuotePdf(
 
     return [
       dataCell({ text: String(i + 1), fontSize: 8, color: MUTED }),
-      { stack: descContent, fillColor: bg, border: botBorder, borderColor: ["","","",BORDER], margin: [0,4,0,4] },
+      { stack: descContent, fillColor: bg, border: botBorder, borderColor: ["", "", "", BORDER], margin: [0, 4, 0, 4] },
       dataCell({ text: String(item.quantity), fontSize: 9 }, "right"),
       dataCell({ text: fmt(item.unitPrice),   fontSize: 9 }, "right"),
       dataCell({ text: fmt(net),              fontSize: 9 }, "right"),
@@ -293,10 +329,16 @@ export function generateQuotePdf(
   };
 
   // ── TOTALS ────────────────────────────────────────────────────────────────
-  function totRow(label: string, value: string, labelColor = MUTED, valueColor = DARK, bold = false): any[] {
+  function totRow(
+    label: string,
+    value: string,
+    labelColor = MUTED,
+    valueColor = DARK,
+    bold = false,
+  ): any[] {
     return [
-      { text: label, fontSize: 9, color: labelColor, bold, border: noBorder, margin: [0,2,0,2] },
-      { text: value, fontSize: 9, color: valueColor, bold, alignment: "right", border: noBorder, margin: [0,2,0,2] },
+      { text: label, fontSize: 9, color: labelColor, bold, border: noBorder, margin: [0, 2, 0, 2] },
+      { text: value, fontSize: 9, color: valueColor, bold, alignment: "right", border: noBorder, margin: [0, 2, 0, 2] },
     ];
   }
 
@@ -345,9 +387,9 @@ export function generateQuotePdf(
       { text: "BANK ACCOUNT DETAILS", fontSize: 7, bold: true, color: MUTED, characterSpacing: 0.8, marginBottom: 6 },
       bankRow("BANK", bankAccount.bankName),
     );
-    if (bankAccount.branchName) bankStack.push(bankRow("BRANCH", bankAccount.branchName));
-    if (bankAccount.iban)        bankStack.push(bankRow("IBAN", bankAccount.iban));
-    if (bankAccount.swiftCode)   bankStack.push(bankRow("SWIFT / BIC", bankAccount.swiftCode));
+    if (bankAccount.branchName)    bankStack.push(bankRow("BRANCH", bankAccount.branchName));
+    if (bankAccount.iban)          bankStack.push(bankRow("IBAN", bankAccount.iban));
+    if (bankAccount.swiftCode)     bankStack.push(bankRow("SWIFT / BIC", bankAccount.swiftCode));
     if (bankAccount.accountNumber) bankStack.push(bankRow("ACCOUNT NO", bankAccount.accountNumber));
     bankStack.push({ text: bankAccount.currency, fontSize: 7, color: MUTED });
   }
@@ -397,29 +439,19 @@ export function generateQuotePdf(
     header,
     divider,
     addressSection,
-    ...(termsRibbon ? [termsRibbon] : []),
+    termsRibbon,
     itemsTable,
     footer,
     ...(notesBlock ? [notesBlock] : []),
   ];
 
   const dd = {
-    pageSize:     "A4",
-    pageMargins:  [40, 50, 40, 60] as [number,number,number,number],
+    pageSize:    "A4",
+    pageMargins: [40, 50, 40, 60] as [number, number, number, number],
     defaultStyle: { font: "Roboto", fontSize: 9, color: DARK },
     content,
   };
 
   const doc = pdfmake.createPdf(dd);
   return doc.getBuffer() as Promise<Buffer>;
-}
-
-// ── Inline helpers (avoid hoisting issues) ────────────────────────────────
-function termsCell(label: string, value: string): any {
-  return {
-    stack: [
-      { text: label, fontSize: 7, bold: true, color: MUTED, characterSpacing: 0.5, marginBottom: 3 },
-      { text: value, fontSize: 9, bold: true, color: DARK },
-    ],
-  };
 }
