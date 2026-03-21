@@ -118,8 +118,16 @@ name, contactPerson, address, city, country, postalCode, phone, email
 - `GET /api/admin/audit-logs` - Owner only: last 200 audit log entries
 
 ## Database Tables (new)
-- `notes` (id, customer_id, title, content, raw_input, created_at)
+- `notes` (id, customer_id, title, content, raw_input, reminder_at, created_at)
+- `note_tags` (id, name, color_code, created_at) — CRUD managed in Settings
+- `notes_to_note_tags` (note_id FK→notes, note_tag_id FK→note_tags) — junction table for many-to-many
 - `calendar_events` (id, customer_id, quote_id, note_id, title, description, start_time, end_time, briefing, created_at)
+
+## Note Reminder → Calendar Sync
+- `POST /api/notes`: creates a calendar_events row when reminderAt is provided
+- `PUT /api/notes/:id`: creates/updates/deletes the linked calendar event when reminderAt changes
+- `DELETE /api/notes/:id`: removes linked calendar event before deleting note
+- `GET /api/calendar-events/upcoming`: merges real calendar_events with **synthetic events** derived from notes.reminder_at that don't yet have a calendar_events row (noteId-covered check), showing amber dots on the calendar grid
 
 ## Design Notes
 - Zoho Books-inspired theme: dark navy sidebar (`218 38% 17%`), bright blue primary (`213 72% 52%`), light gray-blue content area (`220 30% 97%`), white cards

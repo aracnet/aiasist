@@ -85,8 +85,12 @@ export interface IStorage {
   deleteNoteTag(id: number): Promise<void>;
 
   createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent>;
+  updateCalendarEvent(id: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined>;
+  deleteCalendarEventByNoteId(noteId: number): Promise<void>;
+  getCalendarEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
   getUpcomingCalendarEvents(withinHours?: number): Promise<CalendarEvent[]>;
   getAllCalendarEvents(): Promise<CalendarEvent[]>;
+  getNotesWithUpcomingReminders(withinHours: number): Promise<NoteWithTags[]>;
 
   getOverdueProformas(olderThanDays: number): Promise<Quote[]>;
 
@@ -496,6 +500,34 @@ export class DatabaseStorage implements IStorage {
   async createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent> {
     const [event] = await db.insert(calendarEvents).values(data).returning();
     return event;
+  }
+
+  async updateCalendarEvent(id: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined> {
+    const [event] = await db.update(calendarEvents).set(data).where(eq(calendarEvents.id, id)).returning();
+    return event;
+  }
+
+  async deleteCalendarEventByNoteId(noteId: number): Promise<void> {
+    await db.delete(calendarEvents).where(eq(calendarEvents.noteId, noteId));
+  }
+
+  async getCalendarEventByNoteId(noteId: number): Promise<CalendarEvent | undefined> {
+    const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.noteId, noteId));
+    return event;
+  }
+
+  async getNotesWithUpcomingReminders(withinHours: number): Promise<NoteWithTags[]> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() + withinHours * 60 * 60 * 1000);
+    const rows = await db.select().from(notes)
+      .where(and(
+        gte(notes.reminderAt, now),
+        lte(notes.reminderAt, cutoff),
+      ))
+      .orderBy(notes.reminderAt);
+    if (rows.length === 0) return [];
+    const tagMap = await this.getTagsForNotes(rows.map(n => n.id));
+    return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
   }
 
   async getUpcomingCalendarEvents(withinHours: number = 24): Promise<CalendarEvent[]> {

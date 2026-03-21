@@ -1190,6 +1190,36 @@ export async function registerRoutes(
         ...(reminderAt !== undefined ? { reminderAt: reminderAt ? new Date(reminderAt) : null } : {}),
       }, Array.isArray(tagIds) ? tagIds.map(Number) : undefined);
       if (!note) return res.status(404).json({ error: "Note not found" });
+
+      // Sync calendar event when reminderAt changes
+      if (reminderAt !== undefined) {
+        const existingEvent = await storage.getCalendarEventByNoteId(id);
+        if (reminderAt) {
+          const newStart = new Date(reminderAt);
+          const eventTitle = `Reminder: ${note.title}`;
+          if (existingEvent) {
+            await storage.updateCalendarEvent(existingEvent.id, {
+              startTime: newStart,
+              title: eventTitle,
+              customerId: note.customerId,
+            });
+          } else {
+            await storage.createCalendarEvent({
+              title: eventTitle,
+              description: note.content,
+              startTime: newStart,
+              customerId: note.customerId,
+              noteId: id,
+              quoteId: null,
+              endTime: null,
+              briefing: null,
+            });
+          }
+        } else {
+          if (existingEvent) await storage.deleteCalendarEventByNoteId(id);
+        }
+      }
+
       res.json(note);
     } catch (error: any) {
       res.status(500).json({ error: error.message || "Failed to update note" });
@@ -1198,7 +1228,9 @@ export async function registerRoutes(
 
   app.delete("/api/notes/:id", requireAuth, async (req, res) => {
     try {
-      await storage.deleteNote(Number(req.params.id));
+      const id = Number(req.params.id);
+      await storage.deleteCalendarEventByNoteId(id);
+      await storage.deleteNote(id);
       res.status(204).end();
     } catch {
       res.status(500).json({ error: "Failed to delete note" });
@@ -1241,9 +1273,33 @@ export async function registerRoutes(
   app.get("/api/calendar-events/upcoming", requireAuth, async (req, res) => {
     try {
       const hours = req.query.hours ? Number(req.query.hours) : 24;
-      const events = await storage.getUpcomingCalendarEvents(hours);
+      const [events, notesWithReminders] = await Promise.all([
+        storage.getUpcomingCalendarEvents(hours),
+        storage.getNotesWithUpcomingReminders(hours),
+      ]);
 
-      const enriched = await Promise.all(events.map(async (event) => {
+      // Note IDs already covered by a real calendar event
+      const coveredNoteIds = new Set(events.filter(e => e.noteId).map(e => e.noteId!));
+
+      // Synthetic calendar event objects for notes with reminders not yet in calendar_events
+      const syntheticEvents = notesWithReminders
+        .filter(n => !coveredNoteIds.has(n.id))
+        .map(n => ({
+          id: -(n.id),  // negative ID signals synthetic (no DB row)
+          title: `Hatırlatma: ${n.title}`,
+          description: n.content,
+          startTime: n.reminderAt!,
+          endTime: null,
+          customerId: n.customerId,
+          noteId: n.id,
+          quoteId: null,
+          briefing: null,
+          createdAt: n.createdAt,
+        }));
+
+      const allEvents = [...events, ...syntheticEvents];
+
+      const enriched = await Promise.all(allEvents.map(async (event) => {
         let customer = null;
         let openQuotes: any[] = [];
         let recentNotes: any[] = [];
@@ -1260,7 +1316,7 @@ export async function registerRoutes(
         }
 
         let briefing = event.briefing;
-        if (!briefing) {
+        if (!briefing && event.id > 0) {
           try {
             briefing = await generateMeetingBrief(
               event.title,
@@ -1277,6 +1333,7 @@ export async function registerRoutes(
         return { ...event, customer, openQuotes, recentNotes: recentNotes.slice(0, 3), briefing };
       }));
 
+      enriched.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
       res.json(enriched);
     } catch (error: any) {
       console.error("Error fetching upcoming events:", error);
