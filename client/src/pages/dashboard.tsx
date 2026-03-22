@@ -441,7 +441,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 gap-4">
         {statCards.map(({ key, label, icon: Icon, bg, iconColor, suffix, href }) => (
           <Link key={key} href={href}>
-            <Card className="transition-all duration-200 hover:shadow-md border cursor-pointer hover-elevate">
+            <Card className="transition-all duration-200 hover:shadow-md hover:-translate-y-1 border cursor-pointer hover-elevate">
               <CardContent className="p-5">
                 <div className="flex items-center gap-3 mb-3">
                   <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${bg}`}>
@@ -449,7 +449,7 @@ export default function Dashboard() {
                   </div>
                   <span className="text-sm font-medium text-muted-foreground">{label}</span>
                 </div>
-                <p className="text-3xl font-bold tracking-tight" data-testid={`text-${key === "approvalRate" ? "approval-rate" : key === "total" ? "total-quotes" : key + "-quotes"}`}>
+                <p className="text-3xl font-bold tracking-tight text-foreground" data-testid={`text-${key === "approvalRate" ? "approval-rate" : key === "total" ? "total-quotes" : key + "-quotes"}`}>
                   {statValues[key]}{suffix || ""}
                 </p>
               </CardContent>
@@ -491,7 +491,7 @@ export default function Dashboard() {
       )}
 
       <div>
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-3">
           <h2 className="text-base font-semibold tracking-tight">Recent Activity</h2>
           <Link href="/quotes">
             <span className="text-sm text-primary font-medium hover:underline cursor-pointer transition-all duration-200">View all</span>
@@ -504,37 +504,35 @@ export default function Dashboard() {
               <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
                 <FileText className="w-7 h-7 text-muted-foreground" />
               </div>
-              <p className="font-medium mb-1">No documents yet</p>
+              <p className="font-semibold mb-1">No documents yet</p>
               <p className="text-sm text-muted-foreground">Create your first quote or proforma invoice</p>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-2.5">
-            {stats.recentQuotes.map((quote) => (
-              <Link key={quote.id} href={`/quotes/${quote.id}`}>
-                <Card className="hover-elevate active-elevate-2 cursor-pointer transition-all duration-200 hover:shadow-md border">
-                  <CardContent className="p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold truncate" data-testid={`text-quote-client-${quote.id}`}>
-                          {quote.clientName}
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {quote.docNumber || (quote.type === "invoice" ? "Invoice" : "Proforma")} &middot; {new Date(quote.createdAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className="font-bold text-sm tabular-nums" data-testid={`text-quote-total-${quote.id}`}>
-                          {Number(quote.total).toLocaleString()} {quote.currency}
-                        </span>
-                        <StatusBadge status={quote.status} />
-                      </div>
+          <Card>
+            <div className="divide-y divide-border/40">
+              {stats.recentQuotes.map((quote) => (
+                <Link key={quote.id} href={`/quotes/${quote.id}`}>
+                  <div className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-muted/50 transition-colors duration-150 cursor-pointer first:rounded-t-xl last:rounded-b-xl">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-sm text-foreground truncate" data-testid={`text-quote-client-${quote.id}`}>
+                        {quote.clientName}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {quote.docNumber || (quote.type === "invoice" ? "Invoice" : "Proforma")} &middot; {new Date(quote.createdAt).toLocaleDateString()}
+                      </p>
                     </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
+                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <span className="font-semibold text-sm tabular-nums text-foreground" data-testid={`text-quote-total-${quote.id}`}>
+                        {Number(quote.total).toLocaleString()} {quote.currency}
+                      </span>
+                      <StatusBadge status={quote.status} />
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </Card>
         )}
       </div>
     </div>

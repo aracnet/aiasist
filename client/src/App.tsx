@@ -108,11 +108,11 @@ function AppLayout() {
     <SidebarProvider style={style as React.CSSProperties}>
       <div className="flex h-screen w-full">
         <AppSidebar />
-        <div className="flex flex-col flex-1 min-w-0">
-          <header className="flex items-center gap-1 p-2 border-b print:hidden">
-            <SidebarTrigger data-testid="button-sidebar-toggle" />
+        <div className="flex flex-col flex-1 min-w-0 bg-background">
+          <header className="flex items-center h-12 px-3 border-b bg-card/90 backdrop-blur-sm print:hidden sticky top-0 z-10 flex-shrink-0">
+            <SidebarTrigger data-testid="button-sidebar-toggle" className="transition-all duration-200" />
           </header>
-          <main className="flex-1 overflow-y-auto">
+          <main className="flex-1 overflow-y-auto bg-background">
             <AppRouter />
           </main>
         </div>

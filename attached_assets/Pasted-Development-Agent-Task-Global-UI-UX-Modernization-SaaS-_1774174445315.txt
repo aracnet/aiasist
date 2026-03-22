@@ -1,0 +1,19 @@
+Development Agent Task: Global UI/UX Modernization (SaaS Premium Look)
+​The current UI feels a bit "old school" and cluttered. I want to globally refactor the visual language of our React + Tailwind + Shadcn application to look like a top-tier, modern SaaS product (similar to Stripe, Vercel, or Linear). Please apply the following global design principles across all layouts, dashboards, and pages:
+​1. Depth & Layout Structure:
+​Change the global application body background to a very subtle gray (bg-slate-50 or bg-zinc-50 for light mode).
+​All main content areas, data tables, and forms must sit inside Shadcn Card components that have a pure white background (bg-card / bg-white), a very subtle border (border-border/40), and a soft shadow (shadow-sm). Use rounded-xl for these main containers.
+​2. Whitespace is King (Breathing Room):
+​Increase the padding and gaps globally. Use p-6 or p-8 inside main cards. Use gap-6 or gap-8 in grid layouts. Stop cramping elements together.
+​3. Typography Hierarchy:
+​Do not use pure black/dark gray for everything.
+​Primary data (Document Numbers, Totals, Headings) should be text-foreground font-semibold.
+​Secondary data (Labels, Dates, Table Headers, Helper text) MUST heavily utilize text-muted-foreground and slightly smaller font sizes (text-sm) to reduce cognitive load.
+​4. Table & Form Redesign (Remove Heavy Borders):
+​Remove all heavy, dark borders from tables. Use Shadcn's Table component but ensure row dividers are very faint (divide-border/30).
+​Add hover:bg-muted/50 transition-colors to all table rows so they react softly to the mouse.
+​Form inputs should have a clean, modern focus state (focus-visible:ring-1 focus-visible:ring-primary).
+​5. Micro-Interactions:
+​Ensure EVERY button, interactive card, and link has transition-all duration-200 ease-in-out.
+​Add a slight lift effect to clickable summary cards on the dashboard (hover:-translate-y-1 hover:shadow-md).
+​Please start by refactoring the Main Application Layout (Navbar/Sidebar + Main Content Wrapper) and the Dashboard view to strictly follow these modern SaaS principles.

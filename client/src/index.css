@@ -171,6 +171,32 @@
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply tracking-tight;
+  }
+
+  button, a, [role="button"] {
+    @apply transition-all duration-200;
+  }
+}
+
+@layer components {
+  .saas-page {
+    @apply p-6 md:p-8 max-w-4xl mx-auto;
+  }
+
+  .saas-table-row {
+    @apply flex items-center gap-3 px-5 py-3.5 hover:bg-muted/50 transition-colors duration-150 cursor-pointer border-b border-border/40 last:border-0;
+  }
+
+  .saas-section-title {
+    @apply text-base font-semibold tracking-tight text-foreground;
+  }
+
+  .saas-label {
+    @apply text-sm text-muted-foreground;
+  }
 }
 
 @layer utilities {
