@@ -9,36 +9,33 @@ import { Link } from "wouter";
 import {
   FileText, Clock, CheckCircle, TrendingUp, Plus, Sparkles,
   AlertTriangle, Package, LoaderCircle, CalendarClock, Mic, MicOff,
-  Send, Copy, Check, MessageSquare, Mail, Brain, Zap, Calendar, GitBranch, Calculator,
+  Send, Copy, Check, MessageSquare, Mail, Brain, Zap, Calendar, GitBranch,
+  Calculator, ArrowUpRight, CircleDot, ClipboardList,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import type { Quote, Product } from "@shared/schema";
+import type { Quote, Product, PipelineStage, PipelineDeal } from "@shared/schema";
 
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    draft: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-    sent: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
-    viewed: "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300",
-    approved: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
-    rejected: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  };
-  const label: Record<string, string> = {
-    draft: "Draft", sent: "Sent", viewed: "Viewed", approved: "Approved", rejected: "Rejected",
-  };
-  return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all duration-200 ${styles[status] || styles.draft}`}>
-      {label[status] || status}
-    </span>
-  );
+type DashboardStats = {
+  total: number; pending: number; approved: number; rejected: number; approvalRate: number;
+  draftCount: number; sentCount: number; viewedCount: number; approvedCount: number; rejectedCount: number;
+  approvedValue: number; pendingValue: number;
+  recentQuotes: Quote[]; recentApproved: Quote[];
+  lowStockProducts: Product[];
+  pipelineStages: PipelineStage[]; pipelineDeals: PipelineDeal[];
+  expiringEstimates: number;
+};
+
+function fmt(n: number) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return n.toLocaleString(undefined, { maximumFractionDigits: 0 });
 }
 
-const statCards = [
-  { key: "total",        label: "Total Documents", icon: FileText,     bg: "bg-primary/10",                              iconColor: "text-primary",                               href: "/quotes" },
-  { key: "pending",      label: "Pending",          icon: Clock,        bg: "bg-amber-100 dark:bg-amber-900/30",          iconColor: "text-amber-600 dark:text-amber-400",         href: "/quotes?status=sent" },
-  { key: "approved",     label: "Approved",          icon: CheckCircle,  bg: "bg-emerald-100 dark:bg-emerald-900/30",      iconColor: "text-emerald-600 dark:text-emerald-400",     href: "/quotes?status=approved" },
-  { key: "approvalRate", label: "Approval Rate",     icon: TrendingUp,   bg: "bg-violet-100 dark:bg-violet-900/30",        iconColor: "text-violet-600 dark:text-violet-400",       href: "/quotes", suffix: "%" },
-];
+const STAGE_COLOR_MAP: Record<string, string> = {
+  blue: "#3b82f6", green: "#22c55e", yellow: "#eab308", orange: "#f97316",
+  red: "#ef4444", violet: "#8b5cf6", slate: "#64748b",
+};
 
 function QuickNoteInput() {
   const [note, setNote] = useState("");
@@ -71,7 +68,7 @@ function QuickNoteInput() {
   const startVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      toast({ title: "Voice not supported", description: "Use a modern browser like Chrome.", variant: "destructive" });
+      toast({ title: "Voice not supported", description: "Use Chrome.", variant: "destructive" });
       return;
     }
     recognition = new SpeechRecognition();
@@ -96,7 +93,7 @@ function QuickNoteInput() {
           Quick Sales Note
         </CardTitle>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Type or speak a note — AI will summarize it and extract follow-up actions automatically.
+          Type or speak a note — AI will summarize it and schedule follow-up actions automatically.
         </p>
       </CardHeader>
       <CardContent className="px-5 pb-4 space-y-3">
@@ -104,8 +101,8 @@ function QuickNoteInput() {
           <Textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder='e.g. "Just met with NID Global about the i-Control project. They want a discount. Remind me to call them next Wednesday at 14:00 with a new Proforma."'
-            className="min-h-[90px] pr-10 text-sm resize-none"
+            placeholder='e.g. "Met with NID Global about i-Control project. They want a discount. Remind me to call them next Wednesday at 14:00."'
+            className="min-h-[80px] pr-10 text-sm resize-none"
             data-testid="textarea-quick-note"
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && note.trim()) {
@@ -118,20 +115,13 @@ function QuickNoteInput() {
             onClick={isListening ? () => setIsListening(false) : startVoice}
             className={`absolute top-2.5 right-2.5 p-1.5 rounded-md transition-all duration-200 ${isListening ? "bg-red-500 text-white animate-pulse" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
             data-testid="button-voice-note"
-            title={isListening ? "Stop recording" : "Start voice input"}
           >
             {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
           </button>
         </div>
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] text-muted-foreground">Ctrl+Enter to save</span>
-          <Button
-            size="sm"
-            onClick={() => createNote.mutate(note.trim())}
-            disabled={!note.trim() || createNote.isPending}
-            className="gap-1.5"
-            data-testid="button-save-note"
-          >
+          <Button size="sm" onClick={() => createNote.mutate(note.trim())} disabled={!note.trim() || createNote.isPending} className="gap-1.5" data-testid="button-save-note">
             {createNote.isPending ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             {createNote.isPending ? "Saving..." : "Save Note"}
           </Button>
@@ -146,72 +136,24 @@ function MeetingBriefings() {
     queryKey: ["/api/calendar-events/upcoming"],
     refetchInterval: 5 * 60 * 1000,
   });
+  const upcoming = events.filter((e: any) => !e.estimateId && !e.noteId).slice(0, 3);
 
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="p-5 space-y-3">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-16 w-full" />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (events.length === 0) return null;
+  if (isLoading || upcoming.length === 0) return null;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <CalendarClock className="w-4 h-4 text-primary" />
-        <h2 className="text-base font-semibold tracking-tight">Upcoming Meeting Brief</h2>
-      </div>
-      {events.map((event: any) => {
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold flex items-center gap-2"><CalendarClock className="w-4 h-4 text-primary" />Upcoming Events</h3>
+      {upcoming.map((event: any) => {
         const minutesUntil = Math.round((new Date(event.startTime).getTime() - Date.now()) / 60000);
-        const timeLabel = minutesUntil <= 5
-          ? "Starting now"
-          : minutesUntil < 60
-          ? `in ${minutesUntil} minutes`
-          : `in ${Math.round(minutesUntil / 60)}h`;
-
+        const timeLabel = minutesUntil <= 5 ? "Now" : minutesUntil < 60 ? `${minutesUntil}m` : `${Math.round(minutesUntil / 60)}h`;
         return (
-          <Card key={event.id} className="border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/20">
-            <CardContent className="p-4">
-              <div className="flex items-start justify-between gap-3 mb-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center flex-shrink-0">
-                    <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm truncate" data-testid={`text-event-title-${event.id}`}>{event.title}</p>
-                    {event.customer && (
-                      <p className="text-xs text-muted-foreground">{event.customer.name}</p>
-                    )}
-                  </div>
-                </div>
-                <span className={`flex-shrink-0 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${minutesUntil <= 15 ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"}`} data-testid={`text-event-time-${event.id}`}>
-                  {timeLabel}
-                </span>
-              </div>
-              {event.openQuotes?.length > 0 && (
-                <div className="flex gap-1.5 flex-wrap mb-2.5">
-                  {event.openQuotes.map((q: any) => (
-                    <Link key={q.id} href={`/quotes/${q.id}`}>
-                      <span className="inline-flex items-center gap-1 text-[11px] rounded-md bg-white dark:bg-card border px-2 py-0.5 font-medium text-primary cursor-pointer hover:underline" data-testid={`link-event-quote-${q.id}`}>
-                        <FileText className="w-3 h-3" />
-                        {q.docNumber || "Draft"} — {Number(q.total).toLocaleString()} {q.currency}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-              {event.briefing && (
-                <p className="text-xs text-foreground/80 leading-relaxed bg-white/70 dark:bg-card/60 rounded-md p-2.5 border border-blue-100 dark:border-blue-900/40" data-testid={`text-event-briefing-${event.id}`}>
-                  {event.briefing}
-                </p>
-              )}
-            </CardContent>
-          </Card>
+          <div key={event.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 bg-card">
+            <div className="flex items-center gap-2 min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+              <p className="text-sm font-medium truncate" data-testid={`text-event-title-${event.id}`}>{event.title}</p>
+            </div>
+            <span className={`flex-shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full ${minutesUntil <= 15 ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-primary/10 text-primary"}`}>{timeLabel}</span>
+          </div>
         );
       })}
     </div>
@@ -237,9 +179,7 @@ function FollowUpEngine() {
       const data = await res.json();
       setDraftText(data.message || "");
     },
-    onError: () => {
-      toast({ title: "Failed to generate draft", variant: "destructive" });
-    },
+    onError: () => toast({ title: "Failed to generate draft", variant: "destructive" }),
   });
 
   const handleDraftFollowUp = (quote: Quote, type: "whatsapp" | "email") => {
@@ -260,64 +200,32 @@ function FollowUpEngine() {
 
   return (
     <>
-      <div>
-        <div className="flex items-center gap-2 mb-3">
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold flex items-center gap-2">
           <Zap className="w-4 h-4 text-amber-500" />
-          <h2 className="text-base font-semibold tracking-tight">Suggested Follow-ups</h2>
-          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
-            {overdue.length}
-          </span>
-        </div>
-        <div className="space-y-2">
-          {overdue.map((quote) => {
-            const daysAgo = Math.floor((Date.now() - new Date(quote.createdAt).getTime()) / 86400000);
-            return (
-              <Card key={quote.id} className="border-amber-200/60 dark:border-amber-900/40">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                        <Link href={`/quotes/${quote.id}`}>
-                          <span className="font-semibold text-sm hover:underline cursor-pointer text-primary" data-testid={`link-followup-quote-${quote.id}`}>
-                            {quote.docNumber || "Draft Proforma"}
-                          </span>
-                        </Link>
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${daysAgo >= 7 ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"}`} data-testid={`badge-followup-days-${quote.id}`}>
-                          {daysAgo} {daysAgo === 1 ? "day" : "days"} pending
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {quote.clientName} &middot; {Number(quote.total).toLocaleString()} {quote.currency}
-                      </p>
-                    </div>
-                    <div className="flex gap-1.5 flex-shrink-0">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 h-8 text-xs"
-                        onClick={() => handleDraftFollowUp(quote, "whatsapp")}
-                        data-testid={`button-followup-whatsapp-${quote.id}`}
-                      >
-                        <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
-                        WhatsApp
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 h-8 text-xs"
-                        onClick={() => handleDraftFollowUp(quote, "email")}
-                        data-testid={`button-followup-email-${quote.id}`}
-                      >
-                        <Mail className="w-3.5 h-3.5 text-blue-600" />
-                        Email
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+          Follow-ups Needed
+          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">{overdue.length}</span>
+        </h3>
+        {overdue.map((quote) => {
+          const daysAgo = Math.floor((Date.now() - new Date(quote.createdAt).getTime()) / 86400000);
+          return (
+            <div key={quote.id} className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/60 dark:border-amber-900/40 px-3 py-2 bg-card">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Link href={`/quotes/${quote.id}`}>
+                    <span className="text-sm font-semibold hover:underline cursor-pointer text-primary" data-testid={`link-followup-quote-${quote.id}`}>{quote.docNumber || "Draft"}</span>
+                  </Link>
+                  <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${daysAgo >= 7 ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"}`} data-testid={`badge-followup-days-${quote.id}`}>{daysAgo}d</span>
+                </div>
+                <p className="text-xs text-muted-foreground truncate">{quote.clientName} · {Number(quote.total).toLocaleString()} {quote.currency}</p>
+              </div>
+              <div className="flex gap-1 flex-shrink-0">
+                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDraftFollowUp(quote, "whatsapp")} data-testid={`button-followup-whatsapp-${quote.id}`} title="WhatsApp"><MessageSquare className="w-3.5 h-3.5 text-emerald-600" /></Button>
+                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDraftFollowUp(quote, "email")} data-testid={`button-followup-email-${quote.id}`} title="Email"><Mail className="w-3.5 h-3.5 text-blue-600" /></Button>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <Dialog open={!!draftModal} onOpenChange={(open) => { if (!open) { setDraftModal(null); setDraftText(""); } }}>
@@ -330,12 +238,8 @@ function FollowUpEngine() {
           </DialogHeader>
           <div className="space-y-3">
             <div className="flex gap-1.5">
-              <Button size="sm" variant={draftType === "whatsapp" ? "default" : "outline"} className="gap-1.5 h-8 text-xs" onClick={() => { setDraftType("whatsapp"); draftMutation.mutate({ quoteId: draftModal!.quoteId, type: "whatsapp" }); setDraftText(""); setCopied(false); }} data-testid="button-draft-whatsapp">
-                <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
-              </Button>
-              <Button size="sm" variant={draftType === "email" ? "default" : "outline"} className="gap-1.5 h-8 text-xs" onClick={() => { setDraftType("email"); draftMutation.mutate({ quoteId: draftModal!.quoteId, type: "email" }); setDraftText(""); setCopied(false); }} data-testid="button-draft-email">
-                <Mail className="w-3.5 h-3.5" /> Email
-              </Button>
+              <Button size="sm" variant={draftType === "whatsapp" ? "default" : "outline"} className="gap-1.5 h-8 text-xs" onClick={() => { setDraftType("whatsapp"); draftMutation.mutate({ quoteId: draftModal!.quoteId, type: "whatsapp" }); setDraftText(""); setCopied(false); }} data-testid="button-draft-whatsapp"><MessageSquare className="w-3.5 h-3.5" /> WhatsApp</Button>
+              <Button size="sm" variant={draftType === "email" ? "default" : "outline"} className="gap-1.5 h-8 text-xs" onClick={() => { setDraftType("email"); draftMutation.mutate({ quoteId: draftModal!.quoteId, type: "email" }); setDraftText(""); setCopied(false); }} data-testid="button-draft-email"><Mail className="w-3.5 h-3.5" /> Email</Button>
             </div>
             {draftMutation.isPending ? (
               <div className="flex items-center justify-center py-10 gap-2 text-muted-foreground">
@@ -344,12 +248,7 @@ function FollowUpEngine() {
               </div>
             ) : draftText ? (
               <>
-                <Textarea
-                  value={draftText}
-                  onChange={(e) => setDraftText(e.target.value)}
-                  className="min-h-[180px] text-sm font-mono resize-none"
-                  data-testid="textarea-draft-message"
-                />
+                <Textarea value={draftText} onChange={(e) => setDraftText(e.target.value)} className="min-h-[180px] text-sm font-mono resize-none" data-testid="textarea-draft-message" />
                 <Button className="w-full gap-2" onClick={handleCopy} data-testid="button-copy-draft">
                   {copied ? <><Check className="w-4 h-4" /> Copied!</> : <><Copy className="w-4 h-4" /> Copy to Clipboard</>}
                 </Button>
@@ -363,178 +262,388 @@ function FollowUpEngine() {
 }
 
 export default function Dashboard() {
-  const { data, isLoading } = useQuery<{
-    total: number; pending: number; approved: number; rejected: number;
-    approvalRate: number; recentQuotes: Quote[]; lowStockProducts: Product[];
-  }>({ queryKey: ["/api/dashboard/stats"] });
+  const { data, isLoading } = useQuery<DashboardStats>({ queryKey: ["/api/dashboard/stats"] });
 
   if (isLoading) {
     return (
-      <div className="p-6 md:p-8 space-y-6 max-w-4xl mx-auto">
+      <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
         <div className="flex items-center justify-between">
           <Skeleton className="h-8 w-36" />
           <div className="flex gap-2">
-            <Skeleton className="h-9 w-28" />
-            <Skeleton className="h-9 w-28" />
+            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-9 w-24" />)}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map(i => (
-            <Card key={i}>
-              <CardContent className="p-5">
-                <div className="flex items-center gap-3 mb-3">
-                  <Skeleton className="h-10 w-10 rounded-lg" />
-                  <Skeleton className="h-4 w-24" />
-                </div>
-                <Skeleton className="h-9 w-20" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-        <div className="flex items-center justify-center py-12">
-          <LoaderCircle className="animate-spin text-primary w-8 h-8" />
+        <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr_280px] gap-5">
+          <Skeleton className="h-[420px] rounded-xl" />
+          <Skeleton className="h-[420px] rounded-xl" />
+          <Skeleton className="h-[420px] rounded-xl" />
         </div>
       </div>
     );
   }
 
-  const stats = data || { total: 0, pending: 0, approved: 0, rejected: 0, approvalRate: 0, recentQuotes: [], lowStockProducts: [] };
-  const statValues: Record<string, number> = {
-    total: stats.total, pending: stats.pending, approved: stats.approved, approvalRate: stats.approvalRate,
+  const s = data || {
+    total: 0, pending: 0, approved: 0, rejected: 0, approvalRate: 0,
+    draftCount: 0, sentCount: 0, viewedCount: 0, approvedCount: 0, rejectedCount: 0,
+    approvedValue: 0, pendingValue: 0,
+    recentQuotes: [], recentApproved: [], lowStockProducts: [],
+    pipelineStages: [], pipelineDeals: [], expiringEstimates: 0,
   };
 
+  // Funnel data
+  const funnel = [
+    { key: "draft",    label: "Draft",    count: s.draftCount,    color: "bg-slate-400",   barColor: "#94a3b8" },
+    { key: "sent",     label: "Sent",     count: s.sentCount,     color: "bg-blue-500",    barColor: "#3b82f6" },
+    { key: "viewed",   label: "Viewed",   count: s.viewedCount,   color: "bg-violet-500",  barColor: "#8b5cf6" },
+    { key: "approved", label: "Approved", count: s.approvedCount, color: "bg-emerald-500", barColor: "#22c55e" },
+    { key: "rejected", label: "Rejected", count: s.rejectedCount, color: "bg-red-400",     barColor: "#f87171" },
+  ];
+  const maxFunnelCount = Math.max(...funnel.map(f => f.count), 1);
+
+  // Pipeline summary
+  const openDeals = s.pipelineDeals.filter(d => d.status === "open");
+  const stagesWithCounts = s.pipelineStages
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map(stage => ({
+      ...stage,
+      count: openDeals.filter(d => d.stageId === stage.id).length,
+      value: openDeals.filter(d => d.stageId === stage.id).reduce((sum, d) => sum + Number(d.value || 0), 0),
+    }))
+    .filter(s => s.count > 0);
+  const maxStageCount = Math.max(...stagesWithCounts.map(s => s.count), 1);
+
+  const showPipeline = stagesWithCounts.length > 0;
+
   return (
-    <div className="p-6 md:p-8 space-y-8 max-w-4xl mx-auto">
+    <div className="p-5 md:p-7 space-y-6 max-w-7xl mx-auto">
+
+      {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-dashboard-title">Dashboard</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Welcome back — here's what's happening</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Welcome back — here's your sales overview</p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Link href="/quotes/new">
-            <Button size="sm" className="gap-1.5 transition-all duration-200" data-testid="button-new-quote">
-              <Plus className="w-4 h-4" />
-              New Document
-            </Button>
+            <Button size="sm" className="gap-1.5" data-testid="button-new-quote"><Plus className="w-4 h-4" />New Document</Button>
           </Link>
           <Link href="/estimates/new">
-            <Button size="sm" variant="outline" className="gap-1.5 transition-all duration-200" data-testid="button-new-estimate">
-              <Calculator className="w-4 h-4" />
-              Estimate
-            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5" data-testid="button-new-estimate"><Calculator className="w-4 h-4" />Estimate</Button>
           </Link>
           <Link href="/pipeline">
-            <Button size="sm" variant="outline" className="gap-1.5 transition-all duration-200" data-testid="button-pipeline">
-              <GitBranch className="w-4 h-4" />
-              Pipeline
-            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5" data-testid="button-pipeline"><GitBranch className="w-4 h-4" />Pipeline</Button>
           </Link>
           <Link href="/ai">
-            <Button size="sm" variant="outline" className="gap-1.5 transition-all duration-200" data-testid="button-ai-assistant">
-              <Sparkles className="w-4 h-4" />
-              AI
-            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5" data-testid="button-ai-assistant"><Sparkles className="w-4 h-4" />AI</Button>
           </Link>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        {statCards.map(({ key, label, icon: Icon, bg, iconColor, suffix, href }) => (
-          <Link key={key} href={href}>
-            <Card className="transition-all duration-200 hover:shadow-md hover:-translate-y-1 border cursor-pointer hover-elevate">
-              <CardContent className="p-5">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${bg}`}>
-                    <Icon className={`w-5 h-5 ${iconColor}`} />
+      {/* Main 3-column grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-[290px_1fr_270px] gap-5 items-start">
+
+        {/* ── Column 1: Revenue Overview (dark card) ── */}
+        <div
+          className="rounded-xl p-5 space-y-5 text-sm"
+          style={{ background: "hsl(var(--sidebar))", color: "hsl(var(--sidebar-foreground))" }}
+          data-testid="card-revenue-overview"
+        >
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}>Approved Revenue</p>
+            <p className="text-4xl font-extrabold tracking-tight mt-1 leading-none" data-testid="text-approved-value">{fmt(s.approvedValue)}</p>
+            <p className="text-xs mt-1" style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}>from {s.approvedCount} approved document{s.approvedCount !== 1 ? "s" : ""}</p>
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}>Pending Pipeline</p>
+            <p className="text-3xl font-bold tracking-tight mt-1 leading-none" style={{ color: "hsl(var(--sidebar-primary))" }} data-testid="text-pending-value">{fmt(s.pendingValue)}</p>
+            <p className="text-xs mt-1" style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}>across {s.pending} open document{s.pending !== 1 ? "s" : ""}</p>
+          </div>
+
+          {/* Approval rate bar */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}>Approval Rate</p>
+              <span className="text-sm font-bold" data-testid="text-approval-rate">{s.approvalRate}%</span>
+            </div>
+            <div className="h-2 rounded-full" style={{ background: "hsl(var(--sidebar-foreground) / 0.15)" }}>
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${s.approvalRate}%`, background: "hsl(var(--sidebar-primary))" }}
+              />
+            </div>
+            <div className="flex justify-between text-[11px] mt-1" style={{ color: "hsl(var(--sidebar-foreground) / 0.5)" }}>
+              <span>{s.approvedCount} won</span>
+              <span>{s.rejectedCount} lost</span>
+            </div>
+          </div>
+
+          {/* KPI row */}
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            {[
+              { label: "Total Docs", value: s.total, icon: FileText },
+              { label: "Pending", value: s.pending, icon: Clock },
+              { label: "Expiring Est.", value: s.expiringEstimates, icon: AlertTriangle },
+              { label: "Low Stock", value: s.lowStockProducts.length, icon: Package },
+            ].map(({ label, value, icon: Icon }) => (
+              <div key={label} className="rounded-lg p-3" style={{ background: "hsl(var(--sidebar-foreground) / 0.07)" }}>
+                <Icon className="w-4 h-4 mb-1" style={{ color: "hsl(var(--sidebar-primary))" }} />
+                <p className="text-xl font-bold leading-none">{value}</p>
+                <p className="text-[11px] mt-0.5" style={{ color: "hsl(var(--sidebar-foreground) / 0.6)" }}>{label}</p>
+              </div>
+            ))}
+          </div>
+
+          <Link href="/quotes">
+            <div className="flex items-center justify-between rounded-lg px-3 py-2.5 cursor-pointer transition-colors"
+              style={{ background: "hsl(var(--sidebar-foreground) / 0.07)" }}
+              data-testid="link-view-all-docs"
+            >
+              <span className="text-xs font-semibold" style={{ color: "hsl(var(--sidebar-primary))" }}>View all documents</span>
+              <ArrowUpRight className="w-3.5 h-3.5" style={{ color: "hsl(var(--sidebar-primary))" }} />
+            </div>
+          </Link>
+        </div>
+
+        {/* ── Column 2: Funnel + Pipeline ── */}
+        <div className="space-y-4">
+          {/* Document Funnel */}
+          <Card>
+            <CardHeader className="pb-2 pt-4 px-5">
+              <CardTitle className="text-base flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-primary" />
+                Document Funnel
+                <span className="text-xs font-normal text-muted-foreground ml-auto">{s.total} total</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-5 pb-5 space-y-3">
+              {funnel.map(({ key, label, count, color, barColor }) => {
+                const pct = Math.round((count / maxFunnelCount) * 100);
+                return (
+                  <div key={key} className="space-y-1" data-testid={`funnel-row-${key}`}>
+                    <div className="flex items-center justify-between text-sm">
+                      <div className="flex items-center gap-2">
+                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${color}`} />
+                        <span className="font-medium">{label}</span>
+                      </div>
+                      <span className="font-bold tabular-nums">{count}</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full transition-all duration-700"
+                        style={{ width: `${pct}%`, backgroundColor: barColor }}
+                      />
+                    </div>
                   </div>
-                  <span className="text-sm font-medium text-muted-foreground">{label}</span>
+                );
+              })}
+              {s.total > 0 && (
+                <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t">
+                  <span>Conversion rate</span>
+                  <span className="font-semibold text-foreground">{s.approvalRate}%</span>
                 </div>
-                <p className="text-3xl font-bold tracking-tight text-foreground" data-testid={`text-${key === "approvalRate" ? "approval-rate" : key === "total" ? "total-quotes" : key + "-quotes"}`}>
-                  {statValues[key]}{suffix || ""}
-                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Pipeline Stages or Recent Docs */}
+          {showPipeline ? (
+            <Card>
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <GitBranch className="w-4 h-4 text-primary" />
+                  Deal Pipeline
+                  <Link href="/pipeline" className="ml-auto">
+                    <span className="text-xs font-normal text-primary hover:underline flex items-center gap-0.5">View <ArrowUpRight className="w-3 h-3" /></span>
+                  </Link>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-5 pb-5 space-y-3">
+                {stagesWithCounts.map(stage => {
+                  const pct = Math.round((stage.count / maxStageCount) * 100);
+                  const stageColor = STAGE_COLOR_MAP[stage.color] || "#6366f1";
+                  return (
+                    <div key={stage.id} className="space-y-1">
+                      <div className="flex items-center justify-between text-sm">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: stageColor }} />
+                          <span className="font-medium">{stage.name}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="text-muted-foreground">{fmt(stage.value)}</span>
+                          <span className="font-bold tabular-nums">{stage.count}</span>
+                        </div>
+                      </div>
+                      <div className="h-2 rounded-full bg-muted">
+                        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, backgroundColor: stageColor }} />
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t">
+                  <span>Total open deals</span>
+                  <span className="font-semibold text-foreground">{openDeals.length}</span>
+                </div>
               </CardContent>
             </Card>
-          </Link>
-        ))}
+          ) : (
+            /* Recent Documents when no pipeline */
+            <Card>
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-primary" />
+                  Recent Documents
+                  <Link href="/quotes" className="ml-auto">
+                    <span className="text-xs font-normal text-primary hover:underline flex items-center gap-0.5">All <ArrowUpRight className="w-3 h-3" /></span>
+                  </Link>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-5 pb-4 divide-y">
+                {s.recentQuotes.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-6 text-center">No documents yet.</p>
+                ) : s.recentQuotes.map(q => (
+                  <Link key={q.id} href={`/quotes/${q.id}`}>
+                    <div className="flex items-center justify-between py-2.5 cursor-pointer hover:bg-muted/40 -mx-5 px-5 transition-colors" data-testid={`link-recent-doc-${q.id}`}>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{q.docNumber || "Draft"}</p>
+                        <p className="text-xs text-muted-foreground truncate">{q.clientName}</p>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-sm font-semibold">{Number(q.total).toLocaleString()} {q.currency}</p>
+                        <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${q.status === "approved" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" : q.status === "rejected" ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" : q.status === "sent" ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}>{q.status}</span>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        {/* ── Column 3: Follow-ups + Recent Approved ── */}
+        <div className="space-y-5">
+          <FollowUpEngine />
+
+          {/* Recently Approved */}
+          {s.recentApproved.length > 0 && (
+            <Card>
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-500" />
+                  Recently Approved
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-5 pb-4 divide-y">
+                {s.recentApproved.map(q => {
+                  const daysAgo = Math.floor((Date.now() - new Date(q.createdAt).getTime()) / 86400000);
+                  return (
+                    <Link key={q.id} href={`/quotes/${q.id}`}>
+                      <div className="flex items-start justify-between py-2.5 gap-2 cursor-pointer hover:bg-muted/40 -mx-5 px-5 transition-colors" data-testid={`link-approved-doc-${q.id}`}>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium leading-snug">{q.clientName}</p>
+                          <p className="text-[11px] text-muted-foreground">{q.docNumber || "Draft"} · {daysAgo}d ago</p>
+                        </div>
+                        <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400 flex-shrink-0">{Number(q.total).toLocaleString()} {q.currency}</p>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Expiring estimates alert */}
+          {s.expiringEstimates > 0 && (
+            <Link href="/estimates">
+              <Card className="border-orange-300/60 dark:border-orange-800/40 cursor-pointer hover:shadow-md transition-shadow" data-testid="card-expiring-estimates">
+                <CardContent className="p-4 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center flex-shrink-0">
+                    <ClipboardList className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold">{s.expiringEstimates} estimate{s.expiringEstimates !== 1 ? "s" : ""} expiring</p>
+                    <p className="text-xs text-muted-foreground">Within the next 7 days</p>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-muted-foreground ml-auto" />
+                </CardContent>
+              </Card>
+            </Link>
+          )}
+
+          {/* Low stock alert */}
+          {s.lowStockProducts.length > 0 && (
+            <Card className="border-destructive/40 bg-destructive/5">
+              <CardHeader className="pb-2 pt-4 px-4">
+                <CardTitle className="text-sm flex items-center gap-2 text-destructive">
+                  <AlertTriangle className="w-4 h-4" />
+                  Low Stock
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 pb-4 space-y-1.5">
+                {s.lowStockProducts.slice(0, 4).map(product => (
+                  <Link key={product.id} href="/products">
+                    <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-background border border-destructive/20 cursor-pointer hover:border-destructive/40 transition-colors" data-testid={`low-stock-item-${product.id}`}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Package className="w-3.5 h-3.5 text-destructive flex-shrink-0" />
+                        <span className="text-xs font-medium truncate">{product.name}</span>
+                      </div>
+                      <span className="text-xs text-destructive font-bold flex-shrink-0">{product.stockQuantity}/{product.minStockQuantity}</span>
+                    </div>
+                  </Link>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Meeting briefings */}
+          <MeetingBriefings />
+        </div>
       </div>
 
+      {/* Quick Note — full width below */}
       <QuickNoteInput />
 
-      <MeetingBriefings />
-
-      <FollowUpEngine />
-
-      {stats.lowStockProducts && stats.lowStockProducts.length > 0 && (
-        <Card className="border-destructive/40 bg-destructive/5">
-          <CardHeader className="pb-3 pt-4 px-5">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-destructive">
-              <AlertTriangle className="w-4 h-4" />
-              Low Stock Alert
+      {/* Recent docs list when pipeline IS shown above */}
+      {showPipeline && (
+        <Card>
+          <CardHeader className="pb-2 pt-4 px-5">
+            <CardTitle className="text-base flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary" />
+              Recent Documents
+              <Link href="/quotes" className="ml-auto">
+                <span className="text-xs font-normal text-primary hover:underline flex items-center gap-0.5">View all <ArrowUpRight className="w-3 h-3" /></span>
+              </Link>
             </CardTitle>
           </CardHeader>
           <CardContent className="px-5 pb-4">
-            <div className="space-y-2">
-              {stats.lowStockProducts.map(product => (
-                <Link key={product.id} href="/products">
-                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-destructive/20 cursor-pointer transition-all duration-200 hover:border-destructive/40 hover:shadow-sm" data-testid={`low-stock-item-${product.id}`}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Package className="w-4 h-4 text-destructive flex-shrink-0" />
-                      <span className="text-sm font-medium truncate">{product.name}</span>
-                    </div>
-                    <span className="text-sm text-destructive font-semibold flex-shrink-0">{product.stockQuantity} / {product.minStockQuantity}</span>
-                  </div>
+            {s.recentQuotes.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <CircleDot className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
+                <p className="text-sm">No documents yet. Create your first Proforma Invoice to get started.</p>
+                <Link href="/quotes/new">
+                  <Button size="sm" className="mt-4 gap-1.5" data-testid="button-create-first-quote"><Plus className="w-4 h-4" />New Document</Button>
                 </Link>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <div className="divide-y">
+                {s.recentQuotes.map(q => (
+                  <Link key={q.id} href={`/quotes/${q.id}`}>
+                    <div className="flex items-center gap-4 py-2.5 cursor-pointer hover:bg-muted/40 -mx-5 px-5 transition-colors" data-testid={`link-recent-doc-${q.id}`}>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">{q.docNumber || "Draft"}</p>
+                        <p className="text-xs text-muted-foreground">{q.clientName}</p>
+                      </div>
+                      <div className="text-xs text-muted-foreground flex-shrink-0">{new Date(q.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</div>
+                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${q.status === "approved" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" : q.status === "rejected" ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" : q.status === "sent" ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : q.status === "viewed" ? "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}>{q.status}</span>
+                      <p className="text-sm font-bold flex-shrink-0">{Number(q.total).toLocaleString()} {q.currency}</p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
-
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-base font-semibold tracking-tight">Recent Activity</h2>
-          <Link href="/quotes">
-            <span className="text-sm text-primary font-medium hover:underline cursor-pointer transition-all duration-200">View all</span>
-          </Link>
-        </div>
-
-        {stats.recentQuotes.length === 0 ? (
-          <Card>
-            <CardContent className="p-10 text-center">
-              <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
-                <FileText className="w-7 h-7 text-muted-foreground" />
-              </div>
-              <p className="font-semibold mb-1">No documents yet</p>
-              <p className="text-sm text-muted-foreground">Create your first quote or proforma invoice</p>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <div className="divide-y divide-border/40">
-              {stats.recentQuotes.map((quote) => (
-                <Link key={quote.id} href={`/quotes/${quote.id}`}>
-                  <div className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-muted/50 transition-colors duration-150 cursor-pointer first:rounded-t-xl last:rounded-b-xl">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-sm text-foreground truncate" data-testid={`text-quote-client-${quote.id}`}>
-                        {quote.clientName}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {quote.docNumber || (quote.type === "invoice" ? "Invoice" : "Proforma")} &middot; {new Date(quote.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-shrink-0">
-                      <span className="font-semibold text-sm tabular-nums text-foreground" data-testid={`text-quote-total-${quote.id}`}>
-                        {Number(quote.total).toLocaleString()} {quote.currency}
-                      </span>
-                      <StatusBadge status={quote.status} />
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </Card>
-        )}
-      </div>
     </div>
   );
 }

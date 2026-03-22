@@ -1811,10 +1811,23 @@ export async function registerRoutes(
 
   app.get("/api/dashboard/stats", async (_req, res) => {
     try {
-      const stats = await storage.getDashboardStats();
-      const recentQuotes = (await storage.getAllQuotes()).slice(0, 5);
-      const lowStockProducts = await storage.getLowStockProducts();
-      res.json({ ...stats, recentQuotes, lowStockProducts });
+      const [stats, allQuotes, lowStockProducts, pipelineStages, pipelineDeals, estimates] = await Promise.all([
+        storage.getDashboardStats(),
+        storage.getAllQuotes(),
+        storage.getLowStockProducts(),
+        storage.getAllPipelineStages(),
+        storage.getAllPipelineDeals(),
+        storage.getAllEstimates(),
+      ]);
+      const recentQuotes = allQuotes.slice(0, 8);
+      const recentApproved = allQuotes.filter(q => q.status === "approved").slice(0, 5);
+      const now = new Date();
+      const in7days = new Date(now.getTime() + 7 * 86400000);
+      const expiringEstimates = estimates.filter(e =>
+        e.validUntil && e.status !== "expired" && e.status !== "accepted" &&
+        new Date(e.validUntil) >= now && new Date(e.validUntil) <= in7days
+      ).length;
+      res.json({ ...stats, recentQuotes, recentApproved, lowStockProducts, pipelineStages, pipelineDeals, expiringEstimates });
     } catch (error) {
       console.error("Error fetching stats:", error);
       res.status(500).json({ error: "Failed to fetch dashboard stats" });

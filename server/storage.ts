@@ -52,7 +52,11 @@ export interface IStorage {
   getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]>;
   addQuoteComment(data: InsertQuoteComment): Promise<QuoteComment>;
   deleteQuoteComment(id: number): Promise<void>;
-  getDashboardStats(): Promise<{ total: number; pending: number; approved: number; rejected: number; approvalRate: number }>;
+  getDashboardStats(): Promise<{
+    total: number; pending: number; approved: number; rejected: number; approvalRate: number;
+    draftCount: number; sentCount: number; viewedCount: number; approvedCount: number; rejectedCount: number;
+    approvedValue: number; pendingValue: number;
+  }>;
 
   createContactPerson(data: InsertContactPerson): Promise<ContactPerson>;
   getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]>;
@@ -342,13 +346,23 @@ export class DatabaseStorage implements IStorage {
 
   async getDashboardStats() {
     const allQuotes = await db.select().from(quotes);
+    const byStatus = (s: string) => allQuotes.filter(q => q.status === s);
+    const sumVal = (arr: typeof allQuotes) => arr.reduce((s, q) => s + Number(q.total || 0), 0);
+    const draft = byStatus("draft");
+    const sent = byStatus("sent");
+    const viewed = byStatus("viewed");
+    const approved = byStatus("approved");
+    const rejected = byStatus("rejected");
     const total = allQuotes.length;
-    const pending = allQuotes.filter(q => q.status === "draft" || q.status === "sent" || q.status === "viewed").length;
-    const approved = allQuotes.filter(q => q.status === "approved").length;
-    const rejected = allQuotes.filter(q => q.status === "rejected").length;
-    const decided = approved + rejected;
-    const approvalRate = decided > 0 ? Math.round((approved / decided) * 100) : 0;
-    return { total, pending, approved, rejected, approvalRate };
+    const pending = draft.length + sent.length + viewed.length;
+    const decided = approved.length + rejected.length;
+    const approvalRate = decided > 0 ? Math.round((approved.length / decided) * 100) : 0;
+    return {
+      total, pending, approved: approved.length, rejected: rejected.length, approvalRate,
+      draftCount: draft.length, sentCount: sent.length, viewedCount: viewed.length,
+      approvedCount: approved.length, rejectedCount: rejected.length,
+      approvedValue: sumVal(approved), pendingValue: sumVal([...draft, ...sent, ...viewed]),
+    };
   }
 
   async createProduct(data: InsertProduct): Promise<Product> {
