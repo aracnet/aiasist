@@ -19,7 +19,7 @@ import type {
   PipelineStage, InsertPipelineStage, PipelineDeal, InsertPipelineDeal,
   EmailTemplate, InsertEmailTemplate,
 } from "@shared/schema";
-import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray } from "drizzle-orm";
+import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray, isNotNull } from "drizzle-orm";
 
 export interface IStorage {
   createUser(data: InsertUser): Promise<User>;
@@ -128,6 +128,8 @@ export interface IStorage {
   getEstimate(id: number): Promise<Estimate | undefined>;
   getEstimateByPublicId(publicId: string): Promise<Estimate | undefined>;
   getAllEstimates(): Promise<Estimate[]>;
+  getEstimatesWithValidUntil(): Promise<Estimate[]>;
+  expireOverdueEstimates(): Promise<number>;
   updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined>;
   deleteEstimate(id: number): Promise<void>;
 
@@ -703,6 +705,26 @@ export class DatabaseStorage implements IStorage {
 
   async getAllEstimates(): Promise<Estimate[]> {
     return db.select().from(estimates).orderBy(desc(estimates.createdAt));
+  }
+
+  async getEstimatesWithValidUntil(): Promise<Estimate[]> {
+    return db.select().from(estimates)
+      .where(isNotNull(estimates.validUntil))
+      .orderBy(asc(estimates.validUntil));
+  }
+
+  async expireOverdueEstimates(): Promise<number> {
+    const now = new Date();
+    const result = await db.update(estimates)
+      .set({ status: "expired" })
+      .where(
+        and(
+          lt(estimates.validUntil, now),
+          inArray(estimates.status, ["draft", "sent"])
+        )
+      )
+      .returning({ id: estimates.id });
+    return result.length;
   }
 
   async updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined> {

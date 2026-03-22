@@ -1285,9 +1285,10 @@ export async function registerRoutes(
   app.get("/api/calendar-events/upcoming", requireAuth, async (req, res) => {
     try {
       const hours = req.query.hours ? Number(req.query.hours) : 24;
-      const [events, notesWithReminders] = await Promise.all([
+      const [events, notesWithReminders, estimatesWithDeadline] = await Promise.all([
         storage.getUpcomingCalendarEvents(hours),
         storage.getNotesWithUpcomingReminders(hours),
+        storage.getEstimatesWithValidUntil(),
       ]);
 
       // Note IDs already covered by a real calendar event
@@ -1309,7 +1310,25 @@ export async function registerRoutes(
           createdAt: n.createdAt,
         }));
 
-      const allEvents = [...events, ...syntheticEvents];
+      // Synthetic events for estimate validUntil deadlines
+      const now = new Date();
+      const estimateEvents = estimatesWithDeadline.map(est => ({
+        id: -(100000 + est.id),
+        title: `Estimate Expires: ${est.title} — ${est.clientName}`,
+        description: `Status: ${est.status} · Total: ${Number(est.total).toLocaleString()} ${est.currency}`,
+        startTime: est.validUntil!,
+        endTime: null,
+        customerId: est.customerId ?? null,
+        noteId: null,
+        quoteId: null,
+        briefing: null,
+        createdAt: est.createdAt,
+        estimateId: est.id,
+        estimateStatus: est.status,
+        isOverdue: est.validUntil! < now,
+      }));
+
+      const allEvents = [...events, ...syntheticEvents, ...estimateEvents];
 
       const enriched = await Promise.all(allEvents.map(async (event) => {
         let customer = null;
@@ -1445,6 +1464,7 @@ export async function registerRoutes(
 
   app.get("/api/estimates", requireAuth, async (_req, res) => {
     try {
+      await storage.expireOverdueEstimates();
       const all = await storage.getAllEstimates();
       res.json(all);
     } catch { res.status(500).json({ error: "Failed to fetch estimates" }); }

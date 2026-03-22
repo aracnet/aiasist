@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "wouter";
 import {
   CalendarClock, CalendarCheck, Clock, FileText,
-  StickyNote, User, ChevronLeft, ChevronRight, Bell,
+  StickyNote, User, ChevronLeft, ChevronRight, Bell, AlertTriangle, ClipboardList,
 } from "lucide-react";
 import type { CalendarEvent } from "@shared/schema";
 
@@ -15,6 +15,9 @@ type EnrichedEvent = CalendarEvent & {
   openQuotes?: any[];
   recentNotes?: any[];
   briefing?: string | null;
+  estimateId?: number;
+  estimateStatus?: string;
+  isOverdue?: boolean;
 };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -31,26 +34,43 @@ function isSameDay(a: Date, b: Date) {
 
 function EventRow({ event }: { event: EnrichedEvent }) {
   const start = new Date(event.startTime);
-  const timeStr = start.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  const timeStr = start.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const isNote = !!event.noteId;
+  const isEstimate = !!event.estimateId;
+  const isOverdue = !!event.isOverdue;
+
+  let iconBg = "bg-primary/10";
+  let icon = <CalendarClock className="w-3 h-3 text-primary" />;
+  if (isNote) {
+    iconBg = "bg-amber-100 dark:bg-amber-900/30";
+    icon = <Bell className="w-3 h-3 text-amber-600 dark:text-amber-400" />;
+  } else if (isEstimate) {
+    iconBg = isOverdue ? "bg-red-100 dark:bg-red-900/30" : "bg-orange-100 dark:bg-orange-900/30";
+    icon = isOverdue
+      ? <AlertTriangle className="w-3 h-3 text-red-600 dark:text-red-400" />
+      : <ClipboardList className="w-3 h-3 text-orange-600 dark:text-orange-400" />;
+  }
 
   return (
     <div className="flex items-start gap-2 py-2 border-b last:border-0">
-      <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 mt-0.5 ${isNote ? "bg-amber-100 dark:bg-amber-900/30" : "bg-primary/10"}`}>
-        {isNote
-          ? <Bell className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-          : <CalendarClock className="w-3 h-3 text-primary" />
-        }
+      <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 mt-0.5 ${iconBg}`}>
+        {icon}
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium leading-snug">{event.title}</p>
         <p className="text-xs text-muted-foreground mt-0.5">{timeStr}</p>
+        {isEstimate && (
+          <p className={`text-xs mt-0.5 font-medium ${isOverdue ? "text-red-600 dark:text-red-400" : "text-orange-600 dark:text-orange-400"}`}>
+            {isOverdue ? "Expired" : "Upcoming deadline"}
+            {event.estimateStatus && event.estimateStatus !== "expired" ? ` · ${event.estimateStatus}` : ""}
+          </p>
+        )}
         {event.customer && (
           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
             <User className="w-3 h-3" /> {event.customer.name}
           </p>
         )}
-        {event.description && (
+        {event.description && !isEstimate && (
           <p className="text-xs text-foreground/60 mt-0.5 line-clamp-2">{event.description}</p>
         )}
         {isNote && (
@@ -58,6 +78,14 @@ function EventRow({ event }: { event: EnrichedEvent }) {
             <span className="inline-flex items-center gap-1 text-[11px] rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 text-amber-700 dark:text-amber-400 cursor-pointer hover:underline mt-1">
               <StickyNote className="w-2.5 h-2.5" />
               View note
+            </span>
+          </Link>
+        )}
+        {isEstimate && (
+          <Link href={`/estimates/${event.estimateId}`}>
+            <span className={`inline-flex items-center gap-1 text-[11px] rounded px-1.5 py-0.5 border cursor-pointer hover:underline mt-1 ${isOverdue ? "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-700 dark:text-red-400" : "bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800 text-orange-700 dark:text-orange-400"}`} data-testid={`link-estimate-${event.estimateId}`}>
+              <ClipboardList className="w-2.5 h-2.5" />
+              View estimate
             </span>
           </Link>
         )}
@@ -128,24 +156,27 @@ export default function CalendarPage() {
     const d = new Date(e.startTime);
     return d.getFullYear() === year && d.getMonth() === month;
   });
+  const overdueEstimates = allEvents.filter((e: any) => e.estimateId && e.isOverdue);
+  const upcomingEstimates = allEvents.filter((e: any) => e.estimateId && !e.isOverdue);
 
   return (
     <div className="p-6 md:p-8 space-y-6 max-w-5xl mx-auto">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Calendar</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Auto-generated follow-up events and reminders from notes</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Follow-up events, note reminders, and estimate expiry deadlines</p>
         </div>
         <Button variant="outline" size="sm" onClick={goToday} data-testid="button-today">Today</Button>
       </div>
 
       {/* Stats */}
-      {!isLoading && allEvents.length > 0 && (
-        <div className="grid grid-cols-3 gap-3">
+      {!isLoading && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { label: "Today", value: todayEvents.length, icon: CalendarCheck, color: "text-emerald-600" },
             { label: "This Month", value: monthEvents.length, icon: CalendarClock, color: "text-primary" },
-            { label: "Total", value: allEvents.length, icon: CalendarClock, color: "text-violet-600" },
+            { label: "Expiring", value: upcomingEstimates.length, icon: ClipboardList, color: "text-orange-500" },
+            { label: "Expired", value: overdueEstimates.length, icon: AlertTriangle, color: "text-red-500" },
           ].map(({ label, value, icon: Icon, color }) => (
             <Card key={label}>
               <CardContent className="p-4 flex items-center gap-3">
@@ -159,6 +190,14 @@ export default function CalendarPage() {
           ))}
         </div>
       )}
+
+      {/* Legend */}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-primary inline-block" />Calendar event</span>
+        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />Note reminder</span>
+        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block" />Estimate deadline</span>
+        <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />Expired estimate</span>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6">
         {/* Monthly grid */}
@@ -215,10 +254,16 @@ export default function CalendarPage() {
                       <span className="leading-none">{day}</span>
                       {hasEvents && (
                         <div className="flex gap-0.5 mt-1 flex-wrap justify-center px-1">
-                          {dayEvents.slice(0, 3).map((e, i) => (
+                          {dayEvents.slice(0, 3).map((e: any, i) => (
                             <span
                               key={i}
-                              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${e.noteId ? "bg-amber-400" : isSelected ? "bg-primary-foreground" : "bg-primary"}`}
+                              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                                e.noteId
+                                  ? "bg-amber-400"
+                                  : e.estimateId
+                                    ? e.isOverdue ? "bg-red-500" : "bg-orange-400"
+                                    : isSelected ? "bg-primary-foreground" : "bg-primary"
+                              }`}
                             />
                           ))}
                           {dayEvents.length > 3 && (
