@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2 } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown } from "lucide-react";
 import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage } from "@shared/schema";
 
 const PRESET_COLORS = [
@@ -257,7 +257,7 @@ function PipelineStagesSection() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, ...data }: { id: number; name?: string; color?: string }) =>
+    mutationFn: ({ id, ...data }: { id: number; name?: string; color?: string; sortOrder?: number }) =>
       apiRequest("PATCH", `/api/pipeline/stages/${id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] });
@@ -293,6 +293,18 @@ function PipelineStagesSection() {
     createMutation.mutate({ name: newName.trim(), color: newColor, sortOrder });
   }
 
+  function moveStage(stage: PipelineStage, direction: "up" | "down") {
+    const sorted = [...stages].sort((a, b) => a.sortOrder - b.sortOrder);
+    const idx = sorted.findIndex((s) => s.id === stage.id);
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= sorted.length) return;
+    const swapStage = sorted[swapIdx];
+    Promise.all([
+      apiRequest("PATCH", `/api/pipeline/stages/${stage.id}`, { sortOrder: swapStage.sortOrder }),
+      apiRequest("PATCH", `/api/pipeline/stages/${swapStage.id}`, { sortOrder: stage.sortOrder }),
+    ]).then(() => queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] }));
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -306,7 +318,7 @@ function PipelineStagesSection() {
           <div className="space-y-2">{[...Array(4)].map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : (
           <>
-            {stages.map((stage) =>
+            {[...stages].sort((a, b) => a.sortOrder - b.sortOrder).map((stage, idx, sorted) =>
               editingId === stage.id ? (
                 <div key={stage.id} className="space-y-2 p-2 border rounded-md bg-muted/30">
                   <div className="flex gap-2 flex-wrap">
@@ -338,7 +350,27 @@ function PipelineStagesSection() {
                   </div>
                 </div>
               ) : (
-                <div key={stage.id} className="flex items-center gap-2 group">
+                <div key={stage.id} className="flex items-center gap-1">
+                  <div className="flex flex-col">
+                    <button
+                      type="button"
+                      onClick={() => moveStage(stage, "up")}
+                      disabled={idx === 0}
+                      className="p-0.5 text-muted-foreground disabled:opacity-20 hover:text-foreground"
+                      data-testid={`button-move-up-${stage.id}`}
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveStage(stage, "down")}
+                      disabled={idx === sorted.length - 1}
+                      className="p-0.5 text-muted-foreground disabled:opacity-20 hover:text-foreground"
+                      data-testid={`button-move-down-${stage.id}`}
+                    >
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
+                  </div>
                   <div className={`w-3 h-3 rounded-full shrink-0 ${STAGE_COLOR_OPTIONS.find((c) => c.value === stage.color)?.bg ?? "bg-slate-400"}`} />
                   <span className="flex-1 text-sm" data-testid={`text-stage-name-${stage.id}`}>{stage.name}</span>
                   <Button size="sm" variant="ghost" onClick={() => startEdit(stage)} data-testid={`button-edit-stage-${stage.id}`}>
