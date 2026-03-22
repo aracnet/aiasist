@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2 } from "lucide-react";
 import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage } from "@shared/schema";
 
 const PRESET_COLORS = [
@@ -90,45 +90,47 @@ function NoteTagsSection() {
               <p className="text-sm text-muted-foreground">Henüz etiket yok.</p>
             )}
             {tags.map(tag => (
-              <div key={tag.id} className="flex items-center gap-2 p-2 border rounded-md">
+              <div key={tag.id} className="p-2 border rounded-md">
                 {editingId === tag.id ? (
-                  <>
-                    <div className="flex gap-1 flex-wrap">
+                  <div className="space-y-2">
+                    <div className="flex gap-1.5 flex-wrap">
                       {PRESET_COLORS.map(c => (
                         <button
                           key={c}
                           type="button"
                           onClick={() => setEditColor(c)}
-                          className="w-5 h-5 rounded-sm border-2 transition-all"
+                          className="w-7 h-7 rounded-md border-2 transition-all"
                           style={{ backgroundColor: c, borderColor: editColor === c ? "#000" : "transparent" }}
                           data-testid={`button-edit-color-${c}`}
                         />
                       ))}
                     </div>
-                    <Input
-                      value={editName}
-                      onChange={e => setEditName(e.target.value)}
-                      className="h-7 text-sm flex-1"
-                      onKeyDown={e => e.key === "Enter" && saveEdit()}
-                      data-testid={`input-edit-tag-name-${tag.id}`}
-                    />
-                    <button
-                      onClick={saveEdit}
-                      className="p-1.5 rounded text-green-600 hover:bg-green-50 dark:hover:bg-green-950"
-                      data-testid={`button-save-tag-${tag.id}`}
-                    >
-                      <Check className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => setEditingId(null)}
-                      className="p-1.5 rounded text-muted-foreground hover:bg-muted"
-                      data-testid={`button-cancel-edit-tag-${tag.id}`}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </>
+                    <div className="flex gap-2">
+                      <Input
+                        value={editName}
+                        onChange={e => setEditName(e.target.value)}
+                        className="h-9 text-base flex-1"
+                        onKeyDown={e => e.key === "Enter" && saveEdit()}
+                        data-testid={`input-edit-tag-name-${tag.id}`}
+                      />
+                      <button
+                        onClick={saveEdit}
+                        className="p-2 rounded text-green-600 border border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"
+                        data-testid={`button-save-tag-${tag.id}`}
+                      >
+                        <Check className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setEditingId(null)}
+                        className="p-2 rounded text-muted-foreground border border-border bg-muted"
+                        data-testid={`button-cancel-edit-tag-${tag.id}`}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  <>
+                  <div className="flex items-center gap-2">
                     <span
                       className="w-4 h-4 rounded-sm flex-shrink-0"
                       style={{ backgroundColor: tag.colorCode }}
@@ -153,7 +155,7 @@ function NoteTagsSection() {
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
-                  </>
+                  </div>
                 )}
               </div>
             ))}
@@ -162,13 +164,13 @@ function NoteTagsSection() {
 
         <div className="border-t pt-3 space-y-3">
           <p className="text-xs font-medium text-muted-foreground">Yeni etiket ekle</p>
-          <div className="flex gap-1 flex-wrap">
+          <div className="flex gap-2 flex-wrap">
             {PRESET_COLORS.map(c => (
               <button
                 key={c}
                 type="button"
                 onClick={() => setNewColor(c)}
-                className="w-6 h-6 rounded-sm border-2 transition-all"
+                className="w-8 h-8 rounded-md border-2 transition-all"
                 style={{ backgroundColor: c, borderColor: newColor === c ? "#000" : "transparent" }}
                 data-testid={`button-color-${c}`}
               />
@@ -178,19 +180,19 @@ function NoteTagsSection() {
             <Input
               value={newName}
               onChange={e => setNewName(e.target.value)}
-              placeholder="e.g. MEETING, DEAL, REMINDER"
+              placeholder="TOPLANTI, TEKLIF, HATIRLATMA..."
               onKeyDown={e => e.key === "Enter" && newName.trim() && createTag.mutate()}
               data-testid="input-new-tag-name"
-              className="text-sm"
+              className="text-base h-10"
             />
             <Button
-              variant="outline"
-              size="sm"
               onClick={() => createTag.mutate()}
               disabled={!newName.trim() || createTag.isPending}
               data-testid="button-add-note-tag"
+              className="h-10 px-4 shrink-0"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 mr-1" />
+              Ekle
             </Button>
           </div>
           {newName && (
@@ -306,32 +308,34 @@ function PipelineStagesSection() {
           <>
             {stages.map((stage) =>
               editingId === stage.id ? (
-                <div key={stage.id} className="flex items-center gap-2">
-                  <Input
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="flex-1 h-9"
-                    data-testid={`input-stage-name-${stage.id}`}
-                    onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
-                    autoFocus
-                  />
-                  <div className="flex gap-1">
+                <div key={stage.id} className="space-y-2 p-2 border rounded-md bg-muted/30">
+                  <div className="flex gap-2 flex-wrap">
                     {STAGE_COLOR_OPTIONS.map((c) => (
                       <button
                         key={c.value}
                         type="button"
                         onClick={() => setEditColor(c.value)}
-                        className={`w-5 h-5 rounded-full ${c.bg} ${editColor === c.value ? "ring-2 ring-offset-1 ring-foreground/50" : ""}`}
+                        className={`w-7 h-7 rounded-full ${c.bg} ${editColor === c.value ? "ring-2 ring-offset-2 ring-foreground/60" : ""}`}
                         data-testid={`color-edit-${c.value}-${stage.id}`}
                       />
                     ))}
                   </div>
-                  <Button size="sm" variant="ghost" onClick={saveEdit} disabled={updateMutation.isPending} data-testid={`button-save-stage-${stage.id}`}>
-                    <Check className="w-4 h-4" />
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditingId(null)} data-testid={`button-cancel-stage-${stage.id}`}>
-                    <X className="w-4 h-4" />
-                  </Button>
+                  <div className="flex gap-2">
+                    <Input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="flex-1 h-9 text-base"
+                      data-testid={`input-stage-name-${stage.id}`}
+                      onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
+                      autoFocus
+                    />
+                    <Button size="sm" variant="ghost" onClick={saveEdit} disabled={updateMutation.isPending} data-testid={`button-save-stage-${stage.id}`} className="h-9 w-9 p-0">
+                      <Check className="w-4 h-4" />
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditingId(null)} data-testid={`button-cancel-stage-${stage.id}`} className="h-9 w-9 p-0">
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <div key={stage.id} className="flex items-center gap-2 group">
@@ -349,31 +353,31 @@ function PipelineStagesSection() {
           </>
         )}
 
-        <div className="border-t pt-3 space-y-2">
-          <p className="text-xs text-muted-foreground font-medium">Add new stage</p>
-          <div className="flex items-center gap-2">
+        <div className="border-t pt-3 space-y-3">
+          <p className="text-xs text-muted-foreground font-medium">Yeni aşama ekle</p>
+          <div className="flex gap-2 flex-wrap">
+            {STAGE_COLOR_OPTIONS.map((c) => (
+              <button
+                key={c.value}
+                type="button"
+                onClick={() => setNewColor(c.value)}
+                className={`w-7 h-7 rounded-full ${c.bg} ${newColor === c.value ? "ring-2 ring-offset-2 ring-foreground/60" : ""}`}
+                data-testid={`color-new-${c.value}`}
+              />
+            ))}
+          </div>
+          <div className="flex gap-2">
             <Input
-              placeholder="Stage name..."
+              placeholder="Aşama adı..."
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="flex-1 h-9"
+              className="flex-1 h-10 text-base"
               data-testid="input-new-stage-name"
               onKeyDown={(e) => { if (e.key === "Enter") addStage(); }}
             />
-            <div className="flex gap-1">
-              {STAGE_COLOR_OPTIONS.map((c) => (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() => setNewColor(c.value)}
-                  className={`w-5 h-5 rounded-full ${c.bg} ${newColor === c.value ? "ring-2 ring-offset-1 ring-foreground/50" : ""}`}
-                  data-testid={`color-new-${c.value}`}
-                />
-              ))}
-            </div>
-            <Button size="sm" onClick={addStage} disabled={!newName.trim() || createMutation.isPending} data-testid="button-add-stage">
+            <Button onClick={addStage} disabled={!newName.trim() || createMutation.isPending} data-testid="button-add-stage" className="h-10 px-4 shrink-0">
               <Plus className="w-4 h-4 mr-1" />
-              Add
+              Ekle
             </Button>
           </div>
         </div>
@@ -589,19 +593,22 @@ export default function Settings() {
       </div>
 
       <Tabs defaultValue="company">
-        <TabsList className="mb-6">
-          <TabsTrigger value="company" data-testid="tab-company">
-            <Building2 className="w-4 h-4 mr-1.5" />
-            Company
+        <TabsList className="mb-6 w-full grid grid-cols-4">
+          <TabsTrigger value="company" data-testid="tab-company" title="Company">
+            <Building2 className="w-4 h-4 sm:mr-1.5 shrink-0" />
+            <span className="hidden sm:inline">Company</span>
           </TabsTrigger>
-          <TabsTrigger value="app-settings" data-testid="tab-app-settings">App Settings</TabsTrigger>
-          <TabsTrigger value="email-templates" data-testid="tab-email-templates">
-            <Mail className="w-4 h-4 mr-1.5" />
-            Email Templates
+          <TabsTrigger value="app-settings" data-testid="tab-app-settings" title="App Settings">
+            <Settings2 className="w-4 h-4 sm:mr-1.5 shrink-0" />
+            <span className="hidden sm:inline">App Settings</span>
           </TabsTrigger>
-          <TabsTrigger value="pipeline" data-testid="tab-pipeline">
-            <Layers className="w-4 h-4 mr-1.5" />
-            Pipeline
+          <TabsTrigger value="email-templates" data-testid="tab-email-templates" title="Email Templates">
+            <Mail className="w-4 h-4 sm:mr-1.5 shrink-0" />
+            <span className="hidden sm:inline">Email Templates</span>
+          </TabsTrigger>
+          <TabsTrigger value="pipeline" data-testid="tab-pipeline" title="Pipeline">
+            <Layers className="w-4 h-4 sm:mr-1.5 shrink-0" />
+            <span className="hidden sm:inline">Pipeline</span>
           </TabsTrigger>
         </TabsList>
 
