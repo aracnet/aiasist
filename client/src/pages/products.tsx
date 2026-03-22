@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Package, Pencil, Trash2, Upload, X, ImageIcon, ArrowUpDown, ExternalLink } from "lucide-react";
+import { Plus, Search, Package, Pencil, Trash2, Upload, X, ImageIcon, ArrowUpDown, ExternalLink, Tag } from "lucide-react";
 import type { Product, AppSettings } from "@shared/schema";
 
 const COUNTRIES = [
@@ -47,9 +47,13 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
   const [grossWeight, setGrossWeight] = useState(product?.grossWeight || 0);
   const [weightUnit, setWeightUnit] = useState(product?.weightUnit || "kg");
   const [originCountry, setOriginCountry] = useState(product?.originCountry || "");
+  const [tags, setTags] = useState<string[]>(product?.tags || []);
+  const [costPrice, setCostPrice] = useState(product?.costPrice ? Number(product.costPrice) : 0);
+  const [costCurrency, setCostCurrency] = useState(product?.costCurrency || "TRY");
 
   const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
   const taxTypes = settings?.taxTypes || ["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"];
+  const productTags = settings?.productTags || [];
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -73,6 +77,9 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
         width: width || null, height: height || null, depth: depth || null, dimensionUnit,
         netWeight: netWeight || null, grossWeight: grossWeight || null, weightUnit,
         originCountry: originCountry || null,
+        tags,
+        costPrice: costPrice > 0 ? costPrice.toFixed(3) : null,
+        costCurrency,
       };
       if (product) {
         await apiRequest("PATCH", `/api/products/${product.id}`, data);
@@ -178,6 +185,27 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
+          <Label>Cost Price</Label>
+          <Input type="number" step="0.001" value={costPrice} onChange={e => setCostPrice(Number(e.target.value))} min={0} data-testid="input-product-cost" placeholder="0" />
+        </div>
+        <div>
+          <Label>Cost Currency</Label>
+          <Select value={costCurrency} onValueChange={setCostCurrency}>
+            <SelectTrigger data-testid="select-product-cost-currency"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="TRY">TRY</SelectItem>
+              <SelectItem value="USD">USD</SelectItem>
+              <SelectItem value="EUR">EUR</SelectItem>
+              <SelectItem value="GBP">GBP</SelectItem>
+              <SelectItem value="AED">AED</SelectItem>
+              <SelectItem value="SAR">SAR</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
           <Label>Stock Quantity</Label>
           <Input type="number" value={stockQuantity} onChange={e => setStockQuantity(Number(e.target.value))} min={0} data-testid="input-product-stock" />
         </div>
@@ -186,6 +214,29 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
           <Input type="number" value={minStockQuantity} onChange={e => setMinStockQuantity(Number(e.target.value))} min={0} data-testid="input-product-minstock" />
         </div>
       </div>
+
+      {productTags.length > 0 && (
+        <div>
+          <Label>Tags</Label>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {productTags.map((tag) => {
+              const selected = tags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setTags(selected ? tags.filter(t => t !== tag) : [...tags, tag])}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border transition-all duration-150 ${selected ? "bg-primary text-primary-foreground border-primary" : "bg-background text-muted-foreground border-border hover:border-primary/50"}`}
+                  data-testid={`tag-toggle-${tag}`}
+                >
+                  <Tag className="w-2.5 h-2.5" />
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <p className="text-sm font-medium text-muted-foreground pt-2 border-t">Logistics</p>
       <div className="grid grid-cols-4 gap-2">
@@ -275,11 +326,15 @@ export default function Products() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [filterCurrency, setFilterCurrency] = useState("all");
   const [filterStock, setFilterStock] = useState("all");
+  const [filterTag, setFilterTag] = useState("all");
   const { toast } = useToast();
 
   const { data: allProducts, isLoading } = useQuery<Product[]>({
     queryKey: ["/api/products"],
   });
+
+  const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
+  const productTags = settings?.productTags || [];
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -316,6 +371,10 @@ export default function Products() {
       list = list.filter(p => p.stockQuantity <= 0);
     }
 
+    if (filterTag !== "all") {
+      list = list.filter(p => (p.tags || []).includes(filterTag));
+    }
+
     list = [...list].sort((a, b) => {
       let cmp = 0;
       switch (sortField) {
@@ -328,7 +387,7 @@ export default function Products() {
     });
 
     return list;
-  }, [allProducts, search, filterCurrency, filterStock, sortField, sortDir]);
+  }, [allProducts, search, filterCurrency, filterStock, filterTag, sortField, sortDir]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -400,6 +459,19 @@ export default function Products() {
           </SelectContent>
         </Select>
 
+        {productTags.length > 0 && (
+          <Select value={filterTag} onValueChange={setFilterTag}>
+            <SelectTrigger className="w-36 h-8 text-xs" data-testid="filter-tag">
+              <Tag className="w-3 h-3 mr-1 text-muted-foreground" />
+              <SelectValue placeholder="All Tags" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Tags</SelectItem>
+              {productTags.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+
         <div className="flex gap-1 ml-auto">
           {(["name", "price", "stock", "created"] as SortField[]).map(f => (
             <Button
@@ -456,10 +528,23 @@ export default function Products() {
                     </div>
                     <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-3 gap-y-0">
                       <span>{Number(product.listPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.priceCurrency}</span>
+                      {product.costPrice && Number(product.costPrice) > 0 && (
+                        <span className="text-emerald-600 dark:text-emerald-400">Cost: {Number(product.costPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.costCurrency}</span>
+                      )}
                       <span>Stock: {product.stockQuantity} {product.stockUnit}</span>
                       {product.originCountry && product.originCountry !== "none" && <span>Origin: {product.originCountry}</span>}
                       {product.taxType && <span>{product.taxType}</span>}
                     </div>
+                    {product.tags && product.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {product.tags.map(tag => (
+                          <span key={tag} className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium bg-primary/10 text-primary" data-testid={`tag-${tag}-${product.id}`}>
+                            <Tag className="w-2.5 h-2.5" />
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {product.description && (
                       <p className="text-sm text-muted-foreground mt-1 line-clamp-1">{product.description}</p>
                     )}

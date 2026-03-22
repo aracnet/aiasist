@@ -25,6 +25,7 @@ export const appSettings = pgTable("app_settings", {
   customerTags: jsonb("customer_tags").$type<string[]>().default([]).notNull(),
   productTags: jsonb("product_tags").$type<string[]>().default([]).notNull(),
   priceDecimals: integer("price_decimals").default(2).notNull(),
+  exchangeRates: jsonb("exchange_rates").$type<Record<string, number>>().default({}).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -97,6 +98,9 @@ export const products = pgTable("products", {
   grossWeight: real("gross_weight"),
   weightUnit: varchar("weight_unit", { length: 5 }).default("kg"),
   originCountry: varchar("origin_country", { length: 60 }),
+  tags: text("tags").array().default([]).notNull(),
+  costPrice: numeric("cost_price", { precision: 12, scale: 3 }),
+  costCurrency: varchar("cost_currency", { length: 3 }).default("TRY"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

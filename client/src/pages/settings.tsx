@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2 } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight } from "lucide-react";
 import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage } from "@shared/schema";
 
 const PRESET_COLORS = [
@@ -396,6 +396,7 @@ export default function Settings() {
   const [customerTags, setCustomerTags] = useState<string[]>([]);
   const [productTags, setProductTags] = useState<string[]>([]);
   const [priceDecimals, setPriceDecimals] = useState(2);
+  const [exchangeRates, setExchangeRates] = useState<Record<string, string>>({});
   const [newTaxType, setNewTaxType] = useState("");
   const [newTag, setNewTag] = useState("");
   const [newProductTag, setNewProductTag] = useState("");
@@ -455,6 +456,10 @@ export default function Settings() {
       setCustomerTags(settings.customerTags || []);
       setProductTags(settings.productTags || []);
       setPriceDecimals((settings as any).priceDecimals ?? 2);
+      const raw = (settings as any).exchangeRates || {};
+      const strMap: Record<string, string> = {};
+      for (const k of Object.keys(raw)) strMap[k] = String(raw[k]);
+      setExchangeRates(strMap);
     }
   }, [settings]);
 
@@ -475,12 +480,18 @@ export default function Settings() {
 
   const saveSettingsMutation = useMutation({
     mutationFn: async () => {
+      const numericRates: Record<string, number> = {};
+      for (const k of Object.keys(exchangeRates)) {
+        const v = parseFloat(exchangeRates[k]);
+        if (!isNaN(v) && v > 0) numericRates[k] = v;
+      }
       await apiRequest("POST", "/api/settings", {
         taxTypes,
         defaultCurrency,
         customerTags,
         productTags,
         priceDecimals,
+        exchangeRates: numericRates,
       });
     },
     onSuccess: () => {
@@ -854,6 +865,39 @@ export default function Settings() {
                 <Button variant="outline" size="sm" onClick={addProductTag} disabled={!newProductTag.trim()} data-testid="button-add-product-tag">
                   <Plus className="w-4 h-4" />
                 </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <ArrowLeftRight className="w-5 h-5" />
+                Exchange Rates
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Set how many <strong>{defaultCurrency}</strong> each foreign currency is worth. Used to calculate cost and profit in a common currency.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {["USD", "EUR", "GBP", "AED", "SAR", "CHF", "JPY"].filter(c => c !== defaultCurrency).map(cur => (
+                  <div key={cur} className="flex items-center gap-2">
+                    <span className="text-sm font-medium w-12 shrink-0">1 {cur}</span>
+                    <span className="text-muted-foreground text-sm">=</span>
+                    <Input
+                      type="number"
+                      step="0.0001"
+                      min="0"
+                      placeholder="0.00"
+                      value={exchangeRates[cur] ?? ""}
+                      onChange={e => setExchangeRates(prev => ({ ...prev, [cur]: e.target.value }))}
+                      className="h-8 text-sm"
+                      data-testid={`input-rate-${cur}`}
+                    />
+                    <span className="text-sm text-muted-foreground shrink-0">{defaultCurrency}</span>
+                  </div>
+                ))}
               </div>
             </CardContent>
           </Card>

@@ -14,10 +14,10 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Download, Trash2, Copy, Eye, Clock,
-  MapPin, CreditCard, CalendarDays, Truck, Mail, MailOpen, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, Link2Off,
+  MapPin, CreditCard, CalendarDays, Truck, Mail, MailOpen, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, Link2Off, TrendingUp,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
-import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile } from "@shared/schema";
+import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile, AppSettings, Product } from "@shared/schema";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
@@ -125,6 +125,14 @@ export default function QuoteDetail() {
 
   const { data: smtpSettings } = useQuery<{ smtpUser: string; smtpPassSet: boolean; emailSignature?: string }>({
     queryKey: ["/api/profile/smtp"],
+  });
+
+  const { data: appSettings } = useQuery<AppSettings>({
+    queryKey: ["/api/settings"],
+  });
+
+  const { data: allProducts = [] } = useQuery<Product[]>({
+    queryKey: ["/api/products"],
   });
 
   const updateMutation = useMutation({
@@ -367,6 +375,56 @@ export default function QuoteDetail() {
   const taxTotal = Number(quote.taxTotal);
   const globalDiscount = Number(quote.discount || 0);
   const total = Number(quote.total);
+
+  const profitData = (() => {
+    if (!appSettings || allProducts.length === 0) return null;
+    const exchangeRates: Record<string, number> = (appSettings as any).exchangeRates || {};
+    const defaultCurrency = appSettings.defaultCurrency || "TRY";
+    const quoteCurrency = quote.currency || defaultCurrency;
+
+    const convertToDefault = (amount: number, fromCurrency: string): number => {
+      if (fromCurrency === defaultCurrency) return amount;
+      const rate = exchangeRates[fromCurrency];
+      if (!rate) return 0;
+      return amount * rate;
+    };
+
+    const convertFromDefault = (amount: number, toCurrency: string): number => {
+      if (toCurrency === defaultCurrency) return amount;
+      const rate = exchangeRates[toCurrency];
+      if (!rate) return 0;
+      return amount / rate;
+    };
+
+    const items: any[] = quote.items || [];
+    const productMap = new Map(allProducts.map(p => [p.id, p]));
+    let hasCostData = false;
+    let totalCostInQuoteCurrency = 0;
+
+    for (const item of items) {
+      if (!item.productId) continue;
+      const product = productMap.get(Number(item.productId));
+      if (!product || !product.costPrice || Number(product.costPrice) <= 0) continue;
+      hasCostData = true;
+
+      const costCurrency = (product as any).costCurrency || defaultCurrency;
+      const unitCostInDefault = convertToDefault(Number(product.costPrice), costCurrency);
+      const unitCostInQuote = convertFromDefault(unitCostInDefault, quoteCurrency);
+
+      const gross = item.quantity * unitCostInQuote;
+      const disc = item.discount ? (item.discountType === "fixed" ? item.discount : gross * (item.discount / 100)) : 0;
+      const lineCost = gross - disc;
+      totalCostInQuoteCurrency += lineCost;
+    }
+
+    if (!hasCostData) return null;
+
+    const revenue = subtotal - (quote.discountType === "percent" ? subtotal * globalDiscount / 100 : globalDiscount);
+    const profit = revenue - totalCostInQuoteCurrency;
+    const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
+
+    return { totalCost: totalCostInQuoteCurrency, revenue, profit, margin, currency: quoteCurrency };
+  })();
 
   const quoteTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma Invoice";
   const companyName = profile?.companyName || "QuoteAI";
@@ -664,6 +722,40 @@ export default function QuoteDetail() {
           </div>
         </CardContent>
       </Card>
+
+      {profitData && (
+        <Card data-testid="card-profit">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <TrendingUp className="w-4 h-4" />
+              Profit & Margin
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Revenue</p>
+                <p className="font-semibold text-sm" data-testid="text-profit-revenue">{profitData.revenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {profitData.currency}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Total Cost</p>
+                <p className="font-semibold text-sm text-amber-600 dark:text-amber-400" data-testid="text-profit-cost">{profitData.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {profitData.currency}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Gross Profit</p>
+                <p className={`font-semibold text-sm ${profitData.profit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} data-testid="text-profit-gross">{profitData.profit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {profitData.currency}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Margin</p>
+                <p className={`font-bold text-base ${profitData.margin >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} data-testid="text-profit-margin">{profitData.margin.toFixed(1)}%</p>
+              </div>
+            </div>
+            {profitData.profit < 0 && (
+              <p className="text-xs text-red-500 mt-3">Cost exceeds revenue for items with cost data. Check product cost prices and exchange rates.</p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {quote.notes && (
         <Card>
