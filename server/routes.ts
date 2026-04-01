@@ -692,7 +692,7 @@ export async function registerRoutes(
   app.patch("/api/quotes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber } = req.body;
+      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, paymentStatus, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber } = req.body;
 
       const updateData: any = {};
       if (docNumber !== undefined) updateData.docNumber = docNumber || null;
@@ -717,6 +717,13 @@ export async function registerRoutes(
           return res.status(400).json({ error: "Invalid status value" });
         }
         updateData.status = status;
+      }
+      if (paymentStatus !== undefined) {
+        const validPaymentStatuses = ["paid", "partial", "credited", "free", "lc", null];
+        if (!validPaymentStatuses.includes(paymentStatus)) {
+          return res.status(400).json({ error: "Invalid paymentStatus value" });
+        }
+        updateData.paymentStatus = paymentStatus;
       }
       if (bankAccountId !== undefined) updateData.bankAccountId = bankAccountId;
       if (deliveryTerms !== undefined) updateData.deliveryTerms = deliveryTerms;

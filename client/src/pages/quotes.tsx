@@ -36,6 +36,25 @@ function TypeBadge({ type }: { type: string }) {
   );
 }
 
+const PAYMENT_STATUS_MAP: Record<string, { label: string; className: string }> = {
+  paid:     { label: "Paid",         className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" },
+  partial:  { label: "Partial Paid", className: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" },
+  credited: { label: "Credited",     className: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300" },
+  free:     { label: "Free",         className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
+  lc:       { label: "LC",           className: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300" },
+};
+
+function PaymentStatusBadge({ status }: { status?: string | null }) {
+  if (!status) return null;
+  const opt = PAYMENT_STATUS_MAP[status];
+  if (!opt) return null;
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${opt.className}`}>
+      {opt.label}
+    </span>
+  );
+}
+
 const STATUS_FILTERS = ["all", "draft", "sent", "viewed", "approved", "rejected"];
 const STATUS_LABELS: Record<string, string> = { all: "All", draft: "Draft", sent: "Sent", viewed: "Viewed", approved: "Approved", rejected: "Rejected" };
 
@@ -195,6 +214,7 @@ export default function Quotes() {
                       </span>
                       <TypeBadge type={quote.type} />
                       <StatusBadge status={quote.status} />
+                      <PaymentStatusBadge status={quote.paymentStatus} />
                     </div>
                   </div>
                 </CardContent>
