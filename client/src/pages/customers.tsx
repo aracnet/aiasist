@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2 } from "lucide-react";
 import { SiLinkedin, SiInstagram, SiFacebook } from "react-icons/si";
 import type { Customer, AppSettings } from "@shared/schema";
 
@@ -61,6 +61,67 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
   const [facebook, setFacebook] = useState(customer?.facebook || "");
   const [tags, setTags] = useState<string[]>(customer?.tags || []);
   const [notes, setNotes] = useState(customer?.notes || "");
+  const [scanning, setScanning] = useState(false);
+
+  const handleScanBusinessCard = () => {
+    const input = document.getElementById("business-card-file-input") as HTMLInputElement;
+    if (input) input.click();
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+
+    setScanning(true);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = reader.result as string;
+          resolve(result.split(",")[1]);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      const res = await apiRequest("POST", "/api/ai/extract-customer-image", {
+        imageBase64: base64,
+        mimeType: file.type,
+      });
+      const data = await res.json();
+
+      if (data.error) throw new Error(data.error);
+
+      if (data.type) setType(data.type);
+      if (data.name) setName(data.name);
+      if (data.contactPerson) setContactPerson(data.contactPerson);
+      if (data.email) setEmail(data.email);
+      if (data.phone) setPhone(data.phone);
+      if (data.fax) setFax(data.fax);
+      if (data.address) setAddress(data.address);
+      if (data.city) setCity(data.city);
+      if (data.country) setCountry(data.country);
+      if (data.postalCode) setPostalCode(data.postalCode);
+      if (data.taxId) setTaxId(data.taxId);
+      if (data.website) setWebsite(data.website);
+      if (data.linkedin) setLinkedin(data.linkedin);
+      if (data.notes) setNotes(data.notes);
+
+      toast({
+        title: "Kartvizit bilgileri dolduruldu — lütfen kontrol edin",
+        description: "Yapay zeka hata yapabilir, bilgileri doğrulamayı unutmayın.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Kartvizit okunamadı",
+        description: err.message || "Görüntüden veri çıkarılamadı. Lütfen tekrar deneyin.",
+        variant: "destructive",
+      });
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
   const availableTags = settings?.customerTags || [];
@@ -103,6 +164,32 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
 
   return (
     <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+      <input
+        id="business-card-file-input"
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFileChange}
+        data-testid="input-business-card-file"
+      />
+      {!customer && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full"
+          onClick={handleScanBusinessCard}
+          disabled={scanning}
+          data-testid="button-scan-business-card"
+        >
+          {scanning ? (
+            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Kartvizit okunuyor...</>
+          ) : (
+            <><ScanLine className="w-4 h-4 mr-2" />Kartvizit Tara</>
+          )}
+        </Button>
+      )}
+      <fieldset disabled={scanning} className="contents">
       <div>
         <Label>Type</Label>
         <Select value={type} onValueChange={setType}>
@@ -211,9 +298,10 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
         <Textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Additional notes..." data-testid="input-customer-notes" />
       </div>
 
-      <Button className="w-full" onClick={() => mutation.mutate()} disabled={!name || mutation.isPending} data-testid="button-save-customer">
+      <Button className="w-full" onClick={() => mutation.mutate()} disabled={!name || mutation.isPending || scanning} data-testid="button-save-customer">
         {mutation.isPending ? "Saving..." : (customer ? "Update Customer" : "Add Customer")}
       </Button>
+      </fieldset>
     </div>
   );
 }

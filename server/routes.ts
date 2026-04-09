@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { generateQuoteFromPrompt, getSmartSuggestions, processChatMessage, processSalesNote, generateMeetingBrief, draftFollowUpMessage } from "./ai";
+import { generateQuoteFromPrompt, getSmartSuggestions, processChatMessage, processSalesNote, generateMeetingBrief, draftFollowUpMessage, extractCustomerFromImage } from "./ai";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -1089,6 +1089,20 @@ export async function registerRoutes(
     } catch (error: any) {
       console.error("Error processing chat message:", error);
       res.status(500).json({ error: error.message || "Failed to process message" });
+    }
+  });
+
+  app.post("/api/ai/extract-customer-image", requireAuth, async (req, res) => {
+    try {
+      const { imageBase64, mimeType } = req.body;
+      if (!imageBase64 || !mimeType) {
+        return res.status(400).json({ error: "imageBase64 and mimeType are required" });
+      }
+      const result = await extractCustomerFromImage(imageBase64, mimeType);
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error extracting customer from image:", error);
+      res.status(500).json({ error: error.message || "Failed to extract customer data from image" });
     }
   });
 

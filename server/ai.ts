@@ -96,12 +96,103 @@ export interface AIChatCustomerResult {
   contactPerson?: string | null;
   email?: string | null;
   phone?: string | null;
+  fax?: string | null;
   address?: string | null;
   city?: string | null;
   country?: string | null;
+  postalCode?: string | null;
+  taxId?: string | null;
   website?: string | null;
+  linkedin?: string | null;
   notes?: string | null;
   tags?: string[];
+}
+
+const BUSINESS_CARD_PROMPT = `You are a business card OCR assistant. You understand both Turkish and English.
+
+Analyze this business card image and extract all available contact information. Return ONLY a valid JSON object (no markdown, no code blocks, no explanation) with this exact schema:
+
+{
+  "type": "corporate" or "individual",
+  "name": "company name if corporate, or full person name if individual",
+  "contactPerson": "person's full name (if type is corporate)",
+  "email": "email address or null",
+  "phone": "primary phone number or null",
+  "fax": "fax number or null",
+  "address": "street address or null",
+  "city": "city or null",
+  "country": "country or null",
+  "postalCode": "postal/zip code or null",
+  "taxId": "tax ID / VKN / vergi numarası or null",
+  "website": "website URL or null",
+  "linkedin": "LinkedIn URL or profile or null",
+  "notes": "any other relevant info found on the card or null"
+}
+
+Rules:
+- If the card belongs to a company/corporation, set type to "corporate" and put the company name in "name" and the person's name in "contactPerson"
+- If the card belongs to an individual with no company, set type to "individual" and put the person's full name in "name"
+- Include country code in phone numbers if visible
+- Return null for any field not found on the card
+- ALWAYS respond with ONLY the JSON object, no other text`;
+
+export async function extractCustomerFromImage(
+  imageBase64: string,
+  mimeType: string,
+): Promise<AIChatCustomerResult> {
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            inlineData: {
+              mimeType,
+              data: imageBase64,
+            },
+          },
+          { text: BUSINESS_CARD_PROMPT },
+        ],
+      },
+    ],
+    config: { maxOutputTokens: 1024 },
+  });
+
+  const text = response.text || "";
+  const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+
+  let parsed: any = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) {
+      try { parsed = JSON.parse(match[0]); } catch {}
+    }
+  }
+
+  if (!parsed || !parsed.name) {
+    throw new Error("No useful data could be extracted from the image.");
+  }
+
+  return {
+    type: parsed.type === "individual" ? "individual" : "corporate",
+    name: parsed.name || "",
+    contactPerson: parsed.contactPerson || null,
+    email: parsed.email || null,
+    phone: parsed.phone || null,
+    fax: parsed.fax || null,
+    address: parsed.address || null,
+    city: parsed.city || null,
+    country: parsed.country || null,
+    postalCode: parsed.postalCode || null,
+    taxId: parsed.taxId || null,
+    website: parsed.website || null,
+    linkedin: parsed.linkedin || null,
+    notes: parsed.notes || null,
+    tags: [],
+  };
 }
 
 export interface AIChatProductResult {
