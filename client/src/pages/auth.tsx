@@ -5,9 +5,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { FileText, LogIn, UserPlus, KeyRound, ArrowLeft, ShieldCheck, Copy, Check } from "lucide-react";
+import { FileText, LogIn, UserPlus, KeyRound, ArrowLeft, ShieldCheck, Copy, Check, MailCheck } from "lucide-react";
 
-type Mode = "login" | "register" | "forgot" | "reset";
+type Mode = "login" | "register" | "forgot" | "reset" | "verify-pending";
 
 function parseApiError(err: any): string {
   const msg: string = err?.message || "Unknown error";
@@ -40,6 +40,8 @@ export default function AuthPage({ onLogin, inviteToken, inviteEmail, inviteRole
   const [confirmPassword, setConfirmPassword] = useState("");
   const [codeCopied, setCodeCopied] = useState(false);
 
+  const [pendingEmail, setPendingEmail] = useState("");
+
   const handleLoginRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -50,13 +52,36 @@ export default function AuthPage({ onLogin, inviteToken, inviteEmail, inviteRole
           setLoading(false);
           return;
         }
-        await apiRequest("POST", "/api/auth/register", { email, password, name, ...(inviteToken ? { inviteToken } : {}) });
+        const res = await apiRequest("POST", "/api/auth/register", { email, password, name, ...(inviteToken ? { inviteToken } : {}) });
+        const data = await res.json();
+        if (data.requiresVerification) {
+          setPendingEmail(data.email || email);
+          setMode("verify-pending");
+          return;
+        }
         toast({ title: "Account created successfully" });
+        queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+        onLogin();
       } else {
-        await apiRequest("POST", "/api/auth/login", { email, password });
+        try {
+          await apiRequest("POST", "/api/auth/login", { email, password });
+          queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+          onLogin();
+        } catch (loginErr: any) {
+          const msg = loginErr?.message || "";
+          let parsedBody: any = null;
+          try {
+            const colonIdx = msg.indexOf(": ");
+            if (colonIdx > -1) parsedBody = JSON.parse(msg.slice(colonIdx + 2));
+          } catch {}
+          if (parsedBody?.requiresVerification) {
+            setPendingEmail(email);
+            setMode("verify-pending");
+          } else {
+            throw loginErr;
+          }
+        }
       }
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      onLogin();
     } catch (err: any) {
       toast({ title: "Error", description: parseApiError(err), variant: "destructive" });
     } finally {
@@ -285,6 +310,35 @@ export default function AuthPage({ onLogin, inviteToken, inviteEmail, inviteRole
                   </button>
                 </p>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {mode === "verify-pending" && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2 justify-center">
+                <MailCheck className="w-5 h-5 text-primary" />
+                Check Your Email
+              </CardTitle>
+              <CardDescription className="text-center mt-1">
+                We sent a verification link to <span className="font-semibold text-foreground">{pendingEmail}</span>.
+                Click the link in the email to activate your account.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground text-center">
+                Once verified, come back here and sign in.
+              </p>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => setMode("login")}
+                data-testid="button-back-to-login-verify"
+              >
+                <ArrowLeft className="w-4 h-4 mr-2" />
+                Back to Sign In
+              </Button>
             </CardContent>
           </Card>
         )}

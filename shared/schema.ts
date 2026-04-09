@@ -1,7 +1,13 @@
 import { sql } from "drizzle-orm";
-import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real, primaryKey, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+
+export const companies = pgTable("companies", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -9,6 +15,9 @@ export const users = pgTable("users", {
   password: text("password").notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   role: varchar("role", { length: 20 }).default("user").notNull(),
+  companyId: integer("company_id").references(() => companies.id),
+  verificationToken: text("verification_token"),
+  verifiedAt: timestamp("verified_at"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   smtpHost: varchar("smtp_host", { length: 255 }),
   smtpPort: integer("smtp_port"),
@@ -20,6 +29,7 @@ export const users = pgTable("users", {
 
 export const appSettings = pgTable("app_settings", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   taxTypes: jsonb("tax_types").$type<string[]>().default(["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"]).notNull(),
   defaultCurrency: varchar("default_currency", { length: 3 }).default("TRY").notNull(),
   customerTags: jsonb("customer_tags").$type<string[]>().default([]).notNull(),
@@ -31,6 +41,7 @@ export const appSettings = pgTable("app_settings", {
 
 export const companyProfile = pgTable("company_profile", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   companyName: text("company_name").notNull(),
   address: text("address"),
   city: text("city"),
@@ -46,6 +57,7 @@ export const companyProfile = pgTable("company_profile", {
 
 export const customers = pgTable("customers", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   type: varchar("type", { length: 20 }).default("corporate").notNull(),
   name: text("name").notNull(),
   contactPerson: text("contact_person"),
@@ -78,6 +90,7 @@ export const contactPersons = pgTable("contact_persons", {
 
 export const products = pgTable("products", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   name: text("name").notNull(),
   description: text("description"),
   sku: varchar("sku", { length: 50 }),
@@ -106,6 +119,7 @@ export const products = pgTable("products", {
 
 export const bankAccounts = pgTable("bank_accounts", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   nickname: text("nickname"),
   bankName: text("bank_name").notNull(),
   branchName: text("branch_name"),
@@ -129,7 +143,7 @@ export interface QuoteAddress {
 }
 
 export const documentSequences = pgTable("document_sequences", {
-  docType: varchar("doc_type", { length: 10 }).notNull(),
+  docType: varchar("doc_type", { length: 20 }).notNull(),
   date: varchar("date", { length: 8 }).notNull(),
   sequence: integer("sequence").default(1).notNull(),
 }, (t) => ({
@@ -138,6 +152,7 @@ export const documentSequences = pgTable("document_sequences", {
 
 export const quotes = pgTable("quotes", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   publicId: varchar("public_id", { length: 12 }).notNull().unique(),
   docNumber: varchar("doc_number", { length: 16 }).unique(),
   type: varchar("type", { length: 20 }).default("proforma").notNull(),
@@ -193,6 +208,7 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 
 export const noteTags = pgTable("note_tags", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   name: varchar("name", { length: 50 }).notNull(),
   colorCode: varchar("color_code", { length: 7 }).default("#6366f1").notNull(),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
@@ -200,6 +216,7 @@ export const noteTags = pgTable("note_tags", {
 
 export const notes = pgTable("notes", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
   title: text("title").notNull(),
   content: text("content").notNull(),
@@ -215,6 +232,7 @@ export const notesToNoteTags = pgTable("notes_to_note_tags", {
 
 export const calendarEvents = pgTable("calendar_events", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
   quoteId: integer("quote_id").references(() => quotes.id, { onDelete: "set null" }),
   noteId: integer("note_id").references(() => notes.id, { onDelete: "set null" }),
@@ -236,6 +254,7 @@ export type EstimateItem = {
 
 export const estimates = pgTable("estimates", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   publicId: varchar("public_id", { length: 12 }).notNull().unique(),
   title: text("title").notNull(),
   clientName: text("client_name").notNull(),
@@ -254,6 +273,7 @@ export const estimates = pgTable("estimates", {
 
 export const pipelineStages = pgTable("pipeline_stages", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   name: varchar("name", { length: 100 }).notNull(),
   color: varchar("color", { length: 30 }).default("blue").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
@@ -262,6 +282,7 @@ export const pipelineStages = pgTable("pipeline_stages", {
 
 export const pipelineDeals = pgTable("pipeline_deals", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   title: text("title").notNull(),
   value: numeric("value", { precision: 12, scale: 2 }).default("0"),
   currency: varchar("currency", { length: 3 }).default("TRY").notNull(),
@@ -290,6 +311,7 @@ export type InsertPipelineDeal = z.infer<typeof insertPipelineDealSchema>;
 
 export const inviteTokens = pgTable("invite_tokens", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   email: varchar("email", { length: 255 }).notNull(),
   role: varchar("role", { length: 30 }).notNull().default("viewer"),
   token: varchar("token", { length: 64 }).notNull().unique(),
@@ -312,6 +334,7 @@ export const auditLogs = pgTable("audit_logs", {
 
 export const conversations = pgTable("conversations", {
   id: serial("id").primaryKey(),
+  companyId: integer("company_id"),
   title: text("title").notNull(),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
@@ -347,9 +370,14 @@ export interface QuoteItem {
   taxLabel?: string;
 }
 
+export const insertCompanySchema = createInsertSchema(companies).omit({ id: true, createdAt: true });
+
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
   createdAt: true,
+  companyId: true,
+  verificationToken: true,
+  verifiedAt: true,
 });
 
 export const insertContactPersonSchema = createInsertSchema(contactPersons).omit({
@@ -420,6 +448,8 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   createdAt: true,
 });
 
+export type Company = typeof companies.$inferSelect;
+export type InsertCompany = z.infer<typeof insertCompanySchema>;
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type ContactPerson = typeof contactPersons.$inferSelect;
@@ -465,11 +495,12 @@ export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
 // ── Email Templates ──────────────────────────────────────────────────────────
 export const emailTemplates = pgTable("email_templates", {
   id: serial("id").primaryKey(),
-  templateType: varchar("template_type", { length: 30 }).notNull().unique(),
+  companyId: integer("company_id"),
+  templateType: varchar("template_type", { length: 30 }).notNull(),
   subject: text("subject").notNull(),
   body: text("body").notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
+}, (t) => [uniqueIndex("email_templates_company_template_unique").on(t.companyId, t.templateType)]);
 
 export const insertEmailTemplateSchema = createInsertSchema(emailTemplates).omit({
   id: true,

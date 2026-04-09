@@ -6,15 +6,8 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema, insertAppSettingsSchema } from "@shared/schema";
-import { sendQuoteByEmail, testSmtpConnection } from "./email";
+import { sendQuoteByEmail, testSmtpConnection, sendVerificationEmail } from "./email";
 import { generateQuotePdf } from "./pdf";
-
-function requireAuth(req: Request, res: Response, next: NextFunction) {
-  if (!req.session.userId) {
-    return res.status(401).json({ error: "Not authenticated" });
-  }
-  next();
-}
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
@@ -78,12 +71,12 @@ function generatePublicId(): string {
   return randomBytes(6).toString("hex");
 }
 
-async function generateDocNumber(type: string): Promise<string> {
+async function generateDocNumber(type: string, companyId: number): Promise<string> {
   const today = new Date();
   const dateStr = today.toISOString().slice(0, 10).replace(/-/g, "");
-  const docType = type === "invoice" ? "INV" : "PRF";
+  const shortType = type === "invoice" ? "INV" : "PRF";
   const prefix = type === "invoice" ? "I" : "PI";
-  const seq = await storage.getNextDocumentSequence(docType, dateStr);
+  const seq = await storage.getNextDocumentSequence(`${companyId}:${shortType}`, dateStr);
   return `${prefix}${dateStr}${String(seq).padStart(3, "0")}`;
 }
 
@@ -114,7 +107,6 @@ function calculateQuoteTotals(items: any[], globalDiscount = 0, globalDiscountTy
   return { subtotal, taxTotal, total, globalDiscountAmount };
 }
 
-// ── Template variable parser ──────────────────────────────────────────────
 function parseTemplateVars(text: string, vars: Record<string, string>): string {
   let result = text;
   for (const [key, value] of Object.entries(vars)) {
@@ -128,27 +120,32 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
-  // Seed default email templates on startup
-  await storage.seedEmailTemplates();
+  // Seed default email templates for company 1 on startup
+  await storage.seedEmailTemplates(1);
 
-  // ── Auth ──
+  // ── Auth helpers ──────────────────────────────────────────────────────────
 
   const VALID_ROLES = ["owner", "sales_manager", "logistics", "viewer"];
 
-  function requireAuth(req: any, res: any, next: any) {
+  async function requireAuth(req: any, res: any, next: any) {
     if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.currentUser) {
+      const user = await storage.getUserById(req.session.userId);
+      if (!user) return res.status(401).json({ error: "User not found" });
+      req.currentUser = user;
+    }
     next();
   }
 
   async function requireRole(roles: string[], req: any, res: any, next: any) {
-    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
-    const user = await storage.getUserById(req.session.userId);
-    if (!user) return res.status(401).json({ error: "User not found" });
-    const userRole = user.role ?? "user";
-    if (!roles.includes(userRole)) return res.status(403).json({ error: "Insufficient permissions" });
-    (req as any).currentUser = user;
-    next();
+    await requireAuth(req, res, async () => {
+      const userRole = req.currentUser.role ?? "viewer";
+      if (!roles.includes(userRole)) return res.status(403).json({ error: "Insufficient permissions" });
+      next();
+    });
   }
+
+  // ── Auth routes ───────────────────────────────────────────────────────────
 
   app.post("/api/auth/register", async (req, res) => {
     try {
@@ -161,22 +158,85 @@ export async function registerRoutes(
         return res.status(409).json({ error: "An account with this email already exists" });
       }
 
-      let role = "viewer";
       const userCount = await storage.countUsers();
+      let role = "owner";
+      let companyId: number;
+      let autoVerify = false;
+
       if (userCount === 0) {
-        role = "owner";
+        // Very first user — create default company, auto-verify
+        const company = await storage.createCompany({ name: "My Company" });
+        companyId = company.id;
+        autoVerify = true;
       } else if (inviteToken) {
+        // Invited user — join existing company
         const invite = await storage.getInviteToken(inviteToken);
-        if (invite && !invite.used && invite.expiresAt > new Date() && invite.email === email.toLowerCase()) {
-          role = invite.role;
-          await storage.markInviteTokenUsed(inviteToken);
+        if (!invite || invite.used || invite.expiresAt < new Date() || invite.email !== email.toLowerCase()) {
+          return res.status(400).json({ error: "Invalid or expired invite link" });
         }
+        role = invite.role;
+        companyId = invite.companyId!;
+        await storage.markInviteTokenUsed(inviteToken);
+        autoVerify = true;
+      } else {
+        // Self-registered — create new company, require email verification
+        const company = await storage.createCompany({ name: "My Company" });
+        companyId = company.id;
+        autoVerify = false;
       }
 
       const hashedPassword = await bcrypt.hash(password, 10);
-      const user = await storage.createUser({ email: email.toLowerCase(), password: hashedPassword, name, role });
-      req.session.userId = user.id;
-      res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
+
+      let verificationToken: string | null = null;
+      let verifiedAt: Date | null = null;
+
+      if (autoVerify) {
+        verifiedAt = new Date();
+      } else {
+        verificationToken = randomBytes(32).toString("hex");
+      }
+
+      const user = await storage.createUser({
+        email: email.toLowerCase(),
+        password: hashedPassword,
+        name,
+        role,
+        companyId,
+        verificationToken,
+        verifiedAt,
+      });
+
+      // Seed email templates for this new company
+      await storage.seedEmailTemplates(companyId);
+
+      if (autoVerify) {
+        req.session.userId = user.id;
+        return res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
+      }
+
+      // Try to send verification email via platform SMTP
+      const baseUrl = `${req.protocol}://${req.get("host")}`;
+      const verifyUrl = `${baseUrl}/verify-email/${verificationToken}`;
+
+      try {
+        const smtpOwner = await storage.getFirstOwnerWithSmtp();
+        if (smtpOwner) {
+          await sendVerificationEmail(smtpOwner, email.toLowerCase(), verifyUrl);
+        } else {
+          // No SMTP configured — auto-verify
+          await storage.setUserVerified(user.id);
+          req.session.userId = user.id;
+          return res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
+        }
+      } catch (emailErr) {
+        console.error("[register] Failed to send verification email:", emailErr);
+        // Auto-verify on email failure so registration isn't stuck
+        await storage.setUserVerified(user.id);
+        req.session.userId = user.id;
+        return res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
+      }
+
+      res.status(201).json({ requiresVerification: true, email: user.email });
     } catch (error) {
       console.error("Register error:", error);
       res.status(500).json({ error: "Registration failed" });
@@ -197,11 +257,29 @@ export async function registerRoutes(
       if (!valid) {
         return res.status(401).json({ error: "Invalid email or password" });
       }
+      if (!user.verifiedAt) {
+        return res.status(403).json({ error: "Please verify your email before logging in.", requiresVerification: true });
+      }
       req.session.userId = user.id;
       res.json({ id: user.id, email: user.email, name: user.name, role: user.role });
     } catch (error) {
       console.error("Login error:", error);
       res.status(500).json({ error: "Login failed" });
+    }
+  });
+
+  app.get("/api/auth/verify-email/:token", async (req, res) => {
+    try {
+      const { token } = req.params;
+      const user = await storage.getUserByVerificationToken(token);
+      if (!user) {
+        return res.status(400).json({ error: "Invalid or expired verification link" });
+      }
+      await storage.setUserVerified(user.id);
+      res.json({ ok: true, email: user.email });
+    } catch (err) {
+      console.error("Verify email error:", err);
+      res.status(500).json({ error: "Verification failed" });
     }
   });
 
@@ -230,10 +308,11 @@ export async function registerRoutes(
     res.json({ email: invite.email, role: invite.role });
   });
 
-  // ── Admin Routes (owner only) ──
+  // ── Admin routes (owner only) ─────────────────────────────────────────────
 
   app.get("/api/admin/users", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
-    const allUsers = await storage.getAllUsers();
+    const cid: number = (req as any).currentUser.companyId ?? 1;
+    const allUsers = await storage.getAllUsers(cid);
     res.json(allUsers.map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role ?? "viewer", createdAt: u.createdAt })));
   });
 
@@ -265,13 +344,15 @@ export async function registerRoutes(
     if (!email) return res.status(400).json({ error: "Email is required" });
     if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: "Invalid role" });
     const currentUser = (req as any).currentUser;
-    const invite = await storage.createInviteToken(email, role, currentUser.id);
+    const cid: number = currentUser.companyId ?? 1;
+    const invite = await storage.createInviteToken(cid, email, role, currentUser.id);
     await storage.createAuditLog(currentUser.id, currentUser.name, "invite_sent", "user", null, email);
     res.json({ token: invite.token, email: invite.email, role: invite.role, expiresAt: invite.expiresAt });
   });
 
   app.get("/api/admin/invites", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
-    const invites = await storage.getActiveInvites();
+    const cid: number = (req as any).currentUser.companyId ?? 1;
+    const invites = await storage.getActiveInvites(cid);
     res.json(invites);
   });
 
@@ -357,19 +438,24 @@ export async function registerRoutes(
     }
   });
 
-  // Protect all /api routes except auth and public quote endpoints
-  app.use("/api", (req, res, next) => {
-    if (req.path.startsWith("/auth/") || req.path.startsWith("/quotes/public/")) {
+  // Protect all /api routes (except public paths) — attach currentUser
+  app.use("/api", async (req, res, next) => {
+    if (
+      req.path.startsWith("/auth/") ||
+      req.path.startsWith("/quotes/public/") ||
+      req.path.startsWith("/estimates/public/")
+    ) {
       return next();
     }
-    requireAuth(req, res, next);
+    await requireAuth(req, res, next);
   });
 
-  // ── App Settings ──
+  // ── App Settings ──────────────────────────────────────────────────────────
 
-  app.get("/api/settings", async (_req, res) => {
+  app.get("/api/settings", async (req, res) => {
     try {
-      const settings = await storage.getAppSettings();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const settings = await storage.getAppSettings(cid);
       res.json(settings || {
         taxTypes: ["KDV %1", "KDV %10", "KDV %18", "KDV %20", "Stopaj %10", "Stopaj %20", "Tax Free"],
         defaultCurrency: "TRY",
@@ -384,11 +470,12 @@ export async function registerRoutes(
 
   app.post("/api/settings", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertAppSettingsSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid settings data", details: parsed.error.flatten() });
       }
-      const settings = await storage.upsertAppSettings(parsed.data);
+      const settings = await storage.upsertAppSettings(cid, parsed.data);
       res.json(settings);
     } catch (error) {
       console.error("Error saving settings:", error);
@@ -396,11 +483,12 @@ export async function registerRoutes(
     }
   });
 
-  // ── Company Profile ──
+  // ── Company Profile ───────────────────────────────────────────────────────
 
-  app.get("/api/profile", async (_req, res) => {
+  app.get("/api/profile", async (req, res) => {
     try {
-      const profile = await storage.getCompanyProfile();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const profile = await storage.getCompanyProfile(cid);
       res.json(profile || null);
     } catch (error) {
       console.error("Error fetching profile:", error);
@@ -410,11 +498,12 @@ export async function registerRoutes(
 
   app.post("/api/profile", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertCompanyProfileSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid profile data", details: parsed.error.flatten() });
       }
-      const profile = await storage.upsertCompanyProfile(parsed.data);
+      const profile = await storage.upsertCompanyProfile(cid, parsed.data);
       res.json(profile);
     } catch (error) {
       console.error("Error saving profile:", error);
@@ -422,11 +511,12 @@ export async function registerRoutes(
     }
   });
 
-  // ── Customers ──
+  // ── Customers ─────────────────────────────────────────────────────────────
 
-  app.get("/api/customers", async (_req, res) => {
+  app.get("/api/customers", async (req, res) => {
     try {
-      const all = await storage.getAllCustomers();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const all = await storage.getAllCustomers(cid);
       res.json(all);
     } catch (error) {
       console.error("Error fetching customers:", error);
@@ -436,8 +526,9 @@ export async function registerRoutes(
 
   app.get("/api/customers/search", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const q = (req.query.q as string) || "";
-      const results = await storage.searchCustomers(q);
+      const results = await storage.searchCustomers(q, cid);
       res.json(results);
     } catch (error) {
       console.error("Error searching customers:", error);
@@ -445,9 +536,10 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/customers/document-counts", requireAuth, async (_req, res) => {
+  app.get("/api/customers/document-counts", async (req, res) => {
     try {
-      const counts = await storage.getCustomerDocumentCounts();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const counts = await storage.getCustomerDocumentCounts(cid);
       res.json(counts);
     } catch (error) {
       console.error("Error getting customer document counts:", error);
@@ -457,11 +549,12 @@ export async function registerRoutes(
 
   app.post("/api/customers", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertCustomerSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
       }
-      const customer = await storage.createCustomer(parsed.data);
+      const customer = await storage.createCustomer({ ...parsed.data, companyId: cid });
       res.status(201).json(customer);
     } catch (error) {
       console.error("Error creating customer:", error);
@@ -471,8 +564,9 @@ export async function registerRoutes(
 
   app.get("/api/customers/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const customer = await storage.getCustomer(id);
+      const customer = await storage.getCustomer(id, cid);
       if (!customer) return res.status(404).json({ error: "Customer not found" });
       res.json(customer);
     } catch (error) {
@@ -483,12 +577,13 @@ export async function registerRoutes(
 
   app.patch("/api/customers/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const parsed = insertCustomerSchema.partial().safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
       }
-      const customer = await storage.updateCustomer(id, parsed.data);
+      const customer = await storage.updateCustomer(id, cid, parsed.data);
       if (!customer) return res.status(404).json({ error: "Customer not found" });
       res.json(customer);
     } catch (error) {
@@ -499,8 +594,9 @@ export async function registerRoutes(
 
   app.delete("/api/customers/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      await storage.deleteCustomer(id);
+      await storage.deleteCustomer(id, cid);
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting customer:", error);
@@ -508,7 +604,7 @@ export async function registerRoutes(
     }
   });
 
-  // ── Contact Persons ──
+  // ── Contact Persons ───────────────────────────────────────────────────────
 
   app.get("/api/customers/:id/contacts", async (req, res) => {
     try {
@@ -565,14 +661,15 @@ export async function registerRoutes(
     }
   });
 
-  // ── Quotes ──
+  // ── Quotes ────────────────────────────────────────────────────────────────
 
   app.get("/api/quotes", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const sortBy = req.query.sortBy as string | undefined;
       const order = req.query.order as string | undefined;
       const customerIdFilter = req.query.customerId ? Number(req.query.customerId) : undefined;
-      let allQuotes = await storage.getAllQuotes(sortBy, order);
+      let allQuotes = await storage.getAllQuotes(cid, sortBy, order);
       if (customerIdFilter) {
         allQuotes = allQuotes.filter((q: any) => q.customerId === customerIdFilter);
       }
@@ -585,6 +682,7 @@ export async function registerRoutes(
 
   app.post("/api/quotes", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = createQuoteBody.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
@@ -595,12 +693,12 @@ export async function registerRoutes(
 
       let resolvedBankId = bankAccountId;
       if (bankAccountId === undefined) {
-        const defaultBank = await storage.getDefaultBankAccount();
+        const defaultBank = await storage.getDefaultBankAccount(cid);
         if (defaultBank) resolvedBankId = defaultBank.id;
       }
 
       const resolvedType = type || "proforma";
-      const autoDocNumber = reqDocNumber || await generateDocNumber(resolvedType);
+      const autoDocNumber = reqDocNumber || await generateDocNumber(resolvedType, cid);
 
       const quote = await storage.createQuote({
         publicId: generatePublicId(),
@@ -625,6 +723,7 @@ export async function registerRoutes(
         deliveryTerms: deliveryTerms || null,
         paymentTerms: paymentTerms || null,
         deliveryDate: deliveryDate || null,
+        companyId: cid,
       });
 
       if (req.session.userId) {
@@ -634,7 +733,7 @@ export async function registerRoutes(
 
       // Auto-create pipeline deal in "Proposal Prepared" stage if it exists
       try {
-        const allStages = await storage.getAllPipelineStages();
+        const allStages = await storage.getAllPipelineStages(cid);
         const proposalStage = allStages.find(s => s.name.toLowerCase().includes("proposal prepared"));
         if (proposalStage) {
           await storage.createPipelineDeal({
@@ -646,6 +745,7 @@ export async function registerRoutes(
             currency: currency || "TRY",
             status: "open",
             sortOrder: 0,
+            companyId: cid,
           });
         }
       } catch (_pipelineErr) {
@@ -661,22 +761,22 @@ export async function registerRoutes(
 
   app.get("/api/quotes/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const quote = await storage.getQuote(id);
+      const quote = await storage.getQuote(id, cid);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
       const views = await storage.getQuoteViews(id);
       let bankAccount = null;
       if (quote.bankAccountId) {
-        bankAccount = await storage.getBankAccount(quote.bankAccountId);
+        bankAccount = await storage.getBankAccount(quote.bankAccountId, cid);
       }
 
-      // Resolve customer for address enrichment (used in PDF/print views)
       let customer = null;
       if (quote.customerId) {
-        customer = await storage.getCustomer(quote.customerId);
+        customer = await storage.getCustomer(quote.customerId, cid);
       } else if (quote.clientName) {
-        const allCustomers = await storage.getAllCustomers();
+        const allCustomers = await storage.getAllCustomers(cid);
         customer = allCustomers.find(
           c => c.name.trim().toLowerCase() === quote.clientName!.trim().toLowerCase()
         ) || null;
@@ -691,6 +791,7 @@ export async function registerRoutes(
 
   app.patch("/api/quotes/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, paymentStatus, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber } = req.body;
 
@@ -746,7 +847,7 @@ export async function registerRoutes(
         updateData.approvedAt = new Date();
       }
 
-      const quote = await storage.updateQuote(id, updateData);
+      const quote = await storage.updateQuote(id, cid, updateData);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
       res.json(quote);
@@ -758,9 +859,10 @@ export async function registerRoutes(
 
   app.delete("/api/quotes/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const toDelete = await storage.getQuote(id);
-      await storage.deleteQuote(id);
+      const toDelete = await storage.getQuote(id, cid);
+      await storage.deleteQuote(id, cid);
       if (req.session.userId && toDelete) {
         const actor = await storage.getUserById(req.session.userId);
         await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "deleted", toDelete.type, id, `${toDelete.docNumber} — ${toDelete.clientName}`);
@@ -768,18 +870,19 @@ export async function registerRoutes(
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting quote:", error);
-      res.status(500).json({ error: "Failed to delete quote" });
+      res.status(500).json({ error: "Failed to delete document" });
     }
   });
 
   app.post("/api/quotes/:id/convert-to-invoice", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const quote = await storage.getQuote(id);
+      const quote = await storage.getQuote(id, cid);
       if (!quote) return res.status(404).json({ error: "Document not found" });
       if (quote.type === "invoice") return res.status(400).json({ error: "Already an invoice" });
-      const invoiceNumber = await generateDocNumber("invoice");
-      const updated = await storage.updateQuote(id, { type: "invoice", docNumber: invoiceNumber });
+      const invoiceNumber = await generateDocNumber("invoice", cid);
+      const updated = await storage.updateQuote(id, cid, { type: "invoice", docNumber: invoiceNumber });
       if (req.session.userId) {
         const actor = await storage.getUserById(req.session.userId);
         await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "converted", "invoice", id, `${invoiceNumber} — ${quote.clientName}`);
@@ -793,12 +896,13 @@ export async function registerRoutes(
 
   app.post("/api/quotes/:id/duplicate", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const original = await storage.getQuote(id);
+      const original = await storage.getQuote(id, cid);
       if (!original) return res.status(404).json({ error: "Document not found" });
       const newPublicId = generatePublicId();
-      const newDocNumber = await generateDocNumber(original.type);
-      const duplicate = await storage.duplicateQuote(id, newPublicId, newDocNumber);
+      const newDocNumber = await generateDocNumber(original.type, cid);
+      const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber);
       res.status(201).json(duplicate);
     } catch (error) {
       console.error("Error duplicating quote:", error);
@@ -848,6 +952,8 @@ export async function registerRoutes(
     }
   });
 
+  // ── Public quote endpoints ────────────────────────────────────────────────
+
   app.get("/api/quotes/public/:publicId", async (req, res) => {
     try {
       const quote = await storage.getQuoteByPublicId(req.params.publicId);
@@ -857,13 +963,13 @@ export async function registerRoutes(
       const ua = req.headers["user-agent"] || "";
       await storage.trackView(quote.id, ip, ua);
 
+      const quoteCid = quote.companyId ?? 1;
       let bankAccount = null;
       if (quote.bankAccountId) {
-        bankAccount = await storage.getBankAccount(quote.bankAccountId);
+        bankAccount = await storage.getBankAccount(quote.bankAccountId, quoteCid);
       }
 
-      const profile = await storage.getCompanyProfile();
-
+      const profile = await storage.getCompanyProfile(quoteCid);
       res.json({ ...quote, bankAccount, companyProfile: profile || null });
     } catch (error) {
       console.error("Error fetching public quote:", error);
@@ -894,7 +1000,8 @@ export async function registerRoutes(
         updateData.total = total.toFixed(2);
       }
 
-      const updated = await storage.updateQuote(quote.id, updateData);
+      const quoteCid = quote.companyId ?? 1;
+      const updated = await storage.updateQuote(quote.id, quoteCid, updateData);
       res.json(updated);
     } catch (error) {
       console.error("Error approving quote:", error);
@@ -902,11 +1009,12 @@ export async function registerRoutes(
     }
   });
 
-  // ── Products / Catalog ──
+  // ── Products / Catalog ────────────────────────────────────────────────────
 
-  app.get("/api/products", async (_req, res) => {
+  app.get("/api/products", async (req, res) => {
     try {
-      const allProducts = await storage.getAllProducts();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const allProducts = await storage.getAllProducts(cid);
       res.json(allProducts);
     } catch (error) {
       console.error("Error fetching products:", error);
@@ -916,8 +1024,9 @@ export async function registerRoutes(
 
   app.get("/api/products/search", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const q = (req.query.q as string) || "";
-      const results = await storage.searchProducts(q);
+      const results = await storage.searchProducts(q, cid);
       res.json(results);
     } catch (error) {
       console.error("Error searching products:", error);
@@ -925,9 +1034,10 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/products/low-stock", async (_req, res) => {
+  app.get("/api/products/low-stock", async (req, res) => {
     try {
-      const lowStock = await storage.getLowStockProducts();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const lowStock = await storage.getLowStockProducts(cid);
       res.json(lowStock);
     } catch (error) {
       console.error("Error fetching low stock:", error);
@@ -937,11 +1047,12 @@ export async function registerRoutes(
 
   app.post("/api/products", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertProductSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid product data", details: parsed.error.flatten() });
       }
-      const product = await storage.createProduct(parsed.data);
+      const product = await storage.createProduct({ ...parsed.data, companyId: cid });
       res.status(201).json(product);
     } catch (error) {
       console.error("Error creating product:", error);
@@ -951,8 +1062,9 @@ export async function registerRoutes(
 
   app.get("/api/products/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const product = await storage.getProduct(id);
+      const product = await storage.getProduct(id, cid);
       if (!product) return res.status(404).json({ error: "Product not found" });
       res.json(product);
     } catch (error) {
@@ -963,12 +1075,13 @@ export async function registerRoutes(
 
   app.patch("/api/products/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const parsed = insertProductSchema.partial().safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid product data", details: parsed.error.flatten() });
       }
-      const product = await storage.updateProduct(id, parsed.data);
+      const product = await storage.updateProduct(id, cid, parsed.data);
       if (!product) return res.status(404).json({ error: "Product not found" });
       res.json(product);
     } catch (error) {
@@ -979,8 +1092,9 @@ export async function registerRoutes(
 
   app.delete("/api/products/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      await storage.deleteProduct(id);
+      await storage.deleteProduct(id, cid);
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting product:", error);
@@ -988,11 +1102,12 @@ export async function registerRoutes(
     }
   });
 
-  // ── Bank Accounts ──
+  // ── Bank Accounts ─────────────────────────────────────────────────────────
 
-  app.get("/api/bank-accounts", async (_req, res) => {
+  app.get("/api/bank-accounts", async (req, res) => {
     try {
-      const accounts = await storage.getAllBankAccounts();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const accounts = await storage.getAllBankAccounts(cid);
       res.json(accounts);
     } catch (error) {
       console.error("Error fetching bank accounts:", error);
@@ -1002,11 +1117,12 @@ export async function registerRoutes(
 
   app.post("/api/bank-accounts", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertBankAccountSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid bank account data", details: parsed.error.flatten() });
       }
-      const account = await storage.createBankAccount(parsed.data);
+      const account = await storage.createBankAccount({ ...parsed.data, companyId: cid });
       res.status(201).json(account);
     } catch (error) {
       console.error("Error creating bank account:", error);
@@ -1016,8 +1132,9 @@ export async function registerRoutes(
 
   app.get("/api/bank-accounts/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      const account = await storage.getBankAccount(id);
+      const account = await storage.getBankAccount(id, cid);
       if (!account) return res.status(404).json({ error: "Bank account not found" });
       res.json(account);
     } catch (error) {
@@ -1028,12 +1145,13 @@ export async function registerRoutes(
 
   app.patch("/api/bank-accounts/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const parsed = insertBankAccountSchema.partial().safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid bank account data", details: parsed.error.flatten() });
       }
-      const account = await storage.updateBankAccount(id, parsed.data);
+      const account = await storage.updateBankAccount(id, cid, parsed.data);
       if (!account) return res.status(404).json({ error: "Bank account not found" });
       res.json(account);
     } catch (error) {
@@ -1044,8 +1162,9 @@ export async function registerRoutes(
 
   app.delete("/api/bank-accounts/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
-      await storage.deleteBankAccount(id);
+      await storage.deleteBankAccount(id, cid);
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting bank account:", error);
@@ -1053,13 +1172,12 @@ export async function registerRoutes(
     }
   });
 
-  // ── AI ──
+  // ── AI ────────────────────────────────────────────────────────────────────
 
   app.post("/api/ai/generate-quote", async (req, res) => {
     try {
       const { prompt } = req.body;
       if (!prompt) return res.status(400).json({ error: "Prompt is required" });
-
       const result = await generateQuoteFromPrompt(prompt);
       res.json(result);
     } catch (error: any) {
@@ -1070,8 +1188,9 @@ export async function registerRoutes(
 
   app.post("/api/ai/suggestions", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { input } = req.body;
-      const allQuotes = await storage.getAllQuotes();
+      const allQuotes = await storage.getAllQuotes(cid);
       const suggestions = await getSmartSuggestions(allQuotes, input || "");
       res.json(suggestions);
     } catch (error) {
@@ -1080,7 +1199,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/chat", requireAuth, async (req, res) => {
+  app.post("/api/ai/chat", async (req, res) => {
     try {
       const { message, history } = req.body;
       if (!message) return res.status(400).json({ error: "Message is required" });
@@ -1092,7 +1211,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/extract-customer-image", requireAuth, async (req, res) => {
+  app.post("/api/ai/extract-customer-image", async (req, res) => {
     try {
       const { imageBase64, mimeType } = req.body;
       if (!imageBase64 || !mimeType) {
@@ -1106,32 +1225,35 @@ export async function registerRoutes(
     }
   });
 
-  // ── Note Tags ──
+  // ── Note Tags ─────────────────────────────────────────────────────────────
 
-  app.get("/api/note-tags", requireAuth, async (_req, res) => {
+  app.get("/api/note-tags", async (req, res) => {
     try {
-      res.json(await storage.getAllNoteTags());
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      res.json(await storage.getAllNoteTags(cid));
     } catch {
       res.status(500).json({ error: "Failed to fetch note tags" });
     }
   });
 
-  app.post("/api/note-tags", requireAuth, async (req, res) => {
+  app.post("/api/note-tags", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { name, colorCode } = req.body;
       if (!name?.trim()) return res.status(400).json({ error: "Name required" });
-      const tag = await storage.createNoteTag({ name: name.trim(), colorCode: colorCode || "#6366f1" });
+      const tag = await storage.createNoteTag({ name: name.trim(), colorCode: colorCode || "#6366f1", companyId: cid });
       res.status(201).json(tag);
     } catch (error: any) {
       res.status(500).json({ error: error.message || "Failed to create tag" });
     }
   });
 
-  app.put("/api/note-tags/:id", requireAuth, async (req, res) => {
+  app.put("/api/note-tags/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
       const { name, colorCode } = req.body;
-      const tag = await storage.updateNoteTag(id, { ...(name ? { name: name.trim() } : {}), ...(colorCode ? { colorCode } : {}) });
+      const tag = await storage.updateNoteTag(id, cid, { ...(name ? { name: name.trim() } : {}), ...(colorCode ? { colorCode } : {}) });
       if (!tag) return res.status(404).json({ error: "Tag not found" });
       res.json(tag);
     } catch (error: any) {
@@ -1139,19 +1261,21 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/note-tags/:id", requireAuth, async (req, res) => {
+  app.delete("/api/note-tags/:id", async (req, res) => {
     try {
-      await storage.deleteNoteTag(Number(req.params.id));
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      await storage.deleteNoteTag(Number(req.params.id), cid);
       res.status(204).end();
     } catch {
       res.status(500).json({ error: "Failed to delete tag" });
     }
   });
 
-  // ── Notes ──
+  // ── Notes ─────────────────────────────────────────────────────────────────
 
-  app.post("/api/notes", requireAuth, async (req, res) => {
+  app.post("/api/notes", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { rawInput, customerId, reminderAt, tagIds } = req.body;
       if (!rawInput) return res.status(400).json({ error: "Note text is required" });
 
@@ -1163,6 +1287,7 @@ export async function registerRoutes(
         rawInput,
         customerId: customerId || null,
         reminderAt: reminderAt ? new Date(reminderAt) : null,
+        companyId: cid,
       }, Array.isArray(tagIds) ? tagIds.map(Number) : []);
 
       let calendarEvent = null;
@@ -1177,11 +1302,12 @@ export async function registerRoutes(
           quoteId: null,
           endTime: null,
           briefing: null,
+          companyId: cid,
         });
       }
 
       if (reminderAt && !parsed.actionItem) {
-        const customer = customerId ? await storage.getCustomer(customerId) : null;
+        const customer = customerId ? await storage.getCustomer(customerId, cid) : null;
         calendarEvent = await storage.createCalendarEvent({
           title: `Reminder: ${parsed.title}`,
           description: parsed.content,
@@ -1191,6 +1317,7 @@ export async function registerRoutes(
           quoteId: null,
           endTime: null,
           briefing: customer ? `Note reminder linked to ${customer.name}` : null,
+          companyId: cid,
         });
       } else if (reminderAt && parsed.actionItem) {
         await storage.createCalendarEvent({
@@ -1202,6 +1329,7 @@ export async function registerRoutes(
           quoteId: null,
           endTime: null,
           briefing: null,
+          companyId: cid,
         });
       }
 
@@ -1212,11 +1340,12 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/notes/:id", requireAuth, async (req, res) => {
+  app.put("/api/notes/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
       const { title, content, customerId, reminderAt, tagIds } = req.body;
-      const note = await storage.updateNote(id, {
+      const note = await storage.updateNote(id, cid, {
         ...(title !== undefined ? { title } : {}),
         ...(content !== undefined ? { content } : {}),
         ...(customerId !== undefined ? { customerId: customerId || null } : {}),
@@ -1224,14 +1353,13 @@ export async function registerRoutes(
       }, Array.isArray(tagIds) ? tagIds.map(Number) : undefined);
       if (!note) return res.status(404).json({ error: "Note not found" });
 
-      // Sync REMINDER calendar event when reminderAt changes
       if (reminderAt !== undefined) {
         const reminderEvent = await storage.getReminderEventByNoteId(id);
         if (reminderAt) {
           const newStart = new Date(reminderAt);
           const eventTitle = `Reminder: ${note.title}`;
           if (reminderEvent) {
-            await storage.updateCalendarEvent(reminderEvent.id, {
+            await storage.updateCalendarEvent(reminderEvent.id, cid, {
               startTime: newStart,
               title: eventTitle,
               customerId: note.customerId,
@@ -1246,6 +1374,7 @@ export async function registerRoutes(
               quoteId: null,
               endTime: null,
               briefing: null,
+              companyId: cid,
             });
           }
         } else {
@@ -1259,22 +1388,24 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/notes/:id", requireAuth, async (req, res) => {
+  app.delete("/api/notes/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
       await storage.deleteCalendarEventByNoteId(id);
-      await storage.deleteNote(id);
+      await storage.deleteNote(id, cid);
       res.status(204).end();
     } catch {
       res.status(500).json({ error: "Failed to delete note" });
     }
   });
 
-  app.get("/api/notes", requireAuth, async (req, res) => {
+  app.get("/api/notes", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const customerId = req.query.customerId ? Number(req.query.customerId) : null;
       if (customerId) {
-        return res.json(await storage.getNotesByCustomer(customerId));
+        return res.json(await storage.getNotesByCustomer(customerId, cid));
       }
       const filters: { startDate?: Date; endDate?: Date; tagIds?: number[] } = {};
       if (req.query.startDate) filters.startDate = new Date(req.query.startDate as string);
@@ -1286,40 +1417,40 @@ export async function registerRoutes(
       if (req.query.tags) {
         filters.tagIds = (req.query.tags as string).split(",").map(Number).filter(Boolean);
       }
-      res.json(await storage.getAllNotes(Object.keys(filters).length ? filters : undefined));
+      res.json(await storage.getAllNotes(cid, Object.keys(filters).length ? filters : undefined));
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch notes" });
     }
   });
 
-  // ── Calendar Events ──
+  // ── Calendar Events ───────────────────────────────────────────────────────
 
-  app.get("/api/calendar-events", requireAuth, async (_req, res) => {
+  app.get("/api/calendar-events", async (req, res) => {
     try {
-      const events = await storage.getAllCalendarEvents();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const events = await storage.getAllCalendarEvents(cid);
       res.json(events);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch calendar events" });
     }
   });
 
-  app.get("/api/calendar-events/upcoming", requireAuth, async (req, res) => {
+  app.get("/api/calendar-events/upcoming", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const hours = req.query.hours ? Number(req.query.hours) : 24;
       const [events, notesWithReminders, estimatesWithDeadline] = await Promise.all([
-        storage.getUpcomingCalendarEvents(hours),
-        storage.getNotesWithUpcomingReminders(hours),
-        storage.getEstimatesWithValidUntil(),
+        storage.getUpcomingCalendarEvents(cid, hours),
+        storage.getNotesWithUpcomingReminders(cid, hours),
+        storage.getEstimatesWithValidUntil(cid),
       ]);
 
-      // Note IDs already covered by a real calendar event
       const coveredNoteIds = new Set(events.filter(e => e.noteId).map(e => e.noteId!));
 
-      // Synthetic calendar event objects for notes with reminders not yet in calendar_events
       const syntheticEvents = notesWithReminders
         .filter(n => !coveredNoteIds.has(n.id))
         .map(n => ({
-          id: -(n.id),  // negative ID signals synthetic (no DB row)
+          id: -(n.id),
           title: `Reminder: ${n.title}`,
           description: n.content,
           startTime: n.reminderAt!,
@@ -1331,7 +1462,6 @@ export async function registerRoutes(
           createdAt: n.createdAt,
         }));
 
-      // Synthetic events for estimate validUntil deadlines
       const now = new Date();
       const estimateEvents = estimatesWithDeadline.map(est => ({
         id: -(100000 + est.id),
@@ -1357,17 +1487,17 @@ export async function registerRoutes(
         let recentNotes: any[] = [];
 
         if (event.customerId) {
-          customer = await storage.getCustomer(event.customerId);
-          const allQuotes = await storage.getAllQuotes();
+          customer = await storage.getCustomer(event.customerId, cid);
+          const allQuotes = await storage.getAllQuotes(cid);
           openQuotes = allQuotes.filter(q =>
             q.customerId === event.customerId &&
             q.type === "proforma" &&
             !["approved", "rejected"].includes(q.status)
           );
-          recentNotes = await storage.getNotesByCustomer(event.customerId);
+          recentNotes = await storage.getNotesByCustomer(event.customerId, cid);
         }
 
-        let briefing = event.briefing;
+        let briefing = (event as any).briefing;
         if (!briefing && event.id > 0) {
           try {
             briefing = await generateMeetingBrief(
@@ -1393,27 +1523,28 @@ export async function registerRoutes(
     }
   });
 
-  // ── Follow-up Engine ──
+  // ── Follow-up Engine ──────────────────────────────────────────────────────
 
-  app.get("/api/dashboard/follow-ups", requireAuth, async (req, res) => {
+  app.get("/api/dashboard/follow-ups", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const days = req.query.days ? Number(req.query.days) : 3;
-      const overdue = await storage.getOverdueProformas(days);
+      const overdue = await storage.getOverdueProformas(cid, days);
       res.json(overdue);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch follow-ups" });
     }
   });
 
-  app.post("/api/ai/draft-followup", requireAuth, async (req, res) => {
+  app.post("/api/ai/draft-followup", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { quoteId, type } = req.body;
       if (!quoteId) return res.status(400).json({ error: "quoteId is required" });
 
-      const quote = await storage.getQuote(quoteId);
+      const quote = await storage.getQuote(quoteId, cid);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
-      // WhatsApp still uses AI; email now uses templates
       if (type !== "email") {
         const { draftFollowUpMessage } = await import("./ai");
         const message = await draftFollowUpMessage(
@@ -1429,13 +1560,12 @@ export async function registerRoutes(
         return res.json({ message });
       }
 
-      // Email: fetch template and fill variables
       const templateType = "document_send";
-      const tpl = await storage.getEmailTemplate(templateType);
+      const tpl = await storage.getEmailTemplate(cid, templateType);
       if (!tpl) return res.status(404).json({ error: "Email template not found" });
 
       const user = await storage.getUserById(req.session.userId!);
-      const companyProfile = await storage.getCompanyProfile();
+      const companyProfile = await storage.getCompanyProfile(cid);
       const docTypeLabel = quote.type === "invoice" ? "Invoice" : "Proforma Invoice";
       const formattedTotal = `${Number(quote.total).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote.currency || ""}`.trim();
 
@@ -1458,41 +1588,45 @@ export async function registerRoutes(
     }
   });
 
-  // ── Email Templates ──────────────────────────────────────────────────────
+  // ── Email Templates ───────────────────────────────────────────────────────
 
-  app.get("/api/email-templates", requireAuth, async (_req, res) => {
+  app.get("/api/email-templates", async (req, res) => {
     try {
-      const templates = await storage.getAllEmailTemplates();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const templates = await storage.getAllEmailTemplates(cid);
       res.json(templates);
     } catch {
       res.status(500).json({ error: "Failed to fetch email templates" });
     }
   });
 
-  app.put("/api/email-templates/:type", requireAuth, async (req, res) => {
+  app.put("/api/email-templates/:type", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const templateType = req.params.type;
       const { subject, body } = req.body;
       if (!subject || !body) return res.status(400).json({ error: "subject and body are required" });
-      const tpl = await storage.upsertEmailTemplate({ templateType, subject, body });
+      const tpl = await storage.upsertEmailTemplate({ templateType, subject, body, companyId: cid });
       res.json(tpl);
     } catch {
       res.status(500).json({ error: "Failed to save email template" });
     }
   });
 
-  // ── Estimates ──
+  // ── Estimates ─────────────────────────────────────────────────────────────
 
-  app.get("/api/estimates", requireAuth, async (_req, res) => {
+  app.get("/api/estimates", async (req, res) => {
     try {
-      await storage.expireOverdueEstimates();
-      const all = await storage.getAllEstimates();
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      await storage.expireOverdueEstimates(cid);
+      const all = await storage.getAllEstimates(cid);
       res.json(all);
     } catch { res.status(500).json({ error: "Failed to fetch estimates" }); }
   });
 
-  app.post("/api/estimates", requireAuth, async (req, res) => {
+  app.post("/api/estimates", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { title, clientName, clientEmail, clientPhone, customerId, items, currency, validUntil, notes } = req.body;
       if (!title || !clientName) return res.status(400).json({ error: "Title and client name are required" });
       const itemsArr: { name: string; qty: number; price: number; unit?: string; note?: string }[] = Array.isArray(items) ? items : [];
@@ -1511,6 +1645,7 @@ export async function registerRoutes(
         status: "draft",
         validUntil: validUntil ? new Date(validUntil) : null,
         notes: notes || null,
+        companyId: cid,
       });
       res.status(201).json(est);
     } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create estimate" }); }
@@ -1522,19 +1657,21 @@ export async function registerRoutes(
     res.json(est);
   });
 
-  app.get("/api/estimates/:id", requireAuth, async (req, res) => {
-    const est = await storage.getEstimate(parseInt(req.params.id));
+  app.get("/api/estimates/:id", async (req, res) => {
+    const cid: number = (req as any).currentUser?.companyId ?? 1;
+    const est = await storage.getEstimate(parseInt(req.params.id), cid);
     if (!est) return res.status(404).json({ error: "Not found" });
     res.json(est);
   });
 
-  app.patch("/api/estimates/:id", requireAuth, async (req, res) => {
+  app.patch("/api/estimates/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const { title, clientName, clientEmail, clientPhone, customerId, items, currency, status, validUntil, notes } = req.body;
       const itemsArr = Array.isArray(items) ? items : undefined;
       const subtotal = itemsArr ? itemsArr.reduce((s: number, i: any) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0) : undefined;
-      const updated = await storage.updateEstimate(id, {
+      const updated = await storage.updateEstimate(id, cid, {
         ...(title && { title }),
         ...(clientName && { clientName }),
         ...(clientEmail !== undefined && { clientEmail: clientEmail || null }),
@@ -1551,23 +1688,22 @@ export async function registerRoutes(
     } catch (e) { res.status(500).json({ error: "Failed to update estimate" }); }
   });
 
-  app.delete("/api/estimates/:id", requireAuth, async (req, res) => {
-    await storage.deleteEstimate(parseInt(req.params.id));
+  app.delete("/api/estimates/:id", async (req, res) => {
+    const cid: number = (req as any).currentUser?.companyId ?? 1;
+    await storage.deleteEstimate(parseInt(req.params.id), cid);
     res.status(204).send();
   });
 
-  // Convert estimate → quote/invoice: delete estimate + any linked pipeline deals
-  app.post("/api/estimates/:id/convert", requireAuth, async (req, res) => {
+  app.post("/api/estimates/:id/convert", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const estimateId = parseInt(req.params.id);
-      // Remove any pipeline deals that reference this estimate
-      const allDeals = await storage.getAllPipelineDeals();
+      const allDeals = await storage.getAllPipelineDeals(cid);
       const linked = allDeals.filter(d => d.estimateId === estimateId);
       for (const deal of linked) {
-        await storage.deletePipelineDeal(deal.id);
+        await storage.deletePipelineDeal(deal.id, cid);
       }
-      // Delete the estimate
-      await storage.deleteEstimate(estimateId);
+      await storage.deleteEstimate(estimateId, cid);
       res.json({ ok: true });
     } catch (err: any) {
       console.error("Error converting estimate:", err);
@@ -1575,20 +1711,23 @@ export async function registerRoutes(
     }
   });
 
-  // ── Pipeline ──
+  // ── Pipeline ──────────────────────────────────────────────────────────────
 
-  app.get("/api/pipeline/stages", requireAuth, async (_req, res) => {
-    res.json(await storage.getAllPipelineStages());
+  app.get("/api/pipeline/stages", async (req, res) => {
+    const cid: number = (req as any).currentUser?.companyId ?? 1;
+    res.json(await storage.getAllPipelineStages(cid));
   });
 
-  app.post("/api/pipeline/stages", requireAuth, async (req, res) => {
+  app.post("/api/pipeline/stages", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { name, color, sortOrder } = req.body;
       if (!name || !name.trim()) return res.status(400).json({ error: "Stage name is required" });
       const stage = await storage.createPipelineStage({
         name: name.trim(),
         color: color || "blue",
         sortOrder: sortOrder ?? 0,
+        companyId: cid,
       });
       res.json(stage);
     } catch (err: any) {
@@ -1596,15 +1735,16 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/pipeline/stages/:id", requireAuth, async (req, res) => {
+  app.patch("/api/pipeline/stages/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
       const { name, color, sortOrder } = req.body;
       const updates: Record<string, any> = {};
       if (name !== undefined) updates.name = name.trim();
       if (color !== undefined) updates.color = color;
       if (sortOrder !== undefined) updates.sortOrder = sortOrder;
-      const stage = await storage.updatePipelineStage(id, updates);
+      const stage = await storage.updatePipelineStage(id, cid, updates);
       if (!stage) return res.status(404).json({ error: "Stage not found" });
       res.json(stage);
     } catch (err: any) {
@@ -1612,25 +1752,28 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/pipeline/stages/:id", requireAuth, async (req, res) => {
+  app.delete("/api/pipeline/stages/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
-      const deals = await storage.getAllPipelineDeals();
+      const deals = await storage.getAllPipelineDeals(cid);
       const hasDeals = deals.some((d) => d.stageId === id);
       if (hasDeals) return res.status(400).json({ error: "Cannot delete a stage that has active deals. Move or delete those deals first." });
-      await storage.deletePipelineStage(id);
+      await storage.deletePipelineStage(id, cid);
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.get("/api/pipeline/deals", requireAuth, async (_req, res) => {
-    res.json(await storage.getAllPipelineDeals());
+  app.get("/api/pipeline/deals", async (req, res) => {
+    const cid: number = (req as any).currentUser?.companyId ?? 1;
+    res.json(await storage.getAllPipelineDeals(cid));
   });
 
-  app.post("/api/pipeline/deals", requireAuth, async (req, res) => {
+  app.post("/api/pipeline/deals", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, quoteId, estimateId } = req.body;
       if (!title || !stageId) return res.status(400).json({ error: "Title and stageId are required" });
       const deal = await storage.createPipelineDeal({
@@ -1646,16 +1789,18 @@ export async function registerRoutes(
         sortOrder: 0,
         quoteId: quoteId ? Number(quoteId) : null,
         estimateId: estimateId ? Number(estimateId) : null,
+        companyId: cid,
       });
       res.status(201).json(deal);
     } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create deal" }); }
   });
 
-  app.patch("/api/pipeline/deals/:id", requireAuth, async (req, res) => {
+  app.patch("/api/pipeline/deals/:id", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, status, quoteId, estimateId } = req.body;
-      const updated = await storage.updatePipelineDeal(id, {
+      const updated = await storage.updatePipelineDeal(id, cid, {
         ...(title && { title }),
         ...(value !== undefined && { value: String(value) }),
         ...(currency && { currency }),
@@ -1673,14 +1818,15 @@ export async function registerRoutes(
     } catch (e) { res.status(500).json({ error: "Failed to update deal" }); }
   });
 
-  app.delete("/api/pipeline/deals/:id", requireAuth, async (req, res) => {
-    await storage.deletePipelineDeal(parseInt(req.params.id));
+  app.delete("/api/pipeline/deals/:id", async (req, res) => {
+    const cid: number = (req as any).currentUser?.companyId ?? 1;
+    await storage.deletePipelineDeal(parseInt(req.params.id), cid);
     res.status(204).send();
   });
 
-  // ── SMTP Profile ──
+  // ── SMTP Profile ──────────────────────────────────────────────────────────
 
-  app.get("/api/profile/smtp", requireAuth, async (req, res) => {
+  app.get("/api/profile/smtp", async (req, res) => {
     try {
       const user = await storage.getUserById(req.session.userId!);
       if (!user) return res.status(404).json({ error: "User not found" });
@@ -1697,7 +1843,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/profile/smtp", requireAuth, async (req, res) => {
+  app.patch("/api/profile/smtp", async (req, res) => {
     try {
       const { smtpHost, smtpPort, smtpUser, smtpPass, smtpFrom, emailSignature } = req.body;
       const user = await storage.getUserById(req.session.userId!);
@@ -1717,7 +1863,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/profile/smtp/test", requireAuth, async (req, res) => {
+  app.post("/api/profile/smtp/test", async (req, res) => {
     try {
       const user = await storage.getUserById(req.session.userId!);
       if (!user) return res.status(404).json({ error: "User not found" });
@@ -1734,10 +1880,11 @@ export async function registerRoutes(
     }
   });
 
-  // ── Send Quote by Email ──
+  // ── Send Quote by Email ───────────────────────────────────────────────────
 
-  app.post("/api/quotes/:id/send-email", requireAuth, async (req, res) => {
+  app.post("/api/quotes/:id/send-email", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);
       const { recipientEmail, subject, htmlBody, bcc } = req.body;
       if (!recipientEmail || !subject || !htmlBody) {
@@ -1747,20 +1894,19 @@ export async function registerRoutes(
       const user = await storage.getUserById(req.session.userId!);
       if (!user) return res.status(404).json({ error: "User not found" });
 
-      const quote = await storage.getQuote(quoteId);
+      const quote = await storage.getQuote(quoteId, cid);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
-      const companyProfile = await storage.getCompanyProfile();
+      const companyProfile = await storage.getCompanyProfile(cid);
       let bankAccount = null;
       if (quote.bankAccountId) {
-        bankAccount = await storage.getBankAccount(quote.bankAccountId);
+        bankAccount = await storage.getBankAccount(quote.bankAccountId, cid);
       }
       if (!bankAccount) {
-        const defaultBank = await storage.getDefaultBankAccount();
+        const defaultBank = await storage.getDefaultBankAccount(cid);
         bankAccount = defaultBank ?? null;
       }
 
-      // Enrich billTo + shipTo from customer record when address fields are missing
       function enrichAddrFromCustomer(existing: any, cust: any) {
         return {
           name: existing.name || cust.name || "",
@@ -1778,9 +1924,9 @@ export async function registerRoutes(
       let resolvedCustomer: any = null;
 
       if (quote.customerId) {
-        resolvedCustomer = await storage.getCustomer(quote.customerId);
+        resolvedCustomer = await storage.getCustomer(quote.customerId, cid);
       } else if (quote.clientName) {
-        const allCustomers = await storage.getAllCustomers();
+        const allCustomers = await storage.getAllCustomers(cid);
         resolvedCustomer = allCustomers.find(
           c => c.name.trim().toLowerCase() === quote.clientName!.trim().toLowerCase()
         ) || null;
@@ -1828,17 +1974,18 @@ export async function registerRoutes(
     }
   });
 
-  // ── Dashboard ──
+  // ── Dashboard ─────────────────────────────────────────────────────────────
 
-  app.get("/api/dashboard/stats", async (_req, res) => {
+  app.get("/api/dashboard/stats", async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const [stats, allQuotes, lowStockProducts, pipelineStages, pipelineDeals, estimates] = await Promise.all([
-        storage.getDashboardStats(),
-        storage.getAllQuotes(),
-        storage.getLowStockProducts(),
-        storage.getAllPipelineStages(),
-        storage.getAllPipelineDeals(),
-        storage.getAllEstimates(),
+        storage.getDashboardStats(cid),
+        storage.getAllQuotes(cid),
+        storage.getLowStockProducts(cid),
+        storage.getAllPipelineStages(cid),
+        storage.getAllPipelineDeals(cid),
+        storage.getAllEstimates(cid),
       ]);
       const recentQuotes = allQuotes.slice(0, 8);
       const recentApproved = allQuotes.filter(q => q.status === "approved").slice(0, 5);

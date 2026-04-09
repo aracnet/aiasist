@@ -74,6 +74,30 @@ function buildFrom(smtpFrom: string | null | undefined, smtpUser: string) {
   return smtpUser;
 }
 
+export async function sendVerificationEmail(
+  smtpUser: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">,
+  toEmail: string,
+  verifyUrl: string,
+): Promise<void> {
+  const transporter = buildTransporter(smtpUser);
+  const from = buildFrom(smtpUser.smtpFrom, smtpUser.smtpUser!);
+  const html = buildEmailHtml(
+    `<p>Welcome!</p><p>Please verify your email address to activate your account by clicking the button below:</p>
+    <p style="text-align:center;margin:32px 0;"><a href="${verifyUrl}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-weight:600;font-size:15px;">Verify Email</a></p>
+    <p>Or copy this link into your browser:<br><a href="${verifyUrl}">${verifyUrl}</a></p>
+    <p style="color:#6b7280;font-size:13px;margin-top:24px;">This link expires in 24 hours. If you did not create an account, you can safely ignore this email.</p>`,
+  );
+  await transporter.sendMail({
+    from,
+    replyTo: from,
+    to: toEmail,
+    subject: "Please verify your email address",
+    html,
+    text: `Welcome! Verify your email by visiting: ${verifyUrl}`,
+  });
+  console.log(`[email] Verification email sent to ${toEmail}`);
+}
+
 export async function testSmtpConnection(
   user: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">,
 ): Promise<void> {

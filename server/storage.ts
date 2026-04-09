@@ -1,6 +1,7 @@
 import { db, pool } from "./db";
-import { quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals, emailTemplates } from "@shared/schema";
+import { companies, quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals, emailTemplates } from "@shared/schema";
 import type {
+  Company, InsertCompany,
   Quote, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
   Conversation, Message,
@@ -22,143 +23,181 @@ import type {
 import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray, isNotNull } from "drizzle-orm";
 
 export interface IStorage {
-  createUser(data: InsertUser): Promise<User>;
+  // Companies
+  createCompany(data: InsertCompany): Promise<Company>;
+  getCompanyById(id: number): Promise<Company | undefined>;
+
+  // Users
+  createUser(data: InsertUser & { companyId?: number; verificationToken?: string | null; verifiedAt?: Date | null }): Promise<User>;
   getUserByEmail(email: string): Promise<User | undefined>;
   getUserById(id: number): Promise<User | undefined>;
+  getUserByVerificationToken(token: string): Promise<User | undefined>;
+  setUserVerified(userId: number): Promise<void>;
   updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailSignature">>): Promise<User>;
+  getFirstOwnerWithSmtp(): Promise<User | undefined>;
 
-  getAppSettings(): Promise<AppSettings | undefined>;
-  upsertAppSettings(data: InsertAppSettings): Promise<AppSettings>;
+  // Settings
+  getAppSettings(companyId: number): Promise<AppSettings | undefined>;
+  upsertAppSettings(companyId: number, data: InsertAppSettings): Promise<AppSettings>;
 
-  getCompanyProfile(): Promise<CompanyProfile | undefined>;
-  upsertCompanyProfile(data: InsertCompanyProfile): Promise<CompanyProfile>;
+  // Company Profile
+  getCompanyProfile(companyId: number): Promise<CompanyProfile | undefined>;
+  upsertCompanyProfile(companyId: number, data: InsertCompanyProfile): Promise<CompanyProfile>;
 
+  // Customers
   createCustomer(data: InsertCustomer): Promise<Customer>;
-  getCustomer(id: number): Promise<Customer | undefined>;
-  getAllCustomers(): Promise<Customer[]>;
-  searchCustomers(query: string): Promise<Customer[]>;
-  updateCustomer(id: number, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
-  deleteCustomer(id: number): Promise<void>;
+  getCustomer(id: number, companyId: number): Promise<Customer | undefined>;
+  getAllCustomers(companyId: number): Promise<Customer[]>;
+  searchCustomers(query: string, companyId: number): Promise<Customer[]>;
+  updateCustomer(id: number, companyId: number, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
+  deleteCustomer(id: number, companyId: number): Promise<void>;
 
+  // Quotes
   createQuote(data: InsertQuote): Promise<Quote>;
-  getQuote(id: number): Promise<Quote | undefined>;
+  getQuote(id: number, companyId: number): Promise<Quote | undefined>;
   getQuoteByPublicId(publicId: string): Promise<Quote | undefined>;
-  getAllQuotes(sortBy?: string, order?: string): Promise<Quote[]>;
-  updateQuote(id: number, data: Partial<InsertQuote>): Promise<Quote | undefined>;
-  deleteQuote(id: number): Promise<void>;
-  duplicateQuote(id: number, newPublicId: string, newDocNumber: string): Promise<Quote>;
+  getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]>;
+  updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<Quote | undefined>;
+  deleteQuote(id: number, companyId: number): Promise<void>;
+  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string): Promise<Quote>;
   trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView>;
   getQuoteViews(quoteId: number): Promise<QuoteView[]>;
   getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]>;
   addQuoteComment(data: InsertQuoteComment): Promise<QuoteComment>;
   deleteQuoteComment(id: number): Promise<void>;
-  getDashboardStats(): Promise<{
+  getDashboardStats(companyId: number): Promise<{
     total: number; pending: number; approved: number; rejected: number; approvalRate: number;
     draftCount: number; sentCount: number; viewedCount: number; approvedCount: number; rejectedCount: number;
     approvedValue: number; pendingValue: number;
   }>;
 
+  // Contact Persons
   createContactPerson(data: InsertContactPerson): Promise<ContactPerson>;
   getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]>;
   updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined>;
   deleteContactPerson(id: number): Promise<void>;
 
+  // Products
   createProduct(data: InsertProduct): Promise<Product>;
-  getProduct(id: number): Promise<Product | undefined>;
-  getAllProducts(): Promise<Product[]>;
-  searchProducts(query: string): Promise<Product[]>;
-  updateProduct(id: number, data: Partial<InsertProduct>): Promise<Product | undefined>;
-  deleteProduct(id: number): Promise<void>;
-  getLowStockProducts(): Promise<Product[]>;
+  getProduct(id: number, companyId: number): Promise<Product | undefined>;
+  getAllProducts(companyId: number): Promise<Product[]>;
+  searchProducts(query: string, companyId: number): Promise<Product[]>;
+  updateProduct(id: number, companyId: number, data: Partial<InsertProduct>): Promise<Product | undefined>;
+  deleteProduct(id: number, companyId: number): Promise<void>;
+  getLowStockProducts(companyId: number): Promise<Product[]>;
 
+  // Bank Accounts
   createBankAccount(data: InsertBankAccount): Promise<BankAccount>;
-  getBankAccount(id: number): Promise<BankAccount | undefined>;
-  getAllBankAccounts(): Promise<BankAccount[]>;
-  getDefaultBankAccount(): Promise<BankAccount | undefined>;
-  updateBankAccount(id: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined>;
-  deleteBankAccount(id: number): Promise<void>;
+  getBankAccount(id: number, companyId: number): Promise<BankAccount | undefined>;
+  getAllBankAccounts(companyId: number): Promise<BankAccount[]>;
+  getDefaultBankAccount(companyId: number): Promise<BankAccount | undefined>;
+  updateBankAccount(id: number, companyId: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined>;
+  deleteBankAccount(id: number, companyId: number): Promise<void>;
 
+  // Notes
   createNote(data: InsertNote, tagIds?: number[]): Promise<NoteWithTags>;
-  updateNote(id: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined>;
-  deleteNote(id: number): Promise<void>;
-  getNotesByCustomer(customerId: number): Promise<NoteWithTags[]>;
-  getAllNotes(filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]>;
+  updateNote(id: number, companyId: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined>;
+  deleteNote(id: number, companyId: number): Promise<void>;
+  getNotesByCustomer(customerId: number, companyId: number): Promise<NoteWithTags[]>;
+  getAllNotes(companyId: number, filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]>;
 
-  getAllNoteTags(): Promise<NoteTag[]>;
+  // Note Tags
+  getAllNoteTags(companyId: number): Promise<NoteTag[]>;
   createNoteTag(data: InsertNoteTag): Promise<NoteTag>;
-  updateNoteTag(id: number, data: Partial<InsertNoteTag>): Promise<NoteTag | undefined>;
-  deleteNoteTag(id: number): Promise<void>;
+  updateNoteTag(id: number, companyId: number, data: Partial<InsertNoteTag>): Promise<NoteTag | undefined>;
+  deleteNoteTag(id: number, companyId: number): Promise<void>;
 
+  // Calendar Events
   createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent>;
-  updateCalendarEvent(id: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined>;
+  updateCalendarEvent(id: number, companyId: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined>;
   deleteCalendarEventByNoteId(noteId: number): Promise<void>;
   getCalendarEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
   getReminderEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
   deleteReminderEventByNoteId(noteId: number): Promise<void>;
-  getUpcomingCalendarEvents(withinHours?: number): Promise<CalendarEvent[]>;
-  getAllCalendarEvents(): Promise<CalendarEvent[]>;
-  getNotesWithUpcomingReminders(withinHours: number): Promise<NoteWithTags[]>;
+  getUpcomingCalendarEvents(companyId: number, withinHours?: number): Promise<CalendarEvent[]>;
+  getAllCalendarEvents(companyId: number): Promise<CalendarEvent[]>;
+  getNotesWithUpcomingReminders(companyId: number, withinHours: number): Promise<NoteWithTags[]>;
 
-  getOverdueProformas(olderThanDays: number): Promise<Quote[]>;
+  getOverdueProformas(companyId: number, olderThanDays: number): Promise<Quote[]>;
 
-  getConversation(id: number): Promise<Conversation | undefined>;
-  getAllConversations(): Promise<Conversation[]>;
-  createConversation(title: string): Promise<Conversation>;
-  deleteConversation(id: number): Promise<void>;
+  // Conversations
+  getConversation(id: number, companyId: number): Promise<Conversation | undefined>;
+  getAllConversations(companyId: number): Promise<Conversation[]>;
+  createConversation(companyId: number, title: string): Promise<Conversation>;
+  deleteConversation(id: number, companyId: number): Promise<void>;
   getMessagesByConversation(conversationId: number): Promise<Message[]>;
   createMessage(conversationId: number, role: string, content: string): Promise<Message>;
 
+  // Password Reset
   createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken>;
   getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
   markPasswordResetTokenUsed(token: string): Promise<void>;
   deleteExpiredPasswordResetTokens(): Promise<void>;
 
+  // Document Sequences
   getNextDocumentSequence(docType: string, date: string): Promise<number>;
 
-  getAllUsers(): Promise<User[]>;
+  // Admin
+  getAllUsers(companyId?: number): Promise<User[]>;
   updateUserRole(id: number, role: string): Promise<User | undefined>;
   deleteUser(id: number): Promise<void>;
   countUsers(): Promise<number>;
 
-  createInviteToken(email: string, role: string, createdBy: number): Promise<InviteToken>;
+  // Invite Tokens
+  createInviteToken(companyId: number, email: string, role: string, createdBy: number): Promise<InviteToken>;
   getInviteToken(token: string): Promise<InviteToken | undefined>;
   markInviteTokenUsed(token: string): Promise<void>;
-  getActiveInvites(): Promise<InviteToken[]>;
+  getActiveInvites(companyId: number): Promise<InviteToken[]>;
 
+  // Audit
   createAuditLog(userId: number | null, userName: string | null, action: string, entityType: string, entityId?: number | null, entityLabel?: string | null): Promise<AuditLog>;
   getAuditLogs(limit?: number): Promise<AuditLog[]>;
 
+  // Estimates
   createEstimate(data: InsertEstimate): Promise<Estimate>;
-  getEstimate(id: number): Promise<Estimate | undefined>;
+  getEstimate(id: number, companyId: number): Promise<Estimate | undefined>;
   getEstimateByPublicId(publicId: string): Promise<Estimate | undefined>;
-  getAllEstimates(): Promise<Estimate[]>;
-  getEstimatesWithValidUntil(): Promise<Estimate[]>;
-  expireOverdueEstimates(): Promise<number>;
-  updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined>;
-  deleteEstimate(id: number): Promise<void>;
+  getAllEstimates(companyId: number): Promise<Estimate[]>;
+  getEstimatesWithValidUntil(companyId: number): Promise<Estimate[]>;
+  expireOverdueEstimates(companyId: number): Promise<number>;
+  updateEstimate(id: number, companyId: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined>;
+  deleteEstimate(id: number, companyId: number): Promise<void>;
 
-  getCustomerDocumentCounts(): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]>;
+  getCustomerDocumentCounts(companyId: number): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]>;
 
-  getAllPipelineStages(): Promise<PipelineStage[]>;
+  // Pipeline
+  getAllPipelineStages(companyId: number): Promise<PipelineStage[]>;
   createPipelineStage(data: InsertPipelineStage): Promise<PipelineStage>;
-  updatePipelineStage(id: number, data: Partial<InsertPipelineStage>): Promise<PipelineStage | undefined>;
-  deletePipelineStage(id: number): Promise<void>;
-  getAllPipelineDeals(): Promise<PipelineDeal[]>;
+  updatePipelineStage(id: number, companyId: number, data: Partial<InsertPipelineStage>): Promise<PipelineStage | undefined>;
+  deletePipelineStage(id: number, companyId: number): Promise<void>;
+  getAllPipelineDeals(companyId: number): Promise<PipelineDeal[]>;
   createPipelineDeal(data: InsertPipelineDeal): Promise<PipelineDeal>;
-  getPipelineDeal(id: number): Promise<PipelineDeal | undefined>;
-  updatePipelineDeal(id: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined>;
-  deletePipelineDeal(id: number): Promise<void>;
+  getPipelineDeal(id: number, companyId: number): Promise<PipelineDeal | undefined>;
+  updatePipelineDeal(id: number, companyId: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined>;
+  deletePipelineDeal(id: number, companyId: number): Promise<void>;
 
   // Email Templates
-  getAllEmailTemplates(): Promise<EmailTemplate[]>;
-  getEmailTemplate(templateType: string): Promise<EmailTemplate | undefined>;
+  getAllEmailTemplates(companyId: number): Promise<EmailTemplate[]>;
+  getEmailTemplate(companyId: number, templateType: string): Promise<EmailTemplate | undefined>;
   upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
-  seedEmailTemplates(): Promise<void>;
+  seedEmailTemplates(companyId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
-  async createUser(data: InsertUser): Promise<User> {
-    const [user] = await db.insert(users).values(data).returning();
+  // ── Companies ────────────────────────────────────────────────────────────
+  async createCompany(data: InsertCompany): Promise<Company> {
+    const [company] = await db.insert(companies).values(data).returning();
+    return company;
+  }
+
+  async getCompanyById(id: number): Promise<Company | undefined> {
+    const [company] = await db.select().from(companies).where(eq(companies.id, id));
+    return company;
+  }
+
+  // ── Users ────────────────────────────────────────────────────────────────
+  async createUser(data: InsertUser & { companyId?: number; verificationToken?: string | null; verifiedAt?: Date | null }): Promise<User> {
+    const [user] = await db.insert(users).values(data as any).returning();
     return user;
   }
 
@@ -172,78 +211,99 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  async getUserByVerificationToken(token: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.verificationToken, token));
+    return user;
+  }
+
+  async setUserVerified(userId: number): Promise<void> {
+    await db.update(users).set({ verifiedAt: new Date(), verificationToken: null }).where(eq(users.id, userId));
+  }
+
   async updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailSignature">>): Promise<User> {
     const [user] = await db.update(users).set(data).where(eq(users.id, id)).returning();
     return user;
   }
 
-  async getAppSettings(): Promise<AppSettings | undefined> {
-    const [settings] = await db.select().from(appSettings);
+  async getFirstOwnerWithSmtp(): Promise<User | undefined> {
+    const allUsers = await db.select().from(users).where(eq(users.role, "owner")).orderBy(asc(users.id));
+    return allUsers.find(u => u.smtpHost && u.smtpUser && u.smtpPass);
+  }
+
+  // ── App Settings ─────────────────────────────────────────────────────────
+  async getAppSettings(companyId: number): Promise<AppSettings | undefined> {
+    const [settings] = await db.select().from(appSettings).where(eq(appSettings.companyId, companyId));
     return settings;
   }
 
-  async upsertAppSettings(data: InsertAppSettings): Promise<AppSettings> {
-    const existing = await this.getAppSettings();
+  async upsertAppSettings(companyId: number, data: InsertAppSettings): Promise<AppSettings> {
+    const existing = await this.getAppSettings(companyId);
     if (existing) {
       const [updated] = await db.update(appSettings).set({ ...data, updatedAt: new Date() }).where(eq(appSettings.id, existing.id)).returning();
       return updated;
     }
-    const [created] = await db.insert(appSettings).values(data).returning();
+    const [created] = await db.insert(appSettings).values({ ...data, companyId }).returning();
     return created;
   }
 
-  async getCompanyProfile(): Promise<CompanyProfile | undefined> {
-    const [profile] = await db.select().from(companyProfile);
+  // ── Company Profile ───────────────────────────────────────────────────────
+  async getCompanyProfile(companyId: number): Promise<CompanyProfile | undefined> {
+    const [profile] = await db.select().from(companyProfile).where(eq(companyProfile.companyId, companyId));
     return profile;
   }
 
-  async upsertCompanyProfile(data: InsertCompanyProfile): Promise<CompanyProfile> {
-    const existing = await this.getCompanyProfile();
+  async upsertCompanyProfile(companyId: number, data: InsertCompanyProfile): Promise<CompanyProfile> {
+    const existing = await this.getCompanyProfile(companyId);
     if (existing) {
       const [updated] = await db.update(companyProfile).set({ ...data, updatedAt: new Date() }).where(eq(companyProfile.id, existing.id)).returning();
       return updated;
     }
-    const [created] = await db.insert(companyProfile).values(data).returning();
+    const [created] = await db.insert(companyProfile).values({ ...data, companyId }).returning();
     return created;
   }
 
+  // ── Customers ────────────────────────────────────────────────────────────
   async createCustomer(data: InsertCustomer): Promise<Customer> {
     const [customer] = await db.insert(customers).values(data).returning();
     return customer;
   }
 
-  async getCustomer(id: number): Promise<Customer | undefined> {
-    const [customer] = await db.select().from(customers).where(eq(customers.id, id));
+  async getCustomer(id: number, companyId: number): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(and(eq(customers.id, id), eq(customers.companyId, companyId)));
     return customer;
   }
 
-  async getAllCustomers(): Promise<Customer[]> {
-    return db.select().from(customers).orderBy(desc(customers.createdAt));
+  async getAllCustomers(companyId: number): Promise<Customer[]> {
+    return db.select().from(customers).where(eq(customers.companyId, companyId)).orderBy(desc(customers.createdAt));
   }
 
-  async searchCustomers(query: string): Promise<Customer[]> {
-    if (!query.trim()) return this.getAllCustomers();
+  async searchCustomers(query: string, companyId: number): Promise<Customer[]> {
+    if (!query.trim()) return this.getAllCustomers(companyId);
     return db.select().from(customers).where(
-      or(ilike(customers.name, `%${query}%`), ilike(customers.contactPerson, `%${query}%`))
+      and(
+        eq(customers.companyId, companyId),
+        or(ilike(customers.name, `%${query}%`), ilike(customers.contactPerson, `%${query}%`))
+      )
     ).orderBy(customers.name);
   }
 
-  async updateCustomer(id: number, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
-    const [customer] = await db.update(customers).set(data).where(eq(customers.id, id)).returning();
+  async updateCustomer(id: number, companyId: number, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
+    const [customer] = await db.update(customers).set(data).where(and(eq(customers.id, id), eq(customers.companyId, companyId))).returning();
     return customer;
   }
 
-  async deleteCustomer(id: number): Promise<void> {
-    await db.delete(customers).where(eq(customers.id, id));
+  async deleteCustomer(id: number, companyId: number): Promise<void> {
+    await db.delete(customers).where(and(eq(customers.id, id), eq(customers.companyId, companyId)));
   }
 
+  // ── Quotes ───────────────────────────────────────────────────────────────
   async createQuote(data: InsertQuote): Promise<Quote> {
     const [quote] = await db.insert(quotes).values(data).returning();
     return quote;
   }
 
-  async getQuote(id: number): Promise<Quote | undefined> {
-    const [quote] = await db.select().from(quotes).where(eq(quotes.id, id));
+  async getQuote(id: number, companyId: number): Promise<Quote | undefined> {
+    const [quote] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
     return quote;
   }
 
@@ -252,32 +312,30 @@ export class DatabaseStorage implements IStorage {
     return quote;
   }
 
-  async getAllQuotes(sortBy?: string, order?: string): Promise<Quote[]> {
+  async getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]> {
     const dir = order === "asc" ? asc : desc;
+    const filter = eq(quotes.companyId, companyId);
     switch (sortBy) {
-      case "amount":
-        return db.select().from(quotes).orderBy(dir(quotes.totalAmount));
-      case "status":
-        return db.select().from(quotes).orderBy(dir(quotes.status));
-      case "customer":
-        return db.select().from(quotes).orderBy(dir(quotes.customerName));
-      case "docNumber":
-        return db.select().from(quotes).orderBy(dir(quotes.docNumber));
-      case "type":
-        return db.select().from(quotes).orderBy(dir(quotes.type));
-      default:
-        return db.select().from(quotes).orderBy(dir(quotes.createdAt));
+      case "amount": return db.select().from(quotes).where(filter).orderBy(dir(quotes.total));
+      case "status": return db.select().from(quotes).where(filter).orderBy(dir(quotes.status));
+      case "customer": return db.select().from(quotes).where(filter).orderBy(dir(quotes.clientName));
+      case "docNumber": return db.select().from(quotes).where(filter).orderBy(dir(quotes.docNumber));
+      case "type": return db.select().from(quotes).where(filter).orderBy(dir(quotes.type));
+      default: return db.select().from(quotes).where(filter).orderBy(dir(quotes.createdAt));
     }
   }
 
-  async updateQuote(id: number, data: Partial<InsertQuote>): Promise<Quote | undefined> {
-    const [quote] = await db.update(quotes).set(data).where(eq(quotes.id, id)).returning();
+  async updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<Quote | undefined> {
+    const [quote] = await db.update(quotes).set(data).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId))).returning();
     return quote;
   }
 
-  async deleteQuote(id: number): Promise<void> {
-    await db.delete(quoteViews).where(eq(quoteViews.quoteId, id));
-    await db.delete(quotes).where(eq(quotes.id, id));
+  async deleteQuote(id: number, companyId: number): Promise<void> {
+    const [quote] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
+    if (quote) {
+      await db.delete(quoteViews).where(eq(quoteViews.quoteId, id));
+      await db.delete(quotes).where(eq(quotes.id, id));
+    }
   }
 
   async trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView> {
@@ -311,8 +369,8 @@ export class DatabaseStorage implements IStorage {
     await db.delete(quoteComments).where(eq(quoteComments.id, id));
   }
 
-  async duplicateQuote(id: number, newPublicId: string, newDocNumber: string): Promise<Quote> {
-    const [original] = await db.select().from(quotes).where(eq(quotes.id, id));
+  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string): Promise<Quote> {
+    const [original] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
     if (!original) throw new Error("Quote not found");
     const { id: _id, createdAt: _ca, viewedAt: _va, approvedAt: _aa, ...rest } = original;
     const [duplicate] = await db.insert(quotes).values({
@@ -326,26 +384,8 @@ export class DatabaseStorage implements IStorage {
     return duplicate;
   }
 
-  async createContactPerson(data: InsertContactPerson): Promise<ContactPerson> {
-    const [cp] = await db.insert(contactPersons).values(data).returning();
-    return cp;
-  }
-
-  async getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]> {
-    return db.select().from(contactPersons).where(eq(contactPersons.customerId, customerId)).orderBy(contactPersons.createdAt);
-  }
-
-  async updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined> {
-    const [cp] = await db.update(contactPersons).set(data).where(eq(contactPersons.id, id)).returning();
-    return cp;
-  }
-
-  async deleteContactPerson(id: number): Promise<void> {
-    await db.delete(contactPersons).where(eq(contactPersons.id, id));
-  }
-
-  async getDashboardStats() {
-    const allQuotes = await db.select().from(quotes);
+  async getDashboardStats(companyId: number) {
+    const allQuotes = await db.select().from(quotes).where(eq(quotes.companyId, companyId));
     const byStatus = (s: string) => allQuotes.filter(q => q.status === s);
     const sumVal = (arr: typeof allQuotes) => arr.reduce((s, q) => s + Number(q.total || 0), 0);
     const draft = byStatus("draft");
@@ -365,75 +405,100 @@ export class DatabaseStorage implements IStorage {
     };
   }
 
+  // ── Contact Persons ───────────────────────────────────────────────────────
+  async createContactPerson(data: InsertContactPerson): Promise<ContactPerson> {
+    const [cp] = await db.insert(contactPersons).values(data).returning();
+    return cp;
+  }
+
+  async getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]> {
+    return db.select().from(contactPersons).where(eq(contactPersons.customerId, customerId)).orderBy(contactPersons.createdAt);
+  }
+
+  async updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined> {
+    const [cp] = await db.update(contactPersons).set(data).where(eq(contactPersons.id, id)).returning();
+    return cp;
+  }
+
+  async deleteContactPerson(id: number): Promise<void> {
+    await db.delete(contactPersons).where(eq(contactPersons.id, id));
+  }
+
+  // ── Products ─────────────────────────────────────────────────────────────
   async createProduct(data: InsertProduct): Promise<Product> {
     const [product] = await db.insert(products).values(data).returning();
     return product;
   }
 
-  async getProduct(id: number): Promise<Product | undefined> {
-    const [product] = await db.select().from(products).where(eq(products.id, id));
+  async getProduct(id: number, companyId: number): Promise<Product | undefined> {
+    const [product] = await db.select().from(products).where(and(eq(products.id, id), eq(products.companyId, companyId)));
     return product;
   }
 
-  async getAllProducts(): Promise<Product[]> {
-    return db.select().from(products).orderBy(desc(products.createdAt));
+  async getAllProducts(companyId: number): Promise<Product[]> {
+    return db.select().from(products).where(eq(products.companyId, companyId)).orderBy(desc(products.createdAt));
   }
 
-  async searchProducts(query: string): Promise<Product[]> {
-    if (!query.trim()) return this.getAllProducts();
+  async searchProducts(query: string, companyId: number): Promise<Product[]> {
+    if (!query.trim()) return this.getAllProducts(companyId);
     return db.select().from(products).where(
-      or(ilike(products.name, `%${query}%`), ilike(products.sku, `%${query}%`))
+      and(
+        eq(products.companyId, companyId),
+        or(ilike(products.name, `%${query}%`), ilike(products.sku, `%${query}%`))
+      )
     ).orderBy(products.name);
   }
 
-  async updateProduct(id: number, data: Partial<InsertProduct>): Promise<Product | undefined> {
-    const [product] = await db.update(products).set(data).where(eq(products.id, id)).returning();
+  async updateProduct(id: number, companyId: number, data: Partial<InsertProduct>): Promise<Product | undefined> {
+    const [product] = await db.update(products).set(data).where(and(eq(products.id, id), eq(products.companyId, companyId))).returning();
     return product;
   }
 
-  async deleteProduct(id: number): Promise<void> {
-    await db.delete(products).where(eq(products.id, id));
+  async deleteProduct(id: number, companyId: number): Promise<void> {
+    await db.delete(products).where(and(eq(products.id, id), eq(products.companyId, companyId)));
   }
 
-  async getLowStockProducts(): Promise<Product[]> {
-    const allProducts = await db.select().from(products);
+  async getLowStockProducts(companyId: number): Promise<Product[]> {
+    const allProducts = await db.select().from(products).where(eq(products.companyId, companyId));
     return allProducts.filter(p => p.minStockQuantity > 0 && p.stockQuantity <= p.minStockQuantity);
   }
 
+  // ── Bank Accounts ────────────────────────────────────────────────────────
   async createBankAccount(data: InsertBankAccount): Promise<BankAccount> {
-    if (data.isDefault) {
-      await db.update(bankAccounts).set({ isDefault: false });
+    if (data.isDefault && data.companyId) {
+      await db.update(bankAccounts).set({ isDefault: false }).where(eq(bankAccounts.companyId, data.companyId));
     }
     const [account] = await db.insert(bankAccounts).values(data).returning();
     return account;
   }
 
-  async getBankAccount(id: number): Promise<BankAccount | undefined> {
-    const [account] = await db.select().from(bankAccounts).where(eq(bankAccounts.id, id));
+  async getBankAccount(id: number, companyId: number): Promise<BankAccount | undefined> {
+    const [account] = await db.select().from(bankAccounts).where(and(eq(bankAccounts.id, id), eq(bankAccounts.companyId, companyId)));
     return account;
   }
 
-  async getAllBankAccounts(): Promise<BankAccount[]> {
-    return db.select().from(bankAccounts).orderBy(desc(bankAccounts.isDefault), bankAccounts.bankName);
+  async getAllBankAccounts(companyId: number): Promise<BankAccount[]> {
+    return db.select().from(bankAccounts).where(eq(bankAccounts.companyId, companyId)).orderBy(desc(bankAccounts.isDefault), bankAccounts.bankName);
   }
 
-  async getDefaultBankAccount(): Promise<BankAccount | undefined> {
-    const [account] = await db.select().from(bankAccounts).where(eq(bankAccounts.isDefault, true));
+  async getDefaultBankAccount(companyId: number): Promise<BankAccount | undefined> {
+    const [account] = await db.select().from(bankAccounts).where(and(eq(bankAccounts.companyId, companyId), eq(bankAccounts.isDefault, true)));
     return account;
   }
 
-  async updateBankAccount(id: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined> {
+  async updateBankAccount(id: number, companyId: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined> {
     if (data.isDefault) {
-      await db.update(bankAccounts).set({ isDefault: false });
+      await db.update(bankAccounts).set({ isDefault: false }).where(eq(bankAccounts.companyId, companyId));
     }
-    const [account] = await db.update(bankAccounts).set(data).where(eq(bankAccounts.id, id)).returning();
+    const [account] = await db.update(bankAccounts).set(data).where(and(eq(bankAccounts.id, id), eq(bankAccounts.companyId, companyId))).returning();
     return account;
   }
 
-  async deleteBankAccount(id: number): Promise<void> {
-    await db.delete(bankAccounts).where(eq(bankAccounts.id, id));
+  async deleteBankAccount(id: number, companyId: number): Promise<void> {
+    await db.delete(bankAccounts).where(and(eq(bankAccounts.id, id), eq(bankAccounts.companyId, companyId)));
   }
 
+  // ── Notes ────────────────────────────────────────────────────────────────
   private async getTagsForNotes(noteIds: number[]): Promise<Map<number, NoteTag[]>> {
     if (noteIds.length === 0) return new Map();
     const rows = await db
@@ -463,27 +528,27 @@ export class DatabaseStorage implements IStorage {
     return { ...note, tags: tagMap.get(note.id) ?? [] };
   }
 
-  async updateNote(id: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined> {
-    const [note] = await db.update(notes).set(data).where(eq(notes.id, id)).returning();
+  async updateNote(id: number, companyId: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined> {
+    const [note] = await db.update(notes).set(data).where(and(eq(notes.id, id), eq(notes.companyId, companyId))).returning();
     if (!note) return undefined;
     if (tagIds !== undefined) await this.setNoteTags(id, tagIds);
     const tagMap = await this.getTagsForNotes([id]);
     return { ...note, tags: tagMap.get(id) ?? [] };
   }
 
-  async deleteNote(id: number): Promise<void> {
-    await db.delete(notes).where(eq(notes.id, id));
+  async deleteNote(id: number, companyId: number): Promise<void> {
+    await db.delete(notes).where(and(eq(notes.id, id), eq(notes.companyId, companyId)));
   }
 
-  async getNotesByCustomer(customerId: number): Promise<NoteWithTags[]> {
-    const rows = await db.select().from(notes).where(eq(notes.customerId, customerId)).orderBy(desc(notes.createdAt));
+  async getNotesByCustomer(customerId: number, companyId: number): Promise<NoteWithTags[]> {
+    const rows = await db.select().from(notes).where(and(eq(notes.customerId, customerId), eq(notes.companyId, companyId))).orderBy(desc(notes.createdAt));
     const ids = rows.map(n => n.id);
     const tagMap = await this.getTagsForNotes(ids);
     return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
   }
 
-  async getAllNotes(filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]> {
-    let conditions: any[] = [];
+  async getAllNotes(companyId: number, filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]> {
+    let conditions: any[] = [eq(notes.companyId, companyId)];
     if (filters?.startDate) conditions.push(gte(notes.createdAt, filters.startDate));
     if (filters?.endDate) conditions.push(lte(notes.createdAt, filters.endDate));
 
@@ -498,17 +563,16 @@ export class DatabaseStorage implements IStorage {
       conditions.push(inArray(notes.id, ids));
     }
 
-    rows = conditions.length > 0
-      ? await db.select().from(notes).where(and(...conditions)).orderBy(desc(notes.createdAt))
-      : await db.select().from(notes).orderBy(desc(notes.createdAt));
+    rows = await db.select().from(notes).where(and(...conditions)).orderBy(desc(notes.createdAt));
 
     const ids = rows.map(n => n.id);
     const tagMap = await this.getTagsForNotes(ids);
     return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
   }
 
-  async getAllNoteTags(): Promise<NoteTag[]> {
-    return db.select().from(noteTags).orderBy(asc(noteTags.name));
+  // ── Note Tags ────────────────────────────────────────────────────────────
+  async getAllNoteTags(companyId: number): Promise<NoteTag[]> {
+    return db.select().from(noteTags).where(eq(noteTags.companyId, companyId)).orderBy(asc(noteTags.name));
   }
 
   async createNoteTag(data: InsertNoteTag): Promise<NoteTag> {
@@ -516,22 +580,23 @@ export class DatabaseStorage implements IStorage {
     return tag;
   }
 
-  async updateNoteTag(id: number, data: Partial<InsertNoteTag>): Promise<NoteTag | undefined> {
-    const [tag] = await db.update(noteTags).set(data).where(eq(noteTags.id, id)).returning();
+  async updateNoteTag(id: number, companyId: number, data: Partial<InsertNoteTag>): Promise<NoteTag | undefined> {
+    const [tag] = await db.update(noteTags).set(data).where(and(eq(noteTags.id, id), eq(noteTags.companyId, companyId))).returning();
     return tag;
   }
 
-  async deleteNoteTag(id: number): Promise<void> {
-    await db.delete(noteTags).where(eq(noteTags.id, id));
+  async deleteNoteTag(id: number, companyId: number): Promise<void> {
+    await db.delete(noteTags).where(and(eq(noteTags.id, id), eq(noteTags.companyId, companyId)));
   }
 
+  // ── Calendar Events ───────────────────────────────────────────────────────
   async createCalendarEvent(data: InsertCalendarEvent): Promise<CalendarEvent> {
     const [event] = await db.insert(calendarEvents).values(data).returning();
     return event;
   }
 
-  async updateCalendarEvent(id: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined> {
-    const [event] = await db.update(calendarEvents).set(data).where(eq(calendarEvents.id, id)).returning();
+  async updateCalendarEvent(id: number, companyId: number, data: Partial<InsertCalendarEvent>): Promise<CalendarEvent | undefined> {
+    const [event] = await db.update(calendarEvents).set(data).where(and(eq(calendarEvents.id, id), eq(calendarEvents.companyId, companyId))).returning();
     return event;
   }
 
@@ -557,11 +622,12 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
-  async getNotesWithUpcomingReminders(withinHours: number): Promise<NoteWithTags[]> {
+  async getNotesWithUpcomingReminders(companyId: number, withinHours: number): Promise<NoteWithTags[]> {
     const now = new Date();
     const cutoff = new Date(now.getTime() + withinHours * 60 * 60 * 1000);
     const rows = await db.select().from(notes)
       .where(and(
+        eq(notes.companyId, companyId),
         gte(notes.reminderAt, now),
         lte(notes.reminderAt, cutoff),
       ))
@@ -571,22 +637,23 @@ export class DatabaseStorage implements IStorage {
     return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
   }
 
-  async getUpcomingCalendarEvents(withinHours: number = 24): Promise<CalendarEvent[]> {
+  async getUpcomingCalendarEvents(companyId: number, withinHours: number = 24): Promise<CalendarEvent[]> {
     const now = new Date();
     const cutoff = new Date(now.getTime() + withinHours * 60 * 60 * 1000);
     return db.select().from(calendarEvents)
-      .where(and(gte(calendarEvents.startTime, now), lte(calendarEvents.startTime, cutoff)))
+      .where(and(eq(calendarEvents.companyId, companyId), gte(calendarEvents.startTime, now), lte(calendarEvents.startTime, cutoff)))
       .orderBy(calendarEvents.startTime);
   }
 
-  async getAllCalendarEvents(): Promise<CalendarEvent[]> {
-    return db.select().from(calendarEvents).orderBy(calendarEvents.startTime);
+  async getAllCalendarEvents(companyId: number): Promise<CalendarEvent[]> {
+    return db.select().from(calendarEvents).where(eq(calendarEvents.companyId, companyId)).orderBy(calendarEvents.startTime);
   }
 
-  async getOverdueProformas(olderThanDays: number): Promise<Quote[]> {
+  async getOverdueProformas(companyId: number, olderThanDays: number): Promise<Quote[]> {
     const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
     return db.select().from(quotes)
       .where(and(
+        eq(quotes.companyId, companyId),
         eq(quotes.type, "proforma"),
         lt(quotes.createdAt, cutoff),
         or(eq(quotes.status, "draft"), eq(quotes.status, "sent"), eq(quotes.status, "viewed"))!
@@ -594,23 +661,27 @@ export class DatabaseStorage implements IStorage {
       .orderBy(quotes.createdAt);
   }
 
-  async getConversation(id: number): Promise<Conversation | undefined> {
-    const [conversation] = await db.select().from(conversations).where(eq(conversations.id, id));
+  // ── Conversations ─────────────────────────────────────────────────────────
+  async getConversation(id: number, companyId: number): Promise<Conversation | undefined> {
+    const [conversation] = await db.select().from(conversations).where(and(eq(conversations.id, id), eq(conversations.companyId, companyId)));
     return conversation;
   }
 
-  async getAllConversations(): Promise<Conversation[]> {
-    return db.select().from(conversations).orderBy(desc(conversations.createdAt));
+  async getAllConversations(companyId: number): Promise<Conversation[]> {
+    return db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.createdAt));
   }
 
-  async createConversation(title: string): Promise<Conversation> {
-    const [conversation] = await db.insert(conversations).values({ title }).returning();
+  async createConversation(companyId: number, title: string): Promise<Conversation> {
+    const [conversation] = await db.insert(conversations).values({ companyId, title }).returning();
     return conversation;
   }
 
-  async deleteConversation(id: number): Promise<void> {
-    await db.delete(messages).where(eq(messages.conversationId, id));
-    await db.delete(conversations).where(eq(conversations.id, id));
+  async deleteConversation(id: number, companyId: number): Promise<void> {
+    const [conv] = await db.select().from(conversations).where(and(eq(conversations.id, id), eq(conversations.companyId, companyId)));
+    if (conv) {
+      await db.delete(messages).where(eq(messages.conversationId, id));
+      await db.delete(conversations).where(eq(conversations.id, id));
+    }
   }
 
   async getMessagesByConversation(conversationId: number): Promise<Message[]> {
@@ -622,6 +693,7 @@ export class DatabaseStorage implements IStorage {
     return message;
   }
 
+  // ── Password Reset ────────────────────────────────────────────────────────
   async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
     await db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId));
     const [record] = await db.insert(passwordResetTokens).values({ userId, token, expiresAt }).returning();
@@ -641,6 +713,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(passwordResetTokens).where(lt(passwordResetTokens.expiresAt, new Date()));
   }
 
+  // ── Document Sequences ────────────────────────────────────────────────────
   async getNextDocumentSequence(docType: string, date: string): Promise<number> {
     const result = await pool.query(
       `INSERT INTO document_sequences (doc_type, date, sequence)
@@ -653,7 +726,11 @@ export class DatabaseStorage implements IStorage {
     return result.rows[0].sequence;
   }
 
-  async getAllUsers(): Promise<User[]> {
+  // ── Admin ─────────────────────────────────────────────────────────────────
+  async getAllUsers(companyId?: number): Promise<User[]> {
+    if (companyId !== undefined) {
+      return db.select().from(users).where(eq(users.companyId, companyId)).orderBy(asc(users.createdAt));
+    }
     return db.select().from(users).orderBy(asc(users.createdAt));
   }
 
@@ -671,12 +748,13 @@ export class DatabaseStorage implements IStorage {
     return parseInt(result.rows[0].count, 10);
   }
 
-  async createInviteToken(email: string, role: string, createdBy: number): Promise<InviteToken> {
+  // ── Invite Tokens ─────────────────────────────────────────────────────────
+  async createInviteToken(companyId: number, email: string, role: string, createdBy: number): Promise<InviteToken> {
     const crypto = await import("crypto");
     const token = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await db.delete(inviteTokens).where(and(eq(inviteTokens.email, email.toLowerCase()), eq(inviteTokens.used, false)));
-    const [invite] = await db.insert(inviteTokens).values({ email: email.toLowerCase(), role, token, expiresAt, createdBy }).returning();
+    const [invite] = await db.insert(inviteTokens).values({ companyId, email: email.toLowerCase(), role, token, expiresAt, createdBy }).returning();
     return invite;
   }
 
@@ -689,10 +767,11 @@ export class DatabaseStorage implements IStorage {
     await db.update(inviteTokens).set({ used: true }).where(eq(inviteTokens.token, token));
   }
 
-  async getActiveInvites(): Promise<InviteToken[]> {
-    return db.select().from(inviteTokens).where(and(eq(inviteTokens.used, false), gte(inviteTokens.expiresAt, new Date()))).orderBy(desc(inviteTokens.createdAt));
+  async getActiveInvites(companyId: number): Promise<InviteToken[]> {
+    return db.select().from(inviteTokens).where(and(eq(inviteTokens.companyId, companyId), eq(inviteTokens.used, false), gte(inviteTokens.expiresAt, new Date()))).orderBy(desc(inviteTokens.createdAt));
   }
 
+  // ── Audit Logs ────────────────────────────────────────────────────────────
   async createAuditLog(userId: number | null, userName: string | null, action: string, entityType: string, entityId?: number | null, entityLabel?: string | null): Promise<AuditLog> {
     const [log] = await db.insert(auditLogs).values({ userId, userName, action, entityType, entityId: entityId ?? null, entityLabel: entityLabel ?? null }).returning();
     return log;
@@ -702,13 +781,14 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(limit);
   }
 
+  // ── Estimates ─────────────────────────────────────────────────────────────
   async createEstimate(data: InsertEstimate): Promise<Estimate> {
     const [est] = await db.insert(estimates).values(data).returning();
     return est;
   }
 
-  async getEstimate(id: number): Promise<Estimate | undefined> {
-    const [est] = await db.select().from(estimates).where(eq(estimates.id, id));
+  async getEstimate(id: number, companyId: number): Promise<Estimate | undefined> {
+    const [est] = await db.select().from(estimates).where(and(eq(estimates.id, id), eq(estimates.companyId, companyId)));
     return est;
   }
 
@@ -717,22 +797,23 @@ export class DatabaseStorage implements IStorage {
     return est;
   }
 
-  async getAllEstimates(): Promise<Estimate[]> {
-    return db.select().from(estimates).orderBy(desc(estimates.createdAt));
+  async getAllEstimates(companyId: number): Promise<Estimate[]> {
+    return db.select().from(estimates).where(eq(estimates.companyId, companyId)).orderBy(desc(estimates.createdAt));
   }
 
-  async getEstimatesWithValidUntil(): Promise<Estimate[]> {
+  async getEstimatesWithValidUntil(companyId: number): Promise<Estimate[]> {
     return db.select().from(estimates)
-      .where(isNotNull(estimates.validUntil))
+      .where(and(eq(estimates.companyId, companyId), isNotNull(estimates.validUntil)))
       .orderBy(asc(estimates.validUntil));
   }
 
-  async expireOverdueEstimates(): Promise<number> {
+  async expireOverdueEstimates(companyId: number): Promise<number> {
     const now = new Date();
     const result = await db.update(estimates)
       .set({ status: "expired" })
       .where(
         and(
+          eq(estimates.companyId, companyId),
           lt(estimates.validUntil, now),
           inArray(estimates.status, ["draft", "sent"])
         )
@@ -741,16 +822,16 @@ export class DatabaseStorage implements IStorage {
     return result.length;
   }
 
-  async updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined> {
-    const [est] = await db.update(estimates).set(data).where(eq(estimates.id, id)).returning();
+  async updateEstimate(id: number, companyId: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined> {
+    const [est] = await db.update(estimates).set(data).where(and(eq(estimates.id, id), eq(estimates.companyId, companyId))).returning();
     return est;
   }
 
-  async deleteEstimate(id: number): Promise<void> {
-    await db.delete(estimates).where(eq(estimates.id, id));
+  async deleteEstimate(id: number, companyId: number): Promise<void> {
+    await db.delete(estimates).where(and(eq(estimates.id, id), eq(estimates.companyId, companyId)));
   }
 
-  async getCustomerDocumentCounts(): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]> {
+  async getCustomerDocumentCounts(companyId: number): Promise<{ customerId: number; estimates: number; proformas: number; invoices: number }[]> {
     const result = await pool.query(`
       SELECT
         customer_id AS "customerId",
@@ -760,18 +841,18 @@ export class DatabaseStorage implements IStorage {
       FROM (
         SELECT customer_id, COUNT(*) AS est_count, 0 AS proforma_count, 0 AS invoice_count
         FROM estimates
-        WHERE customer_id IS NOT NULL
+        WHERE customer_id IS NOT NULL AND company_id = $1
         GROUP BY customer_id
         UNION ALL
         SELECT customer_id, 0 AS est_count,
           COUNT(CASE WHEN type = 'proforma' THEN 1 END) AS proforma_count,
           COUNT(CASE WHEN type = 'invoice' THEN 1 END) AS invoice_count
         FROM quotes
-        WHERE customer_id IS NOT NULL
+        WHERE customer_id IS NOT NULL AND company_id = $1
         GROUP BY customer_id
       ) sub
       GROUP BY customer_id
-    `);
+    `, [companyId]);
     return result.rows.map((r: any) => ({
       customerId: Number(r.customerId),
       estimates: Number(r.estimates),
@@ -780,8 +861,9 @@ export class DatabaseStorage implements IStorage {
     }));
   }
 
-  async getAllPipelineStages(): Promise<PipelineStage[]> {
-    return db.select().from(pipelineStages).orderBy(asc(pipelineStages.sortOrder));
+  // ── Pipeline ──────────────────────────────────────────────────────────────
+  async getAllPipelineStages(companyId: number): Promise<PipelineStage[]> {
+    return db.select().from(pipelineStages).where(eq(pipelineStages.companyId, companyId)).orderBy(asc(pipelineStages.sortOrder));
   }
 
   async createPipelineStage(data: InsertPipelineStage): Promise<PipelineStage> {
@@ -789,17 +871,17 @@ export class DatabaseStorage implements IStorage {
     return stage;
   }
 
-  async updatePipelineStage(id: number, data: Partial<InsertPipelineStage>): Promise<PipelineStage | undefined> {
-    const [stage] = await db.update(pipelineStages).set(data).where(eq(pipelineStages.id, id)).returning();
+  async updatePipelineStage(id: number, companyId: number, data: Partial<InsertPipelineStage>): Promise<PipelineStage | undefined> {
+    const [stage] = await db.update(pipelineStages).set(data).where(and(eq(pipelineStages.id, id), eq(pipelineStages.companyId, companyId))).returning();
     return stage;
   }
 
-  async deletePipelineStage(id: number): Promise<void> {
-    await db.delete(pipelineStages).where(eq(pipelineStages.id, id));
+  async deletePipelineStage(id: number, companyId: number): Promise<void> {
+    await db.delete(pipelineStages).where(and(eq(pipelineStages.id, id), eq(pipelineStages.companyId, companyId)));
   }
 
-  async getAllPipelineDeals(): Promise<PipelineDeal[]> {
-    return db.select().from(pipelineDeals).orderBy(asc(pipelineDeals.sortOrder), desc(pipelineDeals.createdAt));
+  async getAllPipelineDeals(companyId: number): Promise<PipelineDeal[]> {
+    return db.select().from(pipelineDeals).where(eq(pipelineDeals.companyId, companyId)).orderBy(asc(pipelineDeals.sortOrder), desc(pipelineDeals.createdAt));
   }
 
   async createPipelineDeal(data: InsertPipelineDeal): Promise<PipelineDeal> {
@@ -807,37 +889,38 @@ export class DatabaseStorage implements IStorage {
     return deal;
   }
 
-  async getPipelineDeal(id: number): Promise<PipelineDeal | undefined> {
-    const [deal] = await db.select().from(pipelineDeals).where(eq(pipelineDeals.id, id));
+  async getPipelineDeal(id: number, companyId: number): Promise<PipelineDeal | undefined> {
+    const [deal] = await db.select().from(pipelineDeals).where(and(eq(pipelineDeals.id, id), eq(pipelineDeals.companyId, companyId)));
     return deal;
   }
 
-  async updatePipelineDeal(id: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined> {
-    const [deal] = await db.update(pipelineDeals).set(data).where(eq(pipelineDeals.id, id)).returning();
+  async updatePipelineDeal(id: number, companyId: number, data: Partial<InsertPipelineDeal>): Promise<PipelineDeal | undefined> {
+    const [deal] = await db.update(pipelineDeals).set(data).where(and(eq(pipelineDeals.id, id), eq(pipelineDeals.companyId, companyId))).returning();
     return deal;
   }
 
-  async deletePipelineDeal(id: number): Promise<void> {
-    await db.delete(pipelineDeals).where(eq(pipelineDeals.id, id));
+  async deletePipelineDeal(id: number, companyId: number): Promise<void> {
+    await db.delete(pipelineDeals).where(and(eq(pipelineDeals.id, id), eq(pipelineDeals.companyId, companyId)));
   }
 
-  // ── Email Templates ──────────────────────────────────────────────────────
-  async getAllEmailTemplates(): Promise<EmailTemplate[]> {
-    return db.select().from(emailTemplates).orderBy(asc(emailTemplates.templateType));
+  // ── Email Templates ───────────────────────────────────────────────────────
+  async getAllEmailTemplates(companyId: number): Promise<EmailTemplate[]> {
+    return db.select().from(emailTemplates).where(eq(emailTemplates.companyId, companyId)).orderBy(asc(emailTemplates.templateType));
   }
 
-  async getEmailTemplate(templateType: string): Promise<EmailTemplate | undefined> {
-    const [row] = await db.select().from(emailTemplates).where(eq(emailTemplates.templateType, templateType));
+  async getEmailTemplate(companyId: number, templateType: string): Promise<EmailTemplate | undefined> {
+    const [row] = await db.select().from(emailTemplates).where(and(eq(emailTemplates.companyId, companyId), eq(emailTemplates.templateType, templateType)));
     return row;
   }
 
   async upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate> {
-    const existing = await this.getEmailTemplate(data.templateType);
+    if (!data.companyId) throw new Error("companyId required for email template");
+    const existing = await this.getEmailTemplate(data.companyId, data.templateType);
     if (existing) {
       const [row] = await db
         .update(emailTemplates)
         .set({ subject: data.subject, body: data.body, updatedAt: new Date() })
-        .where(eq(emailTemplates.templateType, data.templateType))
+        .where(and(eq(emailTemplates.companyId, data.companyId), eq(emailTemplates.templateType, data.templateType)))
         .returning();
       return row;
     }
@@ -845,17 +928,19 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
-  async seedEmailTemplates(): Promise<void> {
-    const existing = await this.getAllEmailTemplates();
+  async seedEmailTemplates(companyId: number): Promise<void> {
+    const existing = await this.getAllEmailTemplates(companyId);
     if (existing.length > 0) return;
 
     const defaults: InsertEmailTemplate[] = [
       {
+        companyId,
         templateType: "document_send",
         subject: "Your [DocumentType] from [CompanyName]",
         body: "Dear [ClientName],\n\nThank you for your interest in our company, products, and services. Please find your [DocumentType] ([DocumentNumber]) attached to this email.\n\nIf you have any further questions, please do not hesitate to contact us.\n\nBest Regards,\n[SenderName]",
       },
       {
+        companyId,
         templateType: "payment_reminder",
         subject: "Reminder: Pending [DocumentType] - [DocumentNumber]",
         body: "Dear [ClientName],\n\nThis is a gentle reminder regarding your pending [DocumentType] ([DocumentNumber]) for the amount of [TotalAmount]. Please find the document attached for your reference.\n\nIf you have already processed the payment or have any questions, please let us know.\n\nBest Regards,\n[SenderName]",
@@ -863,7 +948,7 @@ export class DatabaseStorage implements IStorage {
     ];
 
     for (const tpl of defaults) {
-      await db.insert(emailTemplates).values(tpl);
+      await db.insert(emailTemplates).values(tpl).onConflictDoNothing();
     }
   }
 }

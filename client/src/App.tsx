@@ -1,4 +1,4 @@
-import { Switch, Route, useParams } from "wouter";
+import { Switch, Route, useParams, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -28,6 +28,67 @@ import EstimateDetailPage from "@/pages/estimate-detail";
 import PublicEstimatePage from "@/pages/public-estimate";
 import PipelinePage from "@/pages/pipeline";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CheckCircle, XCircle, Loader2 } from "lucide-react";
+
+function VerifyEmailPage() {
+  const { token } = useParams<{ token: string }>();
+  const [, setLocation] = useLocation();
+  const { data, isLoading, error } = useQuery<{ ok: boolean; email: string }>({
+    queryKey: ["/api/auth/verify-email", token],
+    queryFn: async () => {
+      const res = await fetch(`/api/auth/verify-email/${token}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Verification failed");
+      }
+      return res.json();
+    },
+    retry: false,
+  });
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-md text-center space-y-4">
+        {isLoading && (
+          <>
+            <Loader2 className="w-12 h-12 animate-spin text-primary mx-auto" />
+            <p className="text-lg font-semibold">Verifying your email...</p>
+          </>
+        )}
+        {!isLoading && data?.ok && (
+          <>
+            <CheckCircle className="w-14 h-14 text-green-500 mx-auto" />
+            <h2 className="text-2xl font-bold">Email Verified!</h2>
+            <p className="text-muted-foreground">Your account has been activated. You can now sign in.</p>
+            <button
+              onClick={() => setLocation("/")}
+              className="mt-4 inline-block px-6 py-2 rounded-lg bg-primary text-white font-semibold hover:opacity-90 transition-opacity"
+              data-testid="button-go-to-login"
+            >
+              Go to Sign In
+            </button>
+          </>
+        )}
+        {!isLoading && (error || !data) && (
+          <>
+            <XCircle className="w-14 h-14 text-destructive mx-auto" />
+            <h2 className="text-2xl font-bold">Verification Failed</h2>
+            <p className="text-muted-foreground">
+              {error instanceof Error ? error.message : "This link may be invalid or already used."}
+            </p>
+            <button
+              onClick={() => setLocation("/")}
+              className="mt-4 inline-block px-6 py-2 rounded-lg border font-semibold hover:bg-muted transition-colors"
+              data-testid="button-back-home"
+            >
+              Back to Sign In
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function AppRouter() {
   return (
@@ -150,6 +211,7 @@ function App() {
           <Route path="/quote/:publicId" component={PublicQuote} />
           <Route path="/estimate/:publicId" component={PublicEstimatePage} />
           <Route path="/invite/:token" component={InviteRegisterPage} />
+          <Route path="/verify-email/:token" component={VerifyEmailPage} />
           <Route>
             <AuthGate />
           </Route>
