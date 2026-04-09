@@ -214,20 +214,21 @@ export async function registerRoutes(
         return res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
       }
 
-      // Try to send verification email via platform SMTP
+      // Try to send verification email via system SMTP
       const baseUrl = `${req.protocol}://${req.get("host")}`;
       const verifyUrl = `${baseUrl}/verify-email/${verificationToken}`;
 
+      const hasSystemSmtp = !!(process.env.SYSTEM_SMTP_HOST && process.env.SYSTEM_SMTP_USER && process.env.SYSTEM_SMTP_PASS);
+
+      if (!hasSystemSmtp) {
+        // No system SMTP configured — auto-verify
+        await storage.setUserVerified(user.id);
+        req.session.userId = user.id;
+        return res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
+      }
+
       try {
-        const smtpOwner = await storage.getFirstOwnerWithSmtp();
-        if (smtpOwner) {
-          await sendVerificationEmail(smtpOwner, email.toLowerCase(), verifyUrl);
-        } else {
-          // No SMTP configured — auto-verify
-          await storage.setUserVerified(user.id);
-          req.session.userId = user.id;
-          return res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
-        }
+        await sendVerificationEmail(email.toLowerCase(), verifyUrl);
       } catch (emailErr) {
         console.error("[register] Failed to send verification email:", emailErr);
         // Auto-verify on email failure so registration isn't stuck

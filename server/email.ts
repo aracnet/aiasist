@@ -74,13 +74,34 @@ function buildFrom(smtpFrom: string | null | undefined, smtpUser: string) {
   return smtpUser;
 }
 
+function buildSystemTransporter() {
+  const host = process.env.SYSTEM_SMTP_HOST;
+  const port = parseInt(process.env.SYSTEM_SMTP_PORT || "465");
+  const user = process.env.SYSTEM_SMTP_USER;
+  const pass = process.env.SYSTEM_SMTP_PASS;
+  if (!host || !user || !pass) return null;
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 30000,
+    tls: { rejectUnauthorized: false },
+  });
+}
+
 export async function sendVerificationEmail(
-  smtpUser: Pick<User, "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom">,
   toEmail: string,
   verifyUrl: string,
 ): Promise<void> {
-  const transporter = buildTransporter(smtpUser);
-  const from = buildFrom(smtpUser.smtpFrom, smtpUser.smtpUser!);
+  const transporter = buildSystemTransporter();
+  if (!transporter) {
+    console.warn("[email] System SMTP not configured — skipping verification email");
+    return;
+  }
+  const from = process.env.SYSTEM_SMTP_USER!;
   const html = buildEmailHtml(
     `<p>Welcome!</p><p>Please verify your email address to activate your account by clicking the button below:</p>
     <p style="text-align:center;margin:32px 0;"><a href="${verifyUrl}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:12px 28px;border-radius:6px;font-weight:600;font-size:15px;">Verify Email</a></p>
@@ -89,7 +110,6 @@ export async function sendVerificationEmail(
   );
   await transporter.sendMail({
     from,
-    replyTo: from,
     to: toEmail,
     subject: "Please verify your email address",
     html,
