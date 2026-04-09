@@ -44,3 +44,10 @@ integrations = ["javascript_gemini:1.0.0", "javascript_database:1.0.0", "javascr
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+SYSTEM_SMTP_HOST = "smtp.hostinger.com"
+SYSTEM_SMTP_PORT = "465"
+SYSTEM_SMTP_USER = "systemcrm@idigitalautomation.com"
