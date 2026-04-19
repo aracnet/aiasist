@@ -181,6 +181,7 @@ export interface IStorage {
   getAllEmailTemplates(companyId: number): Promise<EmailTemplate[]>;
   getEmailTemplate(companyId: number, templateType: string): Promise<EmailTemplate | undefined>;
   upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
+  getEmailTemplateDefaults(): Record<string, { subject: string; body: string }>;
   seedEmailTemplates(companyId: number): Promise<void>;
   seedCompanyDefaults(companyId: number): Promise<void>;
 
@@ -958,24 +959,30 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
+  getEmailTemplateDefaults(): Record<string, { subject: string; body: string }> {
+    return {
+      document_send: {
+        subject: "Your [DocumentType] from [CompanyName]",
+        body: "Dear [ClientName],\n\nThank you for your interest in our company, products, and services. Please find your [DocumentType] ([DocumentNumber]) attached to this email.\n\nIf you have any further questions, please do not hesitate to contact us.\n\nBest Regards,\n[SenderName]",
+      },
+      payment_reminder: {
+        subject: "Reminder: Pending [DocumentType] - [DocumentNumber]",
+        body: "Dear [ClientName],\n\nThis is a gentle reminder regarding your pending [DocumentType] ([DocumentNumber]) for the amount of [TotalAmount]. Please find the document attached for your reference.\n\nIf you have already processed the payment or have any questions, please let us know.\n\nBest Regards,\n[SenderName]",
+      },
+    };
+  }
+
   async seedEmailTemplates(companyId: number): Promise<void> {
     const existing = await this.getAllEmailTemplates(companyId);
     if (existing.length > 0) return;
 
-    const defaults: InsertEmailTemplate[] = [
-      {
-        companyId,
-        templateType: "document_send",
-        subject: "Your [DocumentType] from [CompanyName]",
-        body: "Dear [ClientName],\n\nThank you for your interest in our company, products, and services. Please find your [DocumentType] ([DocumentNumber]) attached to this email.\n\nIf you have any further questions, please do not hesitate to contact us.\n\nBest Regards,\n[SenderName]",
-      },
-      {
-        companyId,
-        templateType: "payment_reminder",
-        subject: "Reminder: Pending [DocumentType] - [DocumentNumber]",
-        body: "Dear [ClientName],\n\nThis is a gentle reminder regarding your pending [DocumentType] ([DocumentNumber]) for the amount of [TotalAmount]. Please find the document attached for your reference.\n\nIf you have already processed the payment or have any questions, please let us know.\n\nBest Regards,\n[SenderName]",
-      },
-    ];
+    const defaultsMap = this.getEmailTemplateDefaults();
+    const defaults: InsertEmailTemplate[] = Object.entries(defaultsMap).map(([templateType, { subject, body }]) => ({
+      companyId,
+      templateType,
+      subject,
+      body,
+    }));
 
     for (const tpl of defaults) {
       await db.insert(emailTemplates).values(tpl).onConflictDoNothing();

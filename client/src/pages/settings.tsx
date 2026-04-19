@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown, RefreshCw, AlertTriangle, Landmark, Star } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown, RefreshCw, AlertTriangle, Landmark, Star, RotateCcw } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage, BankAccount } from "@shared/schema";
@@ -475,6 +475,7 @@ export default function Settings() {
   const [selectedTemplateType, setSelectedTemplateType] = useState("document_send");
   const [tplSubject, setTplSubject] = useState("");
   const [tplBody, setTplBody] = useState("");
+  const [isResettingTemplate, setIsResettingTemplate] = useState(false);
 
   const [taxTypes, setTaxTypes] = useState<string[]>([]);
   const [defaultCurrency, setDefaultCurrency] = useState("TRY");
@@ -547,6 +548,24 @@ export default function Settings() {
     },
     onError: (err: any) => toast({ title: "Failed to load templates", description: err.message, variant: "destructive" }),
   });
+
+  const handleResetToDefault = async () => {
+    setIsResettingTemplate(true);
+    try {
+      const res = await apiRequest("GET", "/api/email-templates/defaults");
+      const defaults: Record<string, { subject: string; body: string }> = await res.json();
+      const def = defaults[selectedTemplateType];
+      if (def) {
+        setTplSubject(def.subject);
+        setTplBody(def.body);
+        toast({ title: "Template reset to default", description: "Review the content and save when ready." });
+      }
+    } catch (err: any) {
+      toast({ title: "Failed to load defaults", description: err.message, variant: "destructive" });
+    } finally {
+      setIsResettingTemplate(false);
+    }
+  };
 
   useEffect(() => {
     if (settings) {
@@ -1170,7 +1189,16 @@ export default function Settings() {
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex justify-between items-center">
+                <Button
+                  variant="outline"
+                  onClick={handleResetToDefault}
+                  disabled={isResettingTemplate}
+                  data-testid="button-reset-template"
+                >
+                  <RotateCcw className="w-4 h-4 mr-1" />
+                  {isResettingTemplate ? "Resetting..." : "Reset to default"}
+                </Button>
                 <Button
                   onClick={() => saveTemplateMutation.mutate()}
                   disabled={!tplSubject.trim() || !tplBody.trim() || saveTemplateMutation.isPending}

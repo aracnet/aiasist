@@ -1742,6 +1742,15 @@ export async function registerRoutes(
 
   // ── Email Templates ───────────────────────────────────────────────────────
 
+  app.get("/api/email-templates/defaults", (req, res) => {
+    try {
+      const defaults = storage.getEmailTemplateDefaults();
+      res.json(defaults);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch email template defaults" });
+    }
+  });
+
   app.get("/api/email-templates", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
