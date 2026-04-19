@@ -469,7 +469,48 @@ export async function registerRoutes(
         defaultCurrency: "TRY",
         productTags: [],
         customerTags: [],
+        autoRefreshRates: false,
+        autoRefreshRatesInterval: 24,
       });
+
+      // Background auto-refresh: if enabled and rates are stale, re-fetch silently
+      if (settings?.autoRefreshRates) {
+        const clampedInterval = Math.min(720, Math.max(1, settings.autoRefreshRatesInterval ?? 24));
+        const intervalMs = clampedInterval * 60 * 60 * 1000;
+        const lastUpdated = settings.exchangeRatesUpdatedAt ? new Date(settings.exchangeRatesUpdatedAt).getTime() : 0;
+        const isStale = Date.now() - lastUpdated > intervalMs;
+        if (isStale) {
+          (async () => {
+            try {
+              const baseCurrency = settings.defaultCurrency || "TRY";
+              const supported = ["USD", "EUR", "GBP", "AED", "SAR", "CHF", "JPY"].filter(c => c !== baseCurrency);
+              const apiUrl = `https://open.er-api.com/v6/latest/${baseCurrency}`;
+              const apiRes = await fetch(apiUrl);
+              if (!apiRes.ok) return;
+              const data = await apiRes.json() as { result: string; rates: Record<string, number> };
+              if (data.result !== "success" || !data.rates) return;
+              const rates: Record<string, number> = { ...settings.exchangeRates };
+              for (const cur of supported) {
+                const raw = data.rates[cur];
+                if (raw && raw > 0) rates[cur] = Math.round((1 / raw) * 10000) / 10000;
+              }
+              await storage.upsertAppSettings(cid, {
+                taxTypes: settings.taxTypes,
+                defaultCurrency: settings.defaultCurrency,
+                customerTags: settings.customerTags,
+                productTags: settings.productTags,
+                priceDecimals: settings.priceDecimals,
+                exchangeRates: rates,
+                autoRefreshRates: settings.autoRefreshRates,
+                autoRefreshRatesInterval: settings.autoRefreshRatesInterval,
+              }, new Date());
+              console.log(`[auto-refresh] Exchange rates updated for company ${cid}`);
+            } catch (err) {
+              console.error("[auto-refresh] Failed to update exchange rates:", err);
+            }
+          })();
+        }
+      }
     } catch (error) {
       console.error("Error fetching settings:", error);
       res.status(500).json({ error: "Failed to fetch settings" });
@@ -488,7 +529,13 @@ export async function registerRoutes(
         const d = new Date(req.body.exchangeRatesUpdatedAt);
         if (!isNaN(d.getTime())) exchangeRatesUpdatedAt = d;
       }
-      const settings = await storage.upsertAppSettings(cid, parsed.data, exchangeRatesUpdatedAt);
+      const sanitizedData = {
+        ...parsed.data,
+        autoRefreshRatesInterval: parsed.data.autoRefreshRatesInterval !== undefined
+          ? Math.min(720, Math.max(1, parsed.data.autoRefreshRatesInterval))
+          : undefined,
+      };
+      const settings = await storage.upsertAppSettings(cid, sanitizedData, exchangeRatesUpdatedAt);
       res.json(settings);
     } catch (error) {
       console.error("Error saving settings:", error);

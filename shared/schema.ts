@@ -37,6 +37,8 @@ export const appSettings = pgTable("app_settings", {
   priceDecimals: integer("price_decimals").default(2).notNull(),
   exchangeRates: jsonb("exchange_rates").$type<Record<string, number>>().default({}).notNull(),
   exchangeRatesUpdatedAt: timestamp("exchange_rates_updated_at"),
+  autoRefreshRates: boolean("auto_refresh_rates").default(false).notNull(),
+  autoRefreshRatesInterval: integer("auto_refresh_rates_interval").default(24).notNull(),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

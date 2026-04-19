@@ -488,6 +488,8 @@ export default function Settings() {
 
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [isFetchingRates, setIsFetchingRates] = useState(false);
+  const [autoRefreshRates, setAutoRefreshRates] = useState(false);
+  const [autoRefreshRatesInterval, setAutoRefreshRatesInterval] = useState(24);
 
   const [companyName, setCompanyName] = useState("");
   const [address, setAddress] = useState("");
@@ -560,6 +562,8 @@ export default function Settings() {
       if ((settings as any).exchangeRatesUpdatedAt) {
         setFetchedAt(new Date((settings as any).exchangeRatesUpdatedAt).toISOString());
       }
+      setAutoRefreshRates((settings as any).autoRefreshRates ?? false);
+      setAutoRefreshRatesInterval((settings as any).autoRefreshRatesInterval ?? 24);
     }
   }, [settings]);
 
@@ -593,6 +597,8 @@ export default function Settings() {
         priceDecimals,
         exchangeRates: numericRates,
         exchangeRatesUpdatedAt: fetchedAt || undefined,
+        autoRefreshRates,
+        autoRefreshRatesInterval,
       });
     },
     onSuccess: () => {
@@ -1034,6 +1040,33 @@ export default function Settings() {
                 <p className="text-xs text-muted-foreground" data-testid="text-fetched-at">
                   Last fetched: {new Date(fetchedAt).toLocaleString()}
                 </p>
+              )}
+              <div className="flex items-center justify-between rounded-md border px-3 py-2.5">
+                <div>
+                  <p className="text-sm font-medium">Auto-refresh rates</p>
+                  <p className="text-xs text-muted-foreground">Automatically re-fetch rates in the background when they are stale</p>
+                </div>
+                <Switch
+                  checked={autoRefreshRates}
+                  onCheckedChange={setAutoRefreshRates}
+                  data-testid="switch-auto-refresh-rates"
+                />
+              </div>
+              {autoRefreshRates && (
+                <div className="flex items-center gap-3 rounded-md border px-3 py-2.5">
+                  <p className="text-sm font-medium shrink-0">Refresh if older than</p>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="720"
+                    step="1"
+                    value={autoRefreshRatesInterval}
+                    onChange={e => setAutoRefreshRatesInterval(Math.min(720, Math.max(1, parseInt(e.target.value) || 1)))}
+                    className="h-8 w-20 text-sm"
+                    data-testid="input-auto-refresh-interval"
+                  />
+                  <p className="text-sm text-muted-foreground shrink-0">hours</p>
+                </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {["USD", "EUR", "GBP", "AED", "SAR", "CHF", "JPY"].filter(c => c !== defaultCurrency).map(cur => (
