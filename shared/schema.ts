@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real, primaryKey, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, varchar, timestamp, numeric, jsonb, boolean, real, primaryKey, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -129,6 +129,7 @@ export const bankAccounts = pgTable("bank_accounts", {
   accountNumber: varchar("account_number", { length: 30 }),
   currency: varchar("currency", { length: 3 }).default("TRY").notNull(),
   isDefault: boolean("is_default").default(false).notNull(),
+  currentBalance: numeric("current_balance", { precision: 14, scale: 4 }).default("0").notNull(),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -510,3 +511,27 @@ export const insertEmailTemplateSchema = createInsertSchema(emailTemplates).omit
 });
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
 export type InsertEmailTemplate = z.infer<typeof insertEmailTemplateSchema>;
+
+// ── Transactions ──────────────────────────────────────────────────────────────
+export const transactions = pgTable("transactions", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  customerId: integer("customer_id").notNull().references(() => customers.id, { onDelete: "restrict" }),
+  date: timestamp("date").notNull(),
+  type: varchar("type", { length: 30 }).notNull(),
+  amount: numeric("amount", { precision: 14, scale: 4 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  documentId: integer("document_id").references(() => quotes.id, { onDelete: "set null" }),
+  bankAccountId: integer("bank_account_id").references(() => bankAccounts.id, { onDelete: "set null" }),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (t) => [
+  uniqueIndex("transactions_invoice_issued_unique")
+    .on(t.companyId, t.documentId)
+    .where(sql`${t.type} = 'INVOICE_ISSUED' AND ${t.documentId} IS NOT NULL`),
+  check("transactions_type_check", sql`${t.type} IN ('INVOICE_ISSUED', 'PAYMENT_RECEIVED', 'REFUND_ISSUED')`),
+]);
+
+export const insertTransactionSchema = createInsertSchema(transactions).omit({ id: true, createdAt: true });
+export type Transaction = typeof transactions.$inferSelect;
+export type InsertTransaction = z.infer<typeof insertTransactionSchema>;

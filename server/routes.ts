@@ -920,6 +920,25 @@ export async function registerRoutes(
       const quote = await storage.updateQuote(id, cid, updateData);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
+      // Auto-insert INVOICE_ISSUED transaction when an invoice is sent or approved
+      if (
+        quote.type === "invoice" &&
+        (status === "sent" || status === "approved") &&
+        quote.customerId
+      ) {
+        await storage.createTransactionIdempotent({
+          companyId: cid,
+          customerId: quote.customerId,
+          date: new Date(),
+          type: "INVOICE_ISSUED",
+          amount: String(quote.total),
+          currency: quote.currency ?? "TRY",
+          documentId: quote.id,
+          bankAccountId: quote.bankAccountId ?? null,
+          notes: `Invoice ${quote.docNumber ?? quote.publicId} issued`,
+        });
+      }
+
       res.json(quote);
     } catch (error) {
       console.error("Error updating quote:", error);
@@ -1072,6 +1091,22 @@ export async function registerRoutes(
 
       const quoteCid = quote.companyId ?? 1;
       const updated = await storage.updateQuote(quote.id, quoteCid, updateData);
+
+      // Auto-insert INVOICE_ISSUED transaction when a public-facing invoice approval occurs
+      if (updated && updated.type === "invoice" && updated.customerId) {
+        await storage.createTransactionIdempotent({
+          companyId: quoteCid,
+          customerId: updated.customerId,
+          date: new Date(),
+          type: "INVOICE_ISSUED",
+          amount: String(updated.total),
+          currency: updated.currency ?? "TRY",
+          documentId: updated.id,
+          bankAccountId: updated.bankAccountId ?? null,
+          notes: `Invoice ${updated.docNumber ?? updated.publicId} issued`,
+        });
+      }
+
       res.json(updated);
     } catch (error) {
       console.error("Error approving quote:", error);
@@ -2069,6 +2104,121 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error fetching stats:", error);
       res.status(500).json({ error: "Failed to fetch dashboard stats" });
+    }
+  });
+
+  // ── Transactions ──────────────────────────────────────────────────────────
+
+  app.get("/api/transactions", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+    try {
+      const user = (req as any).currentUser;
+      if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
+      const cid: number = user.companyId;
+      const rawLimit = parseInt(String(req.query.limit ?? "50"), 10);
+      const offset = parseInt(String(req.query.offset ?? "0"), 10);
+      if (isNaN(rawLimit) || rawLimit < 1) return res.status(400).json({ error: "Invalid limit parameter" });
+      if (isNaN(offset) || offset < 0) return res.status(400).json({ error: "Invalid offset parameter" });
+      const limit = Math.min(rawLimit, 200);
+      const txs = await storage.getTransactionsByCompany(cid, limit, offset);
+      res.json(txs);
+    } catch (error) {
+      console.error("Error fetching transactions:", error);
+      res.status(500).json({ error: "Failed to fetch transactions" });
+    }
+  });
+
+  app.get("/api/customers/:id/transactions", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+    try {
+      const user = (req as any).currentUser;
+      if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
+      const cid: number = user.companyId;
+      const customerId = parseInt(req.params.id, 10);
+      if (isNaN(customerId) || customerId < 1) return res.status(400).json({ error: "Invalid customer id" });
+      const txs = await storage.getTransactionsByCustomer(customerId, cid);
+      res.json(txs);
+    } catch (error) {
+      console.error("Error fetching customer transactions:", error);
+      res.status(500).json({ error: "Failed to fetch customer transactions" });
+    }
+  });
+
+  const paymentBodySchema = z.object({
+    customerId: z.number(),
+    amount: z.number().positive(),
+    currency: z.string().length(3),
+    bankAccountId: z.number(),
+    documentId: z.number().optional(),
+    notes: z.string().optional(),
+    date: z.string().optional().refine(v => !v || !isNaN(new Date(v).getTime()), { message: "Invalid date" }),
+  });
+
+  app.post("/api/transactions/payment", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+    try {
+      const user = (req as any).currentUser;
+      if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
+      const cid: number = user.companyId;
+      const parsed = paymentBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid payment data", details: parsed.error.flatten() });
+      }
+      const { customerId, amount, currency, bankAccountId, documentId, notes, date } = parsed.data;
+      const tx = await storage.processPayment({
+        companyId: cid,
+        customerId,
+        amount,
+        currency,
+        bankAccountId,
+        documentId,
+        notes,
+        date: date ? new Date(date) : undefined,
+      });
+      res.status(201).json(tx);
+    } catch (error: any) {
+      console.error("Error processing payment:", error);
+      if (error.message?.includes("not found for company")) {
+        return res.status(403).json({ error: error.message });
+      }
+      res.status(500).json({ error: "Failed to process payment" });
+    }
+  });
+
+  const refundBodySchema = z.object({
+    customerId: z.number(),
+    amount: z.number().positive(),
+    currency: z.string().length(3),
+    bankAccountId: z.number(),
+    documentId: z.number().optional(),
+    notes: z.string().optional(),
+    date: z.string().optional().refine(v => !v || !isNaN(new Date(v).getTime()), { message: "Invalid date" }),
+  });
+
+  app.post("/api/transactions/refund", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+    try {
+      const user = (req as any).currentUser;
+      if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
+      const cid: number = user.companyId;
+      const parsed = refundBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid refund data", details: parsed.error.flatten() });
+      }
+      const { customerId, amount, currency, bankAccountId, documentId, notes, date } = parsed.data;
+      const tx = await storage.processRefund({
+        companyId: cid,
+        customerId,
+        amount,
+        currency,
+        bankAccountId,
+        documentId,
+        notes,
+        date: date ? new Date(date) : undefined,
+      });
+      res.status(201).json(tx);
+    } catch (error: any) {
+      console.error("Error processing refund:", error);
+      if (error.message?.includes("not found for company")) {
+        return res.status(403).json({ error: error.message });
+      }
+      res.status(500).json({ error: "Failed to process refund" });
     }
   });
 

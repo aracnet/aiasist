@@ -1,5 +1,5 @@
 import { db, pool } from "./db";
-import { companies, quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals, emailTemplates } from "@shared/schema";
+import { companies, quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals, emailTemplates, transactions } from "@shared/schema";
 import type {
   Company, InsertCompany,
   Quote, InsertQuote, QuoteView, InsertQuoteView,
@@ -19,8 +19,9 @@ import type {
   Estimate, InsertEstimate,
   PipelineStage, InsertPipelineStage, PipelineDeal, InsertPipelineDeal,
   EmailTemplate, InsertEmailTemplate,
+  Transaction, InsertTransaction,
 } from "@shared/schema";
-import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray, isNotNull } from "drizzle-orm";
+import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray, isNotNull, sql as sqlExpr } from "drizzle-orm";
 
 export interface IStorage {
   // Companies
@@ -182,6 +183,33 @@ export interface IStorage {
   upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
   seedEmailTemplates(companyId: number): Promise<void>;
   seedCompanyDefaults(companyId: number): Promise<void>;
+
+  // Transactions
+  createTransaction(data: InsertTransaction): Promise<Transaction>;
+  createTransactionIdempotent(data: InsertTransaction): Promise<Transaction | null>;
+  getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]>;
+  getTransactionsByCompany(companyId: number, limit?: number, offset?: number): Promise<Transaction[]>;
+  getTransactionsByDocument(documentId: number, companyId: number): Promise<Transaction[]>;
+  processPayment(params: {
+    companyId: number;
+    customerId: number;
+    amount: number;
+    currency: string;
+    bankAccountId: number;
+    documentId?: number;
+    notes?: string;
+    date?: Date;
+  }): Promise<Transaction>;
+  processRefund(params: {
+    companyId: number;
+    customerId: number;
+    amount: number;
+    currency: string;
+    bankAccountId: number;
+    documentId?: number;
+    notes?: string;
+    date?: Date;
+  }): Promise<Transaction>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -987,6 +1015,156 @@ export class DatabaseStorage implements IStorage {
         await db.insert(noteTags).values(tag).onConflictDoNothing();
       }
     }
+  }
+
+  // ── Transactions ──────────────────────────────────────────────────────────
+  async createTransaction(data: InsertTransaction): Promise<Transaction> {
+    const [tx] = await db.insert(transactions).values(data).returning();
+    return tx;
+  }
+
+  async createTransactionIdempotent(data: InsertTransaction): Promise<Transaction | null> {
+    const [tx] = await db.insert(transactions).values(data).onConflictDoNothing().returning();
+    return tx ?? null;
+  }
+
+  async getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]> {
+    return db.select().from(transactions)
+      .where(and(eq(transactions.customerId, customerId), eq(transactions.companyId, companyId)))
+      .orderBy(desc(transactions.date));
+  }
+
+  async getTransactionsByCompany(companyId: number, limit = 50, offset = 0): Promise<Transaction[]> {
+    return db.select().from(transactions)
+      .where(eq(transactions.companyId, companyId))
+      .orderBy(desc(transactions.date))
+      .limit(limit)
+      .offset(offset);
+  }
+
+  async getTransactionsByDocument(documentId: number, companyId: number): Promise<Transaction[]> {
+    return db.select().from(transactions)
+      .where(and(eq(transactions.documentId, documentId), eq(transactions.companyId, companyId)))
+      .orderBy(desc(transactions.date));
+  }
+
+  async processPayment(params: {
+    companyId: number;
+    customerId: number;
+    amount: number;
+    currency: string;
+    bankAccountId: number;
+    documentId?: number;
+    notes?: string;
+    date?: Date;
+  }): Promise<Transaction> {
+    const { companyId, customerId, amount, currency, bankAccountId, documentId, notes, date } = params;
+    return await db.transaction(async (trx) => {
+      // Verify bank account exists and belongs to this company before any mutations
+      const [account] = await trx.select().from(bankAccounts)
+        .where(and(eq(bankAccounts.id, bankAccountId), eq(bankAccounts.companyId, companyId)));
+      if (!account) throw new Error(`Bank account ${bankAccountId} not found for company ${companyId}`);
+
+      // Verify customer belongs to this company
+      const [customer] = await trx.select().from(customers)
+        .where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+      if (!customer) throw new Error(`Customer ${customerId} not found for company ${companyId}`);
+
+      // Verify document belongs to this company when provided
+      if (documentId) {
+        const [doc] = await trx.select().from(quotes)
+          .where(and(eq(quotes.id, documentId), eq(quotes.companyId, companyId)));
+        if (!doc) throw new Error(`Document ${documentId} not found for company ${companyId}`);
+      }
+
+      const [tx] = await trx.insert(transactions).values({
+        companyId,
+        customerId,
+        date: date ?? new Date(),
+        type: "PAYMENT_RECEIVED",
+        amount: amount.toFixed(4),
+        currency,
+        bankAccountId,
+        documentId: documentId ?? null,
+        notes: notes ?? null,
+      }).returning();
+
+      const updated = await trx.update(bankAccounts)
+        .set({ currentBalance: sqlExpr`current_balance + ${amount.toFixed(4)}` })
+        .where(and(eq(bankAccounts.id, bankAccountId), eq(bankAccounts.companyId, companyId)))
+        .returning();
+      if (updated.length === 0) throw new Error("Failed to update bank account balance");
+
+      if (documentId) {
+        const payments = await trx.select().from(transactions)
+          .where(and(
+            eq(transactions.documentId, documentId),
+            eq(transactions.type, "PAYMENT_RECEIVED"),
+            eq(transactions.companyId, companyId),
+          ));
+        const totalPaid = payments.reduce((sum, t) => sum + Number(t.amount), 0);
+        const [doc] = await trx.select().from(quotes)
+          .where(and(eq(quotes.id, documentId), eq(quotes.companyId, companyId)));
+        if (doc) {
+          const newStatus = totalPaid >= Number(doc.total) ? "paid" : "partial";
+          await trx.update(quotes).set({ paymentStatus: newStatus })
+            .where(and(eq(quotes.id, documentId), eq(quotes.companyId, companyId)));
+        }
+      }
+
+      return tx;
+    });
+  }
+
+  async processRefund(params: {
+    companyId: number;
+    customerId: number;
+    amount: number;
+    currency: string;
+    bankAccountId: number;
+    documentId?: number;
+    notes?: string;
+    date?: Date;
+  }): Promise<Transaction> {
+    const { companyId, customerId, amount, currency, bankAccountId, documentId, notes, date } = params;
+    return await db.transaction(async (trx) => {
+      // Verify bank account exists and belongs to this company before any mutations
+      const [account] = await trx.select().from(bankAccounts)
+        .where(and(eq(bankAccounts.id, bankAccountId), eq(bankAccounts.companyId, companyId)));
+      if (!account) throw new Error(`Bank account ${bankAccountId} not found for company ${companyId}`);
+
+      // Verify customer belongs to this company
+      const [customer] = await trx.select().from(customers)
+        .where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+      if (!customer) throw new Error(`Customer ${customerId} not found for company ${companyId}`);
+
+      // Verify document belongs to this company when provided
+      if (documentId) {
+        const [doc] = await trx.select().from(quotes)
+          .where(and(eq(quotes.id, documentId), eq(quotes.companyId, companyId)));
+        if (!doc) throw new Error(`Document ${documentId} not found for company ${companyId}`);
+      }
+
+      const [tx] = await trx.insert(transactions).values({
+        companyId,
+        customerId,
+        date: date ?? new Date(),
+        type: "REFUND_ISSUED",
+        amount: amount.toFixed(4),
+        currency,
+        bankAccountId,
+        documentId: documentId ?? null,
+        notes: notes ?? null,
+      }).returning();
+
+      const updated = await trx.update(bankAccounts)
+        .set({ currentBalance: sqlExpr`current_balance - ${amount.toFixed(4)}` })
+        .where(and(eq(bankAccounts.id, bankAccountId), eq(bankAccounts.companyId, companyId)))
+        .returning();
+      if (updated.length === 0) throw new Error("Failed to update bank account balance");
+
+      return tx;
+    });
   }
 }
 
