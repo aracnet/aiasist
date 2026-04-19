@@ -188,6 +188,7 @@ export interface IStorage {
   // Transactions
   createTransaction(data: InsertTransaction): Promise<Transaction>;
   createTransactionIdempotent(data: InsertTransaction): Promise<Transaction | null>;
+  deleteInvoiceIssuedTransaction(documentId: number, companyId: number): Promise<void>;
   getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]>;
   getTransactionsByCompany(companyId: number, limit?: number, offset?: number): Promise<Transaction[]>;
   getTransactionsByDocument(documentId: number, companyId: number): Promise<Transaction[]>;
@@ -1034,6 +1035,16 @@ export class DatabaseStorage implements IStorage {
   async createTransactionIdempotent(data: InsertTransaction): Promise<Transaction | null> {
     const [tx] = await db.insert(transactions).values(data).onConflictDoNothing().returning();
     return tx ?? null;
+  }
+
+  async deleteInvoiceIssuedTransaction(documentId: number, companyId: number): Promise<void> {
+    await db.delete(transactions).where(
+      and(
+        eq(transactions.documentId, documentId),
+        eq(transactions.companyId, companyId),
+        eq(transactions.type, "INVOICE_ISSUED")
+      )
+    );
   }
 
   async getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]> {

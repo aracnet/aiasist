@@ -1004,6 +1004,7 @@ export async function registerRoutes(
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const toDelete = await storage.getQuote(id, cid);
+      await storage.deleteInvoiceIssuedTransaction(id, cid);
       await storage.deleteQuote(id, cid);
       if (req.session.userId && toDelete) {
         const actor = await storage.getUserById(req.session.userId);
