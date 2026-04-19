@@ -418,6 +418,7 @@ function PaymentDialog({
       queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "transactions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
       toast({ title: type === "payment" ? "Payment recorded" : "Refund recorded" });
       onClose();
       setAmount("");
