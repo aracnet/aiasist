@@ -535,6 +535,15 @@ export default function Settings() {
     onError: (err: any) => toast({ title: "Failed to save template", description: err.message, variant: "destructive" }),
   });
 
+  const loadDefaultTemplatesMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/settings/seed-email-templates"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/email-templates"] });
+      toast({ title: "Default templates loaded" });
+    },
+    onError: (err: any) => toast({ title: "Failed to load templates", description: err.message, variant: "destructive" }),
+  });
+
   useEffect(() => {
     if (settings) {
       setTaxTypes(settings.taxTypes || []);
@@ -1057,6 +1066,22 @@ export default function Settings() {
               Customise the emails that are pre-filled when sending documents.
             </p>
           </div>
+
+          {emailTemplates.length === 0 && (
+            <div className="flex items-center gap-3 rounded-md border border-dashed px-4 py-3 text-sm text-muted-foreground">
+              <span className="flex-1">No email templates found.</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => loadDefaultTemplatesMutation.mutate()}
+                disabled={loadDefaultTemplatesMutation.isPending}
+                data-testid="button-load-default-templates"
+              >
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                {loadDefaultTemplatesMutation.isPending ? "Loading..." : "Load defaults"}
+              </Button>
+            </div>
+          )}
 
           <div className="space-y-3">
             <Label>Template</Label>

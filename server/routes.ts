@@ -507,6 +507,17 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/settings/seed-email-templates", async (req, res) => {
+    try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      await storage.seedEmailTemplates(cid);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error seeding email templates:", error);
+      res.status(500).json({ error: "Failed to seed email templates" });
+    }
+  });
+
   // ── Exchange Rate Auto-fetch ──────────────────────────────────────────────
 
   app.get("/api/settings/exchange-rates/fetch", async (req, res) => {
