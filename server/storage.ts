@@ -38,7 +38,7 @@ export interface IStorage {
 
   // Settings
   getAppSettings(companyId: number): Promise<AppSettings | undefined>;
-  upsertAppSettings(companyId: number, data: InsertAppSettings): Promise<AppSettings>;
+  upsertAppSettings(companyId: number, data: InsertAppSettings, exchangeRatesUpdatedAt?: Date): Promise<AppSettings>;
 
   // Company Profile
   getCompanyProfile(companyId: number): Promise<CompanyProfile | undefined>;
@@ -237,13 +237,14 @@ export class DatabaseStorage implements IStorage {
     return settings;
   }
 
-  async upsertAppSettings(companyId: number, data: InsertAppSettings): Promise<AppSettings> {
+  async upsertAppSettings(companyId: number, data: InsertAppSettings, exchangeRatesUpdatedAt?: Date): Promise<AppSettings> {
     const existing = await this.getAppSettings(companyId);
+    const extra = exchangeRatesUpdatedAt !== undefined ? { exchangeRatesUpdatedAt } : {};
     if (existing) {
-      const [updated] = await db.update(appSettings).set({ ...data, updatedAt: new Date() }).where(eq(appSettings.id, existing.id)).returning();
+      const [updated] = await db.update(appSettings).set({ ...data, ...extra, updatedAt: new Date() }).where(eq(appSettings.id, existing.id)).returning();
       return updated;
     }
-    const [created] = await db.insert(appSettings).values({ ...data, companyId }).returning();
+    const [created] = await db.insert(appSettings).values({ ...data, ...extra, companyId }).returning();
     return created;
   }
 

@@ -36,6 +36,7 @@ export const appSettings = pgTable("app_settings", {
   productTags: jsonb("product_tags").$type<string[]>().default([]).notNull(),
   priceDecimals: integer("price_decimals").default(2).notNull(),
   exchangeRates: jsonb("exchange_rates").$type<Record<string, number>>().default({}).notNull(),
+  exchangeRatesUpdatedAt: timestamp("exchange_rates_updated_at"),
   updatedAt: timestamp("updated_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -388,6 +389,7 @@ export const insertContactPersonSchema = createInsertSchema(contactPersons).omit
 export const insertAppSettingsSchema = createInsertSchema(appSettings).omit({
   id: true,
   updatedAt: true,
+  exchangeRatesUpdatedAt: true,
 });
 
 export const insertCompanyProfileSchema = createInsertSchema(companyProfile).omit({

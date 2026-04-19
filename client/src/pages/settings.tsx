@@ -546,6 +546,9 @@ export default function Settings() {
       const strMap: Record<string, string> = {};
       for (const k of Object.keys(raw)) strMap[k] = String(raw[k]);
       setExchangeRates(strMap);
+      if ((settings as any).exchangeRatesUpdatedAt) {
+        setFetchedAt(new Date((settings as any).exchangeRatesUpdatedAt).toISOString());
+      }
     }
   }, [settings]);
 
@@ -578,6 +581,7 @@ export default function Settings() {
         productTags,
         priceDecimals,
         exchangeRates: numericRates,
+        exchangeRatesUpdatedAt: fetchedAt || undefined,
       });
     },
     onSuccess: () => {

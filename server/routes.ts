@@ -483,7 +483,12 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid settings data", details: parsed.error.flatten() });
       }
-      const settings = await storage.upsertAppSettings(cid, parsed.data);
+      let exchangeRatesUpdatedAt: Date | undefined;
+      if (req.body.exchangeRatesUpdatedAt) {
+        const d = new Date(req.body.exchangeRatesUpdatedAt);
+        if (!isNaN(d.getTime())) exchangeRatesUpdatedAt = d;
+      }
+      const settings = await storage.upsertAppSettings(cid, parsed.data, exchangeRatesUpdatedAt);
       res.json(settings);
     } catch (error) {
       console.error("Error saving settings:", error);
