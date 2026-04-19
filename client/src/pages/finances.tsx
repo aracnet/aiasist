@@ -22,7 +22,9 @@ type TransactionWithDetails = Transaction & {
 
 function formatRatesAge(updatedAt: string | Date | null | undefined): string {
   if (!updatedAt) return "Configure rates in Settings to see an estimated total";
-  const diffMs = Date.now() - new Date(updatedAt).getTime();
+  const ts = new Date(updatedAt).getTime();
+  if (isNaN(ts)) return "Configure rates in Settings to see an estimated total";
+  const diffMs = Date.now() - ts;
   const mins = Math.floor(diffMs / 60000);
   if (mins < 1) return "Rates updated just now";
   if (mins < 60) return `Rates updated ${mins}m ago`;
