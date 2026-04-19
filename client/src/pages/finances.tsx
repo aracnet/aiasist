@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Plus, Landmark, Pencil, Trash2, Star, TrendingUp, TrendingDown, ChevronLeft, ChevronRight } from "lucide-react";
-import type { BankAccount, Transaction } from "@shared/schema";
+import type { BankAccount, Transaction, AppSettings } from "@shared/schema";
 
 type TransactionWithDetails = Transaction & {
   customerName?: string;
@@ -131,6 +131,36 @@ export default function FinancesPage() {
     queryKey: ["/api/transactions"],
   });
 
+  const { data: settings } = useQuery<AppSettings>({
+    queryKey: ["/api/settings"],
+  });
+
+  const defaultCurrency = settings?.defaultCurrency ?? "TRY";
+  const exchangeRates: Record<string, number> = settings?.exchangeRates ?? {};
+
+  const currencyTotals = accounts.reduce<Record<string, number>>((acc, account) => {
+    const currency = account.currency;
+    const balance = parseFloat(account.currentBalance);
+    acc[currency] = (acc[currency] ?? 0) + balance;
+    return acc;
+  }, {});
+
+  const hasMultipleCurrencies = Object.keys(currencyTotals).length > 1;
+  const hasCurrencies = Object.keys(currencyTotals).length > 0;
+
+  const allRatesAvailable = hasCurrencies && Object.keys(currencyTotals).every(
+    c => c === defaultCurrency || exchangeRates[c] != null
+  );
+
+  const estimatedTotal = allRatesAvailable
+    ? Object.entries(currencyTotals).reduce((sum, [currency, total]) => {
+        if (currency === defaultCurrency) return sum + total;
+        return sum + total * (exchangeRates[currency] ?? 1);
+      }, 0)
+    : null;
+
+  const canEstimateTotal = hasMultipleCurrencies && allRatesAvailable && estimatedTotal !== null;
+
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiRequest("DELETE", `/api/bank-accounts/${id}`);
@@ -217,6 +247,50 @@ export default function FinancesPage() {
                 </CardContent>
               </Card>
             ))}
+          </div>
+        )}
+
+        {hasCurrencies && (
+          <div className="mt-4" data-testid="div-currency-summary">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                  Balance Summary
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <div className="flex flex-wrap gap-x-8 gap-y-3 items-end">
+                  {Object.entries(currencyTotals).map(([currency, total]) => (
+                    <div key={currency} data-testid={`div-currency-total-${currency}`}>
+                      <p className="text-xs text-muted-foreground mb-0.5">{currency} Total</p>
+                      <p className="text-lg font-bold tabular-nums">
+                        {total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <span className="text-sm font-normal text-muted-foreground ml-1">{currency}</span>
+                      </p>
+                    </div>
+                  ))}
+                  {hasMultipleCurrencies && canEstimateTotal && (
+                    <div className="border-l pl-8" data-testid="div-estimated-total">
+                      <p className="text-xs text-muted-foreground mb-0.5">
+                        Estimated Total ({defaultCurrency})
+                      </p>
+                      <p className="text-lg font-bold tabular-nums text-primary">
+                        ≈ {(estimatedTotal as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <span className="text-sm font-normal text-muted-foreground ml-1">{defaultCurrency}</span>
+                      </p>
+                    </div>
+                  )}
+                  {hasMultipleCurrencies && !canEstimateTotal && (
+                    <div className="border-l pl-8" data-testid="div-estimated-total-unavailable">
+                      <p className="text-xs text-muted-foreground mb-0.5">Estimated Total</p>
+                      <p className="text-sm text-muted-foreground italic">
+                        Configure exchange rates in Settings to see a total.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
       </section>
