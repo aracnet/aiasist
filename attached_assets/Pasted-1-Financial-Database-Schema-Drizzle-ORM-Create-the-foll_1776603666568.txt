@@ -1,0 +1,56 @@
+1. Financial Database Schema (Drizzle ORM)
+Create the following new tables to handle financial ledgers:
+
+BankAccounts (Kasa/Banka): Columns -> id, name (e.g., "Enpara EUR", "Cash USD"), currency, current_balance (decimal), created_at.
+
+Transactions (Cari Hareketler): This is the core ledger table. Columns ->
+
+id, date (timestamp)
+
+company_id (FK to Customers)
+
+type (Enum: INVOICE_ISSUED (adds to debt), PAYMENT_RECEIVED (reduces debt), REFUND_ISSUED (adds to debt))
+
+amount (decimal)
+
+currency (varchar)
+
+document_id (Nullable FK to Documents/Invoices - to link a transaction to a specific invoice)
+
+bank_account_id (Nullable FK to BankAccounts - required if type is PAYMENT_RECEIVED or REFUND_ISSUED)
+
+notes (varchar)
+
+2. Core Business Logic & Express APIs
+
+Invoice Approval Trigger: When a Document's status is changed to "Sent" or "Approved" (and it is an INVOICE), automatically insert a record into the Transactions table with type INVOICE_ISSUED to reflect the customer's debt.
+
+Process Payment API: Create an endpoint POST /transactions/payment. It must accept company_id, amount, bank_account_id, date, and document_id (optional). This must execute a database transaction:
+
+Insert the PAYMENT_RECEIVED into the Transactions table.
+
+Update the current_balance of the selected BankAccounts by adding the amount.
+
+If document_id is provided, update that Invoice's status to "PAID" (or "PARTIALLY PAID" depending on the amount logic).
+
+3. Customer Ledger UI (Frontend - Customer Profile)
+
+Inside the Customer detail view (e.g., inside the Shadcn Sheet or detail page), add a new tab called "Account Statement" (Cari Ekstre).
+
+Summary Cards: Display total "Invoiced Amount" (Borç), "Total Paid" (Tahsilat), and "Current Balance" (Güncel Bakiye/Kalan Borç).
+
+Data Table: Render a Shadcn Data Table listing all Transactions for this customer chronologically. Columns: Date, Type, Document/Invoice Link, Bank Account, Amount, and Running Balance.
+
+Action Buttons: Add "Receive Payment" (Tahsilat Ekle) and "Issue Refund" (İade Yap) buttons. Clicking "Receive Payment" should open a Shadcn Dialog form asking for the Date, Amount, target Bank Account (dropdown), and related Invoice (optional dropdown).
+
+4. Financial Overview Dashboard (Frontend)
+
+Create a new main navigation page called "Finances" or "Banking".
+
+Render Shadcn Cards for each BankAccount, showing its name, currency, and real-time current_balance.
+
+Provide a button to "Add New Bank Account".
+
+Show a master list/table of all recent financial transactions across all customers and bank accounts.
+
+Please start by providing the Drizzle ORM schemas for BankAccounts and Transactions, and the Express Route logic for the POST /transactions/payment endpoint ensuring strict database transactional integrity.
