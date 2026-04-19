@@ -162,14 +162,16 @@ export async function registerRoutes(
       let role = "owner";
       let companyId: number;
       let autoVerify = false;
+      let isNewCompany = false;
 
       if (userCount === 0) {
         // Very first user — create default company, auto-verify
         const company = await storage.createCompany({ name: "My Company" });
         companyId = company.id;
         autoVerify = true;
+        isNewCompany = true;
       } else if (inviteToken) {
-        // Invited user — join existing company
+        // Invited user — join existing company (no new company created)
         const invite = await storage.getInviteToken(inviteToken);
         if (!invite || invite.used || invite.expiresAt < new Date() || invite.email !== email.toLowerCase()) {
           return res.status(400).json({ error: "Invalid or expired invite link" });
@@ -178,11 +180,13 @@ export async function registerRoutes(
         companyId = invite.companyId!;
         await storage.markInviteTokenUsed(inviteToken);
         autoVerify = true;
+        isNewCompany = false;
       } else {
         // Self-registered — create new company, require email verification
         const company = await storage.createCompany({ name: "My Company" });
         companyId = company.id;
         autoVerify = false;
+        isNewCompany = true;
       }
 
       const hashedPassword = await bcrypt.hash(password, 10);
@@ -206,9 +210,11 @@ export async function registerRoutes(
         verifiedAt,
       });
 
-      // Seed email templates + pipeline stages + note tags for this new company
-      await storage.seedEmailTemplates(companyId);
-      await storage.seedCompanyDefaults(companyId);
+      // Seed defaults only for newly created companies
+      if (isNewCompany) {
+        await storage.seedEmailTemplates(companyId);
+        await storage.seedCompanyDefaults(companyId);
+      }
 
       if (autoVerify) {
         req.session.userId = user.id;

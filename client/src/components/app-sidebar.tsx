@@ -93,7 +93,7 @@ export function AppSidebar() {
     queryKey: ["/api/profile"],
     enabled: user?.role === "owner",
   });
-  const profileIncomplete = user?.role === "owner" && !profile?.companyName;
+  const profileIncomplete = user?.role === "owner" && !profile?.companyName?.trim();
 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/auth/logout");
