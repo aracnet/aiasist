@@ -15,6 +15,7 @@ import AIAssistant from "@/pages/ai-assistant";
 import PublicQuote from "@/pages/public-quote";
 import Products from "@/pages/products";
 import BankAccounts from "@/pages/bank-accounts";
+import FinancesPage from "@/pages/finances";
 import Profile from "@/pages/profile";
 import Customers from "@/pages/customers";
 import Settings from "@/pages/settings";
@@ -102,6 +103,7 @@ function AppRouter() {
       <Route path="/ai" component={AIAssistant} />
       <Route path="/products" component={Products} />
       <Route path="/bank-accounts" component={BankAccounts} />
+      <Route path="/finances" component={FinancesPage} />
       <Route path="/customers" component={Customers} />
       <Route path="/profile" component={Profile} />
       <Route path="/settings" component={Settings} />

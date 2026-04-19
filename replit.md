@@ -24,8 +24,9 @@ client/src/
     public-quote.tsx    - Public client-facing quote page
     products.tsx        - Product/Service catalog: CRUD, image upload, SKU, stock unit, 3-decimal pricing
     bank-accounts.tsx   - Bank account management: IBAN, SWIFT, default account
-    customers.tsx       - Customer CRM: corporate/individual, address, tax ID, social links. Cards are clickable → Sheet with full profile, contact persons (add/edit/delete), recent quotes
-    settings.tsx        - Settings: company profile + app settings (tax types, currency, tags)
+    customers.tsx       - Customer CRM: corporate/individual, address, tax ID, social links. Cards are clickable → Sheet with tabs: Profile (full details, contacts, recent docs) and Account Statement (summary cards, transactions table, Receive Payment / Issue Refund dialogs)
+    finances.tsx        - Finances page: bank account cards with current balances + all-company transactions table
+    settings.tsx        - Settings: company profile + app settings (tax types, currency, tags) + Payment Accounts tab (add/edit/delete bank accounts)
     profile.tsx         - User profile: name, email, password change
     admin.tsx           - Owner-only admin panel: Team tab (list users, change roles, remove), Invite tab (generate 7-day invite links), Audit Log tab (recent actions)
     auth.tsx            - Login/Register page (email + password auth). Accepts inviteToken, inviteEmail, inviteRole props for invite-based registration flow.
@@ -50,7 +51,8 @@ shared/
 - **company_profile**: id, companyName, address, city, country, postalCode, phone, email, website, taxId, logoUrl (base64)
 - **customers**: id, type (corporate/individual), name, contactPerson, email, phone, address, city, country, postalCode, taxId, website, linkedin, instagram, facebook, tags (jsonb string[]), notes
 - **products**: id, name, description, sku, hsCode, imageUrl (base64), productUrl, listPrice (3 decimals), priceCurrency, taxType, stockQuantity, minStockQuantity, stockUnit, width/height/depth, dimensionUnit, netWeight/grossWeight, weightUnit, originCountry
-- **bank_accounts**: id, nickname, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault
+- **bank_accounts**: id, nickname, bankName, branchName, iban, swiftCode, accountNumber, currency, isDefault, currentBalance (numeric 14,4, default 0)
+- **transactions**: id, companyId, customerId (FK→customers RESTRICT), date, type (INVOICE_ISSUED/PAYMENT_RECEIVED/REFUND_ISSUED), amount, currency, documentId (FK→quotes SET NULL), bankAccountId (FK→bank_accounts SET NULL), notes. Unique index on (companyId, documentId) for INVOICE_ISSUED.
 - **quotes**: id, publicId, type (proforma/invoice), clientName, clientEmail, clientPhone, customerId, billTo (jsonb), shipTo (jsonb), items (jsonb), subtotal, taxTotal, discount, discountType, total, currency, status, notes, deliveryTerms, paymentTerms, deliveryDate, bankAccountId, createdBy (userId FK)
 - **quote_views**: id, quoteId, viewedAt, ipAddress, userAgent
 - **quote_comments**: id, quoteId, content, createdAt
@@ -101,6 +103,9 @@ name, contactPerson, address, city, country, postalCode, phone, email
 - `GET/POST /api/customers`, `GET/PATCH/DELETE /api/customers/:id`, `GET /api/customers/search?q=`
 - `GET/POST /api/products`, `GET/PATCH/DELETE /api/products/:id`, `GET /api/products/search?q=`, `GET /api/products/low-stock`
 - `GET/POST /api/bank-accounts`, `GET/PATCH/DELETE /api/bank-accounts/:id`
+- `GET /api/transactions?customerId=` - List transactions (company-wide or per customer)
+- `POST /api/transactions/payment` - Record a PAYMENT_RECEIVED, updates bank balance
+- `POST /api/transactions/refund` - Record a REFUND_ISSUED, decrements bank balance
 - `GET/POST /api/quotes`, `GET/PATCH/DELETE /api/quotes/:id`
 - `GET /api/quotes/public/:publicId`, `POST /api/quotes/public/:publicId/approve`
 - `POST /api/ai/generate-quote`, `POST /api/ai/suggestions`, `POST /api/ai/chat` (unified multi-intent)

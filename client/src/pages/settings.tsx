@@ -11,8 +11,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown, RefreshCw, AlertTriangle } from "lucide-react";
-import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage } from "@shared/schema";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown, RefreshCw, AlertTriangle, Landmark, Star } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage, BankAccount } from "@shared/schema";
 
 const PRESET_COLORS = [
   "#6366f1", "#8b5cf6", "#ec4899", "#ef4444",
@@ -706,7 +708,7 @@ export default function Settings() {
       </div>
 
       <Tabs defaultValue="company">
-        <TabsList className="mb-6 w-full grid grid-cols-4">
+        <TabsList className="mb-6 w-full grid grid-cols-5">
           <TabsTrigger value="company" data-testid="tab-company" title="Company">
             <Building2 className="w-4 h-4 sm:mr-1.5 shrink-0" />
             <span className="hidden sm:inline">Company</span>
@@ -722,6 +724,10 @@ export default function Settings() {
           <TabsTrigger value="pipeline" data-testid="tab-pipeline" title="Pipeline">
             <Layers className="w-4 h-4 sm:mr-1.5 shrink-0" />
             <span className="hidden sm:inline">Pipeline</span>
+          </TabsTrigger>
+          <TabsTrigger value="payment-accounts" data-testid="tab-payment-accounts" title="Payment Accounts">
+            <Landmark className="w-4 h-4 sm:mr-1.5 shrink-0" />
+            <span className="hidden sm:inline">Payment Accounts</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1148,7 +1154,199 @@ export default function Settings() {
         <TabsContent value="pipeline" className="space-y-4">
           <PipelineStagesSection />
         </TabsContent>
+
+        <TabsContent value="payment-accounts" className="space-y-4">
+          <PaymentAccountsSection />
+        </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+function PaymentAccountsSection() {
+  const { toast } = useToast();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editAccount, setEditAccount] = useState<BankAccount | undefined>();
+  const [nickname, setNickname] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [branchName, setBranchName] = useState("");
+  const [iban, setIban] = useState("");
+  const [swiftCode, setSwiftCode] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [currency, setCurrency] = useState("TRY");
+  const [isDefault, setIsDefault] = useState(false);
+
+  const { data: accounts = [], isLoading } = useQuery<BankAccount[]>({
+    queryKey: ["/api/bank-accounts"],
+  });
+
+  const openAdd = () => {
+    setEditAccount(undefined);
+    setNickname(""); setBankName(""); setBranchName(""); setIban("");
+    setSwiftCode(""); setAccountNumber(""); setCurrency("TRY"); setIsDefault(false);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (acc: BankAccount) => {
+    setEditAccount(acc);
+    setNickname(acc.nickname || ""); setBankName(acc.bankName); setBranchName(acc.branchName || "");
+    setIban(acc.iban); setSwiftCode(acc.swiftCode || ""); setAccountNumber(acc.accountNumber || "");
+    setCurrency(acc.currency); setIsDefault(acc.isDefault);
+    setDialogOpen(true);
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const data = {
+        nickname: nickname || null,
+        bankName, branchName: branchName || null,
+        iban, swiftCode: swiftCode || null,
+        accountNumber: accountNumber || null,
+        currency, isDefault,
+      };
+      if (editAccount) {
+        await apiRequest("PATCH", `/api/bank-accounts/${editAccount.id}`, data);
+      } else {
+        await apiRequest("POST", "/api/bank-accounts", data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      toast({ title: editAccount ? "Account updated" : "Account created" });
+      setDialogOpen(false);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/bank-accounts/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      toast({ title: "Account deleted" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <>
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            <Landmark className="w-5 h-5" />
+            Payment Accounts
+          </h2>
+          <p className="text-sm text-muted-foreground mt-0.5">Bank accounts used for payment on invoices.</p>
+        </div>
+        <Button size="sm" onClick={openAdd} data-testid="button-settings-add-bank">
+          <Plus className="w-4 h-4 mr-1" />
+          Add Account
+        </Button>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-2">{[1, 2].map(i => <Skeleton key={i} className="h-20 w-full" />)}</div>
+      ) : accounts.length === 0 ? (
+        <Card>
+          <CardContent className="p-8 text-center">
+            <Landmark className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
+            <p className="font-medium">No bank accounts yet</p>
+            <p className="text-sm text-muted-foreground mt-1">Add a bank account to include payment info in your documents.</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {accounts.map(acc => (
+            <Card key={acc.id} data-testid={`settings-bank-${acc.id}`}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {acc.isDefault && <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 flex-shrink-0" />}
+                      {acc.nickname && <p className="font-medium text-primary text-sm">{acc.nickname}</p>}
+                      <p className={`text-sm ${acc.nickname ? "text-muted-foreground" : "font-medium"}`}>{acc.bankName}</p>
+                      <Badge variant="secondary" className="text-xs">{acc.currency}</Badge>
+                    </div>
+                    <p className="text-xs font-mono text-muted-foreground mt-1">{acc.iban}</p>
+                    <div className="text-xs text-muted-foreground flex gap-3 mt-0.5">
+                      {acc.swiftCode && <span>SWIFT: {acc.swiftCode}</span>}
+                      <span className="font-medium">Balance: {parseFloat(acc.currentBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {acc.currency}</span>
+                    </div>
+                  </div>
+                  <div className="flex gap-1 flex-shrink-0">
+                    <Button size="icon" variant="ghost" onClick={() => openEdit(acc)} data-testid={`button-settings-edit-bank-${acc.id}`}>
+                      <Pencil className="w-4 h-4" />
+                    </Button>
+                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this account?")) deleteMutation.mutate(acc.id); }} data-testid={`button-settings-delete-bank-${acc.id}`}>
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={dialogOpen} onOpenChange={open => { setDialogOpen(open); }}>
+        <DialogContent className="max-w-md" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>{editAccount ? "Edit Account" : "New Bank Account"}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Nickname</Label>
+              <Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="e.g. Main TRY Account" data-testid="input-settings-bank-nickname" />
+            </div>
+            <div>
+              <Label>Bank Name *</Label>
+              <Input value={bankName} onChange={e => setBankName(e.target.value)} placeholder="e.g. Ziraat Bankasi" data-testid="input-settings-bank-name" />
+            </div>
+            <div>
+              <Label>Branch Name</Label>
+              <Input value={branchName} onChange={e => setBranchName(e.target.value)} placeholder="Branch name" data-testid="input-settings-bank-branch" />
+            </div>
+            <div>
+              <Label>IBAN *</Label>
+              <Input value={iban} onChange={e => setIban(e.target.value.toUpperCase())} placeholder="TR00 0000 0000 0000 0000 0000 00" data-testid="input-settings-bank-iban" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>SWIFT Code</Label>
+                <Input value={swiftCode} onChange={e => setSwiftCode(e.target.value.toUpperCase())} placeholder="TCZBTR2A" data-testid="input-settings-bank-swift" />
+              </div>
+              <div>
+                <Label>Account Number</Label>
+                <Input value={accountNumber} onChange={e => setAccountNumber(e.target.value)} placeholder="Account #" data-testid="input-settings-bank-accno" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Currency</Label>
+                <Select value={currency} onValueChange={setCurrency}>
+                  <SelectTrigger data-testid="select-settings-bank-currency"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TRY">TRY</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                    <SelectItem value="EUR">EUR</SelectItem>
+                    <SelectItem value="GBP">GBP</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-end gap-2 pb-2">
+                <Switch checked={isDefault} onCheckedChange={setIsDefault} id="settings-default-switch" data-testid="switch-settings-bank-default" />
+                <Label htmlFor="settings-default-switch">Default</Label>
+              </div>
+            </div>
+            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={!bankName || !iban || saveMutation.isPending} data-testid="button-settings-save-bank">
+              {saveMutation.isPending ? "Saving..." : (editAccount ? "Update Account" : "Add Account")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

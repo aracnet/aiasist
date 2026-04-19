@@ -46,15 +46,17 @@ function navItems(role?: string) {
       { title: "Estimates",     url: "/estimates",     icon: Calculator },
       { title: "Invoice",       url: "/quotes",        icon: FileText },
       { title: "Pipeline",      url: "/pipeline",      icon: GitBranch },
+    ] : []),
+    ...(isOwner ? [
+      { title: "Finances",      url: "/finances",      icon: Landmark },
+    ] : []),
+    ...(isOwnerOrSales ? [
       { title: "Notes",         url: "/notes",         icon: StickyNote },
       { title: "Calendar",      url: "/calendar",      icon: CalendarDays },
     ] : []),
     { title: "Products",      url: "/products",      icon: Package },
     ...(isOwnerOrSales ? [
       { title: "Customers",     url: "/customers",     icon: Users },
-    ] : []),
-    ...(isOwner ? [
-      { title: "Bank Accounts", url: "/bank-accounts", icon: Landmark },
     ] : []),
     { title: "Profile",       url: "/profile",       icon: User },
     ...(isOwner ? [

@@ -1,0 +1,335 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Plus, Landmark, Pencil, Trash2, Star, TrendingUp, TrendingDown, ChevronLeft, ChevronRight } from "lucide-react";
+import type { BankAccount, Transaction } from "@shared/schema";
+
+type TransactionWithDetails = Transaction & {
+  customerName?: string;
+  bankAccountName?: string;
+  documentNumber?: string;
+};
+
+function BankAccountForm({ account, onClose }: { account?: BankAccount; onClose: () => void }) {
+  const { toast } = useToast();
+  const [nickname, setNickname] = useState(account?.nickname || "");
+  const [bankName, setBankName] = useState(account?.bankName || "");
+  const [branchName, setBranchName] = useState(account?.branchName || "");
+  const [iban, setIban] = useState(account?.iban || "");
+  const [swiftCode, setSwiftCode] = useState(account?.swiftCode || "");
+  const [accountNumber, setAccountNumber] = useState(account?.accountNumber || "");
+  const [currency, setCurrency] = useState(account?.currency || "TRY");
+  const [isDefault, setIsDefault] = useState(account?.isDefault || false);
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const data = {
+        nickname: nickname || null,
+        bankName, branchName: branchName || null,
+        iban, swiftCode: swiftCode || null,
+        accountNumber: accountNumber || null,
+        currency, isDefault,
+      };
+      if (account) {
+        await apiRequest("PATCH", `/api/bank-accounts/${account.id}`, data);
+      } else {
+        await apiRequest("POST", "/api/bank-accounts", data);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      toast({ title: account ? "Account updated" : "Account created" });
+      onClose();
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <Label>Nickname</Label>
+        <Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="e.g. Main TRY Account" data-testid="input-finances-bank-nickname" />
+      </div>
+      <div>
+        <Label>Bank Name *</Label>
+        <Input value={bankName} onChange={e => setBankName(e.target.value)} placeholder="e.g. Ziraat Bankasi" data-testid="input-finances-bank-name" />
+      </div>
+      <div>
+        <Label>Branch Name</Label>
+        <Input value={branchName} onChange={e => setBranchName(e.target.value)} placeholder="Branch name" data-testid="input-finances-bank-branch" />
+      </div>
+      <div>
+        <Label>IBAN *</Label>
+        <Input value={iban} onChange={e => setIban(e.target.value.toUpperCase())} placeholder="TR00 0000 0000 0000 0000 0000 00" data-testid="input-finances-bank-iban" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label>SWIFT Code</Label>
+          <Input value={swiftCode} onChange={e => setSwiftCode(e.target.value.toUpperCase())} placeholder="TCZBTR2A" data-testid="input-finances-bank-swift" />
+        </div>
+        <div>
+          <Label>Account Number</Label>
+          <Input value={accountNumber} onChange={e => setAccountNumber(e.target.value)} placeholder="Account #" data-testid="input-finances-bank-accno" />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label>Currency</Label>
+          <Select value={currency} onValueChange={setCurrency}>
+            <SelectTrigger data-testid="select-finances-bank-currency"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="TRY">TRY</SelectItem>
+              <SelectItem value="USD">USD</SelectItem>
+              <SelectItem value="EUR">EUR</SelectItem>
+              <SelectItem value="GBP">GBP</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-end gap-2 pb-2">
+          <Switch checked={isDefault} onCheckedChange={setIsDefault} id="finances-default-switch" data-testid="switch-finances-bank-default" />
+          <Label htmlFor="finances-default-switch">Default Account</Label>
+        </div>
+      </div>
+      <Button className="w-full" onClick={() => mutation.mutate()} disabled={!bankName || !iban || mutation.isPending} data-testid="button-save-finances-bank">
+        {mutation.isPending ? "Saving..." : (account ? "Update Account" : "Add Account")}
+      </Button>
+    </div>
+  );
+}
+
+const TYPE_LABELS: Record<string, { label: string; color: string }> = {
+  INVOICE_ISSUED: { label: "Invoice Issued", color: "text-blue-600 dark:text-blue-400" },
+  PAYMENT_RECEIVED: { label: "Payment Received", color: "text-emerald-600 dark:text-emerald-400" },
+  REFUND_ISSUED: { label: "Refund Issued", color: "text-rose-600 dark:text-rose-400" },
+};
+
+const TX_PAGE_SIZE = 20;
+
+export default function FinancesPage() {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editAccount, setEditAccount] = useState<BankAccount | undefined>();
+  const [txPage, setTxPage] = useState(1);
+  const { toast } = useToast();
+
+  const { data: accounts = [], isLoading: accountsLoading } = useQuery<BankAccount[]>({
+    queryKey: ["/api/bank-accounts"],
+  });
+
+  const { data: transactions = [], isLoading: txLoading } = useQuery<TransactionWithDetails[]>({
+    queryKey: ["/api/transactions"],
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/bank-accounts/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      toast({ title: "Account deleted" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <div className="p-6 md:p-8 space-y-8 max-w-5xl mx-auto">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight" data-testid="text-finances-title">Finances</h1>
+        <p className="text-sm text-muted-foreground mt-0.5">Bank accounts and transaction history</p>
+      </div>
+
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Landmark className="w-4 h-4" />
+            Bank Accounts
+          </h2>
+          <Dialog open={dialogOpen} onOpenChange={open => { setDialogOpen(open); if (!open) setEditAccount(undefined); }}>
+            <DialogTrigger asChild>
+              <Button size="sm" data-testid="button-add-bank-account">
+                <Plus className="w-4 h-4 mr-1" />
+                Add Bank Account
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md" aria-describedby={undefined}>
+              <DialogHeader>
+                <DialogTitle>{editAccount ? "Edit Bank Account" : "New Bank Account"}</DialogTitle>
+              </DialogHeader>
+              <BankAccountForm account={editAccount} onClose={() => { setDialogOpen(false); setEditAccount(undefined); }} />
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {accountsLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[1, 2, 3].map(i => <Skeleton key={i} className="h-28 rounded-lg" />)}
+          </div>
+        ) : accounts.length === 0 ? (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <Landmark className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
+              <p className="font-medium">No bank accounts yet</p>
+              <p className="text-sm text-muted-foreground mt-1">Add a bank account to track balances and transactions.</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {accounts.map(acc => (
+              <Card key={acc.id} className="relative" data-testid={`card-bank-account-${acc.id}`}>
+                <CardContent className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {acc.isDefault && <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 flex-shrink-0" />}
+                        <p className="font-semibold text-sm truncate" data-testid={`text-finances-bank-name-${acc.id}`}>
+                          {acc.nickname || acc.bankName}
+                        </p>
+                        <Badge variant="secondary" className="text-xs">{acc.currency}</Badge>
+                      </div>
+                      {acc.nickname && <p className="text-xs text-muted-foreground truncate">{acc.bankName}</p>}
+                      <p className="text-xl font-bold mt-2 tabular-nums" data-testid={`text-finances-balance-${acc.id}`}>
+                        {parseFloat(acc.currentBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <span className="text-sm font-normal text-muted-foreground ml-1">{acc.currency}</span>
+                      </p>
+                    </div>
+                    <div className="flex gap-1 flex-shrink-0">
+                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditAccount(acc); setDialogOpen(true); }} data-testid={`button-edit-finances-bank-${acc.id}`}>
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { if (confirm("Delete this account?")) deleteMutation.mutate(acc.id); }} data-testid={`button-delete-finances-bank-${acc.id}`}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">All Transactions</h2>
+          {transactions.length > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="text-tx-count">
+              {transactions.length} total
+            </p>
+          )}
+        </div>
+
+        {txLoading ? (
+          <div className="space-y-2">{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
+        ) : transactions.length === 0 ? (
+          <Card>
+            <CardContent className="p-8 text-center">
+              <p className="text-muted-foreground">No transactions recorded yet.</p>
+            </CardContent>
+          </Card>
+        ) : (() => {
+          const sorted = [...transactions].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+          const totalPages = Math.ceil(sorted.length / TX_PAGE_SIZE);
+          const safePage = Math.min(txPage, totalPages);
+          const paginated = sorted.slice((safePage - 1) * TX_PAGE_SIZE, safePage * TX_PAGE_SIZE);
+          return (
+            <>
+              <Card>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b bg-muted/40">
+                        <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Date</th>
+                        <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Customer</th>
+                        <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Type</th>
+                        <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Linked Doc</th>
+                        <th className="px-4 py-2.5 text-left font-medium text-muted-foreground">Bank Account</th>
+                        <th className="px-4 py-2.5 text-right font-medium text-muted-foreground">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginated.map(tx => {
+                        const typeInfo = TYPE_LABELS[tx.type] || { label: tx.type, color: "text-foreground" };
+                        const isCredit = tx.type === "PAYMENT_RECEIVED";
+                        const isDebit = tx.type === "REFUND_ISSUED";
+                        return (
+                          <tr key={tx.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors" data-testid={`row-transaction-${tx.id}`}>
+                            <td className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">
+                              {new Date(tx.date).toLocaleDateString()}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {tx.customerName || <span className="text-muted-foreground">—</span>}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className={`flex items-center gap-1 ${typeInfo.color}`}>
+                                {isCredit && <TrendingUp className="w-3.5 h-3.5" />}
+                                {isDebit && <TrendingDown className="w-3.5 h-3.5" />}
+                                <span className="text-xs font-medium">{typeInfo.label}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground text-xs">
+                              {tx.documentNumber || (tx.documentId ? `#${tx.documentId}` : "—")}
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground text-xs">
+                              {tx.bankAccountName || (tx.bankAccountId ? `#${tx.bankAccountId}` : "—")}
+                            </td>
+                            <td className={`px-4 py-2.5 text-right font-medium tabular-nums ${isCredit ? "text-emerald-600 dark:text-emerald-400" : isDebit ? "text-rose-600 dark:text-rose-400" : ""}`}>
+                              {isDebit ? "-" : isCredit ? "+" : ""}
+                              {parseFloat(tx.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              <span className="text-xs text-muted-foreground ml-1">{tx.currency}</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between pt-1" data-testid="div-tx-pagination">
+                  <p className="text-sm text-muted-foreground">
+                    Page {safePage} of {totalPages} &middot; {transactions.length} transactions
+                  </p>
+                  <div className="flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2"
+                      onClick={() => setTxPage(p => Math.max(1, p - 1))}
+                      disabled={safePage <= 1}
+                      data-testid="button-tx-prev"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2"
+                      onClick={() => setTxPage(p => Math.min(totalPages, p + 1))}
+                      disabled={safePage >= totalPages}
+                      data-testid="button-tx-next"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
+      </section>
+    </div>
+  );
+}

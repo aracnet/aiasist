@@ -12,11 +12,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2 } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2, TrendingUp, TrendingDown } from "lucide-react";
 import { SiLinkedin, SiInstagram, SiFacebook } from "react-icons/si";
-import type { Customer, AppSettings } from "@shared/schema";
+import type { Customer, AppSettings, BankAccount, Transaction, Quote } from "@shared/schema";
+
+type TransactionWithDetails = Transaction & {
+  bankAccountName?: string;
+  documentNumber?: string;
+};
 
 const COUNTRIES = [
   "Turkey", "United States", "United Kingdom", "Germany", "France", "Italy", "Spain",
@@ -362,6 +368,268 @@ function ContactPersonForm({ customerId, contact, onClose }: { customerId: numbe
   );
 }
 
+function PaymentDialog({
+  customerId,
+  type,
+  open,
+  onClose,
+}: {
+  customerId: number;
+  type: "payment" | "refund";
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [amount, setAmount] = useState("");
+  const [bankAccountId, setBankAccountId] = useState("");
+  const [documentId, setDocumentId] = useState("");
+
+  const { data: bankAccounts = [] } = useQuery<BankAccount[]>({ queryKey: ["/api/bank-accounts"] });
+  const { data: openInvoices = [] } = useQuery<Quote[]>({
+    queryKey: ["/api/quotes", "customer", customerId, "open-invoices"],
+    queryFn: async () => {
+      const res = await fetch(`/api/quotes?customerId=${customerId}`, { credentials: "include" });
+      if (!res.ok) return [];
+      const data = await res.json();
+      const all: Quote[] = Array.isArray(data) ? data : data.quotes || [];
+      return all.filter(q => q.type === "invoice" && ["sent", "viewed", "approved"].includes(q.status ?? ""));
+    },
+  });
+
+  const selectedAccount = bankAccounts.find(acc => String(acc.id) === bankAccountId);
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const endpoint = type === "payment" ? "/api/transactions/payment" : "/api/transactions/refund";
+      const payload: Record<string, unknown> = {
+        customerId,
+        date: new Date(date).toISOString(),
+        amount: parseFloat(amount),
+        currency: selectedAccount?.currency ?? "USD",
+        bankAccountId: parseInt(bankAccountId),
+      };
+      if (documentId && documentId !== "none") {
+        payload.documentId = parseInt(documentId);
+      }
+      await apiRequest("POST", endpoint, payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      toast({ title: type === "payment" ? "Payment recorded" : "Refund recorded" });
+      onClose();
+      setAmount("");
+      setBankAccountId("");
+      setDocumentId("");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const title = type === "payment" ? "Receive Payment" : "Issue Refund";
+
+  return (
+    <Dialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
+      <DialogContent className="max-w-sm" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          {type === "refund" && (
+            <p className="text-sm text-muted-foreground bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-md px-3 py-2">
+              This will decrease the bank account balance.
+            </p>
+          )}
+          <div>
+            <Label>Date *</Label>
+            <Input type="date" value={date} onChange={e => setDate(e.target.value)} data-testid={`input-${type}-date`} />
+          </div>
+          <div>
+            <Label>Amount *</Label>
+            <Input type="number" min="0.01" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" data-testid={`input-${type}-amount`} />
+          </div>
+          <div>
+            <Label>Bank Account *</Label>
+            <Select value={bankAccountId} onValueChange={setBankAccountId}>
+              <SelectTrigger data-testid={`select-${type}-bank`}><SelectValue placeholder="Select bank account" /></SelectTrigger>
+              <SelectContent>
+                {bankAccounts.map(acc => (
+                  <SelectItem key={acc.id} value={String(acc.id)}>
+                    {acc.nickname || acc.bankName} ({acc.currency})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Linked Invoice (optional)</Label>
+            <Select value={documentId || "none"} onValueChange={v => setDocumentId(v === "none" ? "" : v)}>
+              <SelectTrigger data-testid={`select-${type}-invoice`}><SelectValue placeholder="None" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">None</SelectItem>
+                {openInvoices.map((q) => (
+                  <SelectItem key={q.id} value={String(q.id)}>
+                    {q.docNumber || `#${q.id}`} — {q.clientName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            className="w-full"
+            onClick={() => mutation.mutate()}
+            disabled={!amount || !bankAccountId || mutation.isPending}
+            data-testid={`button-confirm-${type}`}
+          >
+            {mutation.isPending ? "Saving..." : title}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AccountStatementTab({ customer, open }: { customer: Customer; open: boolean }) {
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [refundDialogOpen, setRefundDialogOpen] = useState(false);
+
+  const { data: transactions = [], isLoading } = useQuery<TransactionWithDetails[]>({
+    queryKey: ["/api/customers", customer.id, "transactions"],
+    queryFn: async () => {
+      const res = await fetch(`/api/customers/${customer.id}/transactions`, { credentials: "include" });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: open,
+  });
+
+  const summary = useMemo(() => {
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+    for (const tx of transactions) {
+      const amt = parseFloat(tx.amount);
+      if (tx.type === "INVOICE_ISSUED") totalInvoiced += amt;
+      if (tx.type === "PAYMENT_RECEIVED") totalPaid += amt;
+      if (tx.type === "REFUND_ISSUED") totalPaid -= amt;
+    }
+    return { totalInvoiced, totalPaid, outstanding: totalInvoiced - totalPaid };
+  }, [transactions]);
+
+  const txWithBalance = useMemo(() => {
+    const sorted = [...transactions].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    let running = 0;
+    return sorted.map(tx => {
+      const amt = parseFloat(tx.amount);
+      if (tx.type === "INVOICE_ISSUED") running += amt;
+      else if (tx.type === "PAYMENT_RECEIVED") running -= amt;
+      else if (tx.type === "REFUND_ISSUED") running += amt;
+      return { ...tx, runningBalance: running };
+    }).reverse();
+  }, [transactions]);
+
+  const TYPE_LABELS: Record<string, string> = {
+    INVOICE_ISSUED: "Invoice",
+    PAYMENT_RECEIVED: "Payment",
+    REFUND_ISSUED: "Refund",
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-3">
+        <div className="p-3 border rounded-lg bg-card">
+          <p className="text-xs text-muted-foreground mb-1">Total Invoiced</p>
+          <p className="font-semibold text-sm tabular-nums" data-testid="text-total-invoiced">
+            {summary.totalInvoiced.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+        </div>
+        <div className="p-3 border rounded-lg bg-card">
+          <p className="text-xs text-muted-foreground mb-1">Total Paid</p>
+          <p className="font-semibold text-sm text-emerald-600 dark:text-emerald-400 tabular-nums" data-testid="text-total-paid">
+            {summary.totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+        </div>
+        <div className="p-3 border rounded-lg bg-card">
+          <p className="text-xs text-muted-foreground mb-1">Outstanding</p>
+          <p className={`font-semibold text-sm tabular-nums ${summary.outstanding > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"}`} data-testid="text-outstanding">
+            {summary.outstanding.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" className="flex-1 h-8 text-xs" onClick={() => setPaymentDialogOpen(true)} data-testid="button-receive-payment">
+          <TrendingUp className="w-3.5 h-3.5 mr-1 text-emerald-500" />
+          Receive Payment
+        </Button>
+        <Button size="sm" variant="outline" className="flex-1 h-8 text-xs" onClick={() => setRefundDialogOpen(true)} data-testid="button-issue-refund">
+          <TrendingDown className="w-3.5 h-3.5 mr-1 text-rose-500" />
+          Issue Refund
+        </Button>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}</div>
+      ) : txWithBalance.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-6">No transactions yet.</p>
+      ) : (
+        <div className="border rounded-lg overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-muted/40 border-b">
+                  <th className="px-2 py-2 text-left font-medium text-muted-foreground">Date</th>
+                  <th className="px-2 py-2 text-left font-medium text-muted-foreground">Type</th>
+                  <th className="px-2 py-2 text-left font-medium text-muted-foreground">Invoice</th>
+                  <th className="px-2 py-2 text-left font-medium text-muted-foreground">Bank</th>
+                  <th className="px-2 py-2 text-right font-medium text-muted-foreground">Amount</th>
+                  <th className="px-2 py-2 text-right font-medium text-muted-foreground">Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {txWithBalance.map(tx => {
+                  const isInvoice = tx.type === "INVOICE_ISSUED";
+                  const isPayment = tx.type === "PAYMENT_RECEIVED";
+                  return (
+                    <tr key={tx.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`row-stmt-${tx.id}`}>
+                      <td className="px-2 py-2 text-muted-foreground whitespace-nowrap">
+                        {new Date(tx.date).toLocaleDateString()}
+                      </td>
+                      <td className="px-2 py-2">
+                        <span className={`font-medium ${isPayment ? "text-emerald-600 dark:text-emerald-400" : !isInvoice ? "text-rose-600 dark:text-rose-400" : ""}`}>
+                          {TYPE_LABELS[tx.type] || tx.type}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2 text-muted-foreground">
+                        {tx.documentNumber || (tx.documentId ? `#${tx.documentId}` : "—")}
+                      </td>
+                      <td className="px-2 py-2 text-muted-foreground">
+                        {tx.bankAccountName || (tx.bankAccountId ? `#${tx.bankAccountId}` : "—")}
+                      </td>
+                      <td className={`px-2 py-2 text-right tabular-nums font-medium ${isPayment ? "text-emerald-600 dark:text-emerald-400" : !isInvoice ? "text-rose-600 dark:text-rose-400" : ""}`}>
+                        {isPayment ? "+" : !isInvoice ? "-" : ""}
+                        {parseFloat(tx.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                      <td className={`px-2 py-2 text-right tabular-nums ${tx.runningBalance > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                        {tx.runningBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <PaymentDialog customerId={customer.id} type="payment" open={paymentDialogOpen} onClose={() => setPaymentDialogOpen(false)} />
+      <PaymentDialog customerId={customer.id} type="refund" open={refundDialogOpen} onClose={() => setRefundDialogOpen(false)} />
+    </div>
+  );
+}
+
 function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
   customer: Customer;
   open: boolean;
@@ -383,7 +651,7 @@ function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
     enabled: open,
   });
 
-  const { data: recentQuotes } = useQuery<any[]>({
+  const { data: recentQuotes } = useQuery<Quote[]>({
     queryKey: ["/api/quotes", "customer", customer.id],
     queryFn: async () => {
       const res = await fetch(`/api/quotes?customerId=${customer.id}`, { credentials: "include" });
@@ -439,160 +707,177 @@ function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
           </div>
         </SheetHeader>
 
-        <div className="space-y-5">
-          <div className="space-y-2 text-sm">
-            {customer.contactPerson && (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <User className="w-3.5 h-3.5 flex-shrink-0" />
-                <span data-testid="text-sheet-contact-person">{customer.contactPerson}</span>
-              </div>
-            )}
-            {customer.email && (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Mail className="w-3.5 h-3.5 flex-shrink-0" />
-                <a href={`mailto:${customer.email}`} className="text-primary hover:underline" data-testid="link-sheet-email">{customer.email}</a>
-              </div>
-            )}
-            {customer.phone && (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Phone className="w-3.5 h-3.5 flex-shrink-0" />
-                <span data-testid="text-sheet-phone">{customer.phone}</span>
-              </div>
-            )}
-            {(customer.address || customer.city || customer.country) && (
-              <div className="flex items-start gap-2 text-muted-foreground">
-                <MapPin className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                <span data-testid="text-sheet-address">{[customer.address, customer.city, customer.postalCode, customer.country].filter(Boolean).join(", ")}</span>
-              </div>
-            )}
-            {customer.taxId && (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <FileText className="w-3.5 h-3.5 flex-shrink-0" />
-                <span>Tax ID: {customer.taxId}</span>
-              </div>
-            )}
-            <div className="flex items-center gap-3 pt-1">
-              {customer.website && (
-                <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary" data-testid="link-sheet-website">
-                  <Globe className="w-4 h-4" />
-                </a>
+        <Tabs defaultValue="profile" className="w-full">
+          <TabsList className="w-full grid grid-cols-4 mb-4">
+            <TabsTrigger value="profile" data-testid="tab-sheet-profile" className="text-xs">Profile</TabsTrigger>
+            <TabsTrigger value="contacts" data-testid="tab-sheet-contacts" className="text-xs">Contacts</TabsTrigger>
+            <TabsTrigger value="documents" data-testid="tab-sheet-documents" className="text-xs">Documents</TabsTrigger>
+            <TabsTrigger value="statement" data-testid="tab-sheet-statement" className="text-xs"><span className="sm:hidden">Statement</span><span className="hidden sm:inline">Account Statement</span></TabsTrigger>
+          </TabsList>
+
+          {/* Profile Tab */}
+          <TabsContent value="profile" className="space-y-4 mt-0">
+            <div className="space-y-2 text-sm">
+              {customer.contactPerson && (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <User className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span data-testid="text-sheet-contact-person">{customer.contactPerson}</span>
+                </div>
               )}
-              {customer.linkedin && (
-                <a href={customer.linkedin.startsWith("http") ? customer.linkedin : `https://${customer.linkedin}`} target="_blank" rel="noopener noreferrer" className="text-[#0A66C2]">
-                  <SiLinkedin className="w-4 h-4" />
-                </a>
+              {customer.email && (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Mail className="w-3.5 h-3.5 flex-shrink-0" />
+                  <a href={`mailto:${customer.email}`} className="text-primary hover:underline" data-testid="link-sheet-email">{customer.email}</a>
+                </div>
               )}
-              {customer.instagram && (
-                <a href={customer.instagram.startsWith("http") ? customer.instagram : `https://instagram.com/${customer.instagram.replace("@", "")}`} target="_blank" rel="noopener noreferrer" className="text-[#E4405F]">
-                  <SiInstagram className="w-4 h-4" />
-                </a>
+              {customer.phone && (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span data-testid="text-sheet-phone">{customer.phone}</span>
+                </div>
               )}
-              {customer.facebook && (
-                <a href={customer.facebook.startsWith("http") ? customer.facebook : `https://facebook.com/${customer.facebook}`} target="_blank" rel="noopener noreferrer" className="text-[#1877F2]">
-                  <SiFacebook className="w-4 h-4" />
-                </a>
+              {(customer.address || customer.city || customer.country) && (
+                <div className="flex items-start gap-2 text-muted-foreground">
+                  <MapPin className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <span data-testid="text-sheet-address">{[customer.address, customer.city, customer.postalCode, customer.country].filter(Boolean).join(", ")}</span>
+                </div>
+              )}
+              {customer.taxId && (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <FileText className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>Tax ID: {customer.taxId}</span>
+                </div>
+              )}
+              <div className="flex items-center gap-3 pt-1">
+                {customer.website && (
+                  <a href={customer.website.startsWith("http") ? customer.website : `https://${customer.website}`} target="_blank" rel="noopener noreferrer" className="text-primary" data-testid="link-sheet-website">
+                    <Globe className="w-4 h-4" />
+                  </a>
+                )}
+                {customer.linkedin && (
+                  <a href={customer.linkedin.startsWith("http") ? customer.linkedin : `https://${customer.linkedin}`} target="_blank" rel="noopener noreferrer" className="text-[#0A66C2]">
+                    <SiLinkedin className="w-4 h-4" />
+                  </a>
+                )}
+                {customer.instagram && (
+                  <a href={customer.instagram.startsWith("http") ? customer.instagram : `https://instagram.com/${customer.instagram.replace("@", "")}`} target="_blank" rel="noopener noreferrer" className="text-[#E4405F]">
+                    <SiInstagram className="w-4 h-4" />
+                  </a>
+                )}
+                {customer.facebook && (
+                  <a href={customer.facebook.startsWith("http") ? customer.facebook : `https://facebook.com/${customer.facebook}`} target="_blank" rel="noopener noreferrer" className="text-[#1877F2]">
+                    <SiFacebook className="w-4 h-4" />
+                  </a>
+                )}
+              </div>
+              {customer.notes && (
+                <p className="text-muted-foreground text-xs mt-2 p-2 bg-muted/50 rounded-md" data-testid="text-sheet-notes">{customer.notes}</p>
               )}
             </div>
-            {customer.notes && (
-              <p className="text-muted-foreground text-xs mt-2 p-2 bg-muted/50 rounded-md" data-testid="text-sheet-notes">{customer.notes}</p>
-            )}
-          </div>
+          </TabsContent>
 
-          <Separator />
-
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold">Contact Persons</p>
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setShowContactForm(true); setEditingContact(undefined); }} data-testid="button-add-contact-person">
-                <UserPlus className="w-3 h-3 mr-1" />
-                Add
-              </Button>
-            </div>
-
-            {(showContactForm && !editingContact) && (
-              <div className="mb-3">
-                <ContactPersonForm
-                  customerId={customer.id}
-                  onClose={() => setShowContactForm(false)}
-                />
+          {/* Contacts Tab */}
+          <TabsContent value="contacts" className="mt-0">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-sm font-semibold">Contact Persons</p>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setShowContactForm(true); setEditingContact(undefined); }} data-testid="button-add-contact-person">
+                  <UserPlus className="w-3 h-3 mr-1" />
+                  Add
+                </Button>
               </div>
-            )}
 
-            {contactsLoading ? (
-              <div className="space-y-2">{[1, 2].map(i => <Skeleton key={i} className="h-14 w-full rounded-md" />)}</div>
-            ) : contacts && contacts.length > 0 ? (
-              <div className="space-y-2">
-                {contacts.map(cp => (
-                  <div key={cp.id} data-testid={`contact-person-${cp.id}`}>
-                    {editingContact?.id === cp.id ? (
-                      <ContactPersonForm
-                        customerId={customer.id}
-                        contact={cp}
-                        onClose={() => setEditingContact(undefined)}
-                      />
-                    ) : (
-                      <div className="flex items-start justify-between gap-2 p-2.5 border rounded-md bg-card">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium" data-testid={`text-contact-name-${cp.id}`}>{cp.name}</p>
-                          {cp.title && <p className="text-xs text-muted-foreground">{cp.title}</p>}
-                          <div className="flex gap-3 mt-0.5">
-                            {cp.email && <a href={`mailto:${cp.email}`} className="text-xs text-primary hover:underline">{cp.email}</a>}
-                            {cp.phone && <span className="text-xs text-muted-foreground">{cp.phone}</span>}
+              {(showContactForm && !editingContact) && (
+                <div className="mb-3">
+                  <ContactPersonForm
+                    customerId={customer.id}
+                    onClose={() => setShowContactForm(false)}
+                  />
+                </div>
+              )}
+
+              {contactsLoading ? (
+                <div className="space-y-2">{[1, 2].map(i => <Skeleton key={i} className="h-14 w-full rounded-md" />)}</div>
+              ) : contacts && contacts.length > 0 ? (
+                <div className="space-y-2">
+                  {contacts.map(cp => (
+                    <div key={cp.id} data-testid={`contact-person-${cp.id}`}>
+                      {editingContact?.id === cp.id ? (
+                        <ContactPersonForm
+                          customerId={customer.id}
+                          contact={cp}
+                          onClose={() => setEditingContact(undefined)}
+                        />
+                      ) : (
+                        <div className="flex items-start justify-between gap-2 p-2.5 border rounded-md bg-card">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium" data-testid={`text-contact-name-${cp.id}`}>{cp.name}</p>
+                            {cp.title && <p className="text-xs text-muted-foreground">{cp.title}</p>}
+                            <div className="flex gap-3 mt-0.5">
+                              {cp.email && <a href={`mailto:${cp.email}`} className="text-xs text-primary hover:underline">{cp.email}</a>}
+                              {cp.phone && <span className="text-xs text-muted-foreground">{cp.phone}</span>}
+                            </div>
+                          </div>
+                          <div className="flex gap-1 flex-shrink-0">
+                            <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { setEditingContact(cp); setShowContactForm(false); }} data-testid={`button-edit-contact-${cp.id}`}>
+                              <Pencil className="w-3 h-3" />
+                            </Button>
+                            <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { if (confirm("Remove this contact?")) deleteContactMutation.mutate(cp.id); }} data-testid={`button-delete-contact-${cp.id}`}>
+                              <Trash2 className="w-3 h-3" />
+                            </Button>
                           </div>
                         </div>
-                        <div className="flex gap-1 flex-shrink-0">
-                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { setEditingContact(cp); setShowContactForm(false); }} data-testid={`button-edit-contact-${cp.id}`}>
-                            <Pencil className="w-3 h-3" />
-                          </Button>
-                          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { if (confirm("Remove this contact?")) deleteContactMutation.mutate(cp.id); }} data-testid={`button-delete-contact-${cp.id}`}>
-                            <Trash2 className="w-3 h-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground text-center py-3">No contact persons added yet.</p>
-            )}
-          </div>
-
-          <Separator />
-
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold">Recent Documents</p>
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { navigate(`/quotes/new?customerId=${customer.id}`); onClose(); }} data-testid="button-new-quote-for-customer">
-                <Plus className="w-3 h-3 mr-1" />
-                New Quote
-              </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground text-center py-3">No contact persons added yet.</p>
+              )}
             </div>
-            {recentQuotes && recentQuotes.length > 0 ? (
-              <div className="space-y-2">
-                {recentQuotes.map((q: any) => (
-                  <button
-                    key={q.id}
-                    className="w-full flex items-center justify-between p-2.5 border rounded-md bg-card hover:bg-muted/50 transition-colors text-left"
-                    onClick={() => { navigate(`/quotes/${q.id}`); onClose(); }}
-                    data-testid={`recent-quote-${q.id}`}
-                  >
-                    <div>
-                      <p className="text-sm font-medium">{q.docNumber}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(q.createdAt).toLocaleDateString()}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[q.status] || ""}`}>{q.status}</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-                    </div>
-                  </button>
-                ))}
+          </TabsContent>
+
+          {/* Documents Tab */}
+          <TabsContent value="documents" className="mt-0">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-sm font-semibold">Recent Documents</p>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { navigate(`/quotes/new?customerId=${customer.id}`); onClose(); }} data-testid="button-new-quote-for-customer">
+                  <Plus className="w-3 h-3 mr-1" />
+                  New Quote
+                </Button>
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground text-center py-3">No documents yet.</p>
-            )}
-          </div>
-        </div>
+              {recentQuotes && recentQuotes.length > 0 ? (
+                <div className="space-y-2">
+                  {recentQuotes.map((q) => (
+                    <button
+                      key={q.id}
+                      className="w-full flex items-center justify-between p-2.5 border rounded-md bg-card hover:bg-muted/50 transition-colors text-left"
+                      onClick={() => { navigate(`/quotes/${q.id}`); onClose(); }}
+                      data-testid={`recent-quote-${q.id}`}
+                    >
+                      <div>
+                        <p className="text-sm font-medium">{q.docNumber || `#${q.id}`}</p>
+                        <p className="text-xs text-muted-foreground">{new Date(q.createdAt).toLocaleDateString()}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[q.status ?? "draft"] || ""}`}>{q.status}</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground text-center py-3">No documents yet.</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Account Statement Tab */}
+          <TabsContent value="statement" className="mt-0">
+            <AccountStatementTab customer={customer} open={open} />
+          </TabsContent>
+        </Tabs>
       </SheetContent>
     </Sheet>
   );
