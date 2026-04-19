@@ -790,7 +790,12 @@ export async function registerRoutes(
       if (customerIdFilter) {
         allQuotes = allQuotes.filter((q: any) => q.customerId === customerIdFilter);
       }
-      res.json(allQuotes);
+      const paymentTotals = await storage.getDocumentPaymentTotals(cid);
+      const quotesWithPayments = allQuotes.map((q: any) => ({
+        ...q,
+        amountPaid: paymentTotals.get(q.id) ?? 0,
+      }));
+      res.json(quotesWithPayments);
     } catch (error) {
       console.error("Error fetching quotes:", error);
       res.status(500).json({ error: "Failed to fetch quotes" });
@@ -1085,6 +1090,21 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting comment:", error);
       res.status(500).json({ error: "Failed to delete comment" });
+    }
+  });
+
+  app.get("/api/quotes/:id/transactions", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+    try {
+      const user = (req as any).currentUser;
+      if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
+      const cid: number = user.companyId;
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id) || id < 1) return res.status(400).json({ error: "Invalid quote id" });
+      const txs = await storage.getTransactionsByDocument(id, cid);
+      res.json(txs);
+    } catch (error) {
+      console.error("Error fetching document transactions:", error);
+      res.status(500).json({ error: "Failed to fetch transactions" });
     }
   });
 

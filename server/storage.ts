@@ -191,6 +191,7 @@ export interface IStorage {
   getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]>;
   getTransactionsByCompany(companyId: number, limit?: number, offset?: number): Promise<Transaction[]>;
   getTransactionsByDocument(documentId: number, companyId: number): Promise<Transaction[]>;
+  getDocumentPaymentTotals(companyId: number): Promise<Map<number, number>>;
   processPayment(params: {
     companyId: number;
     customerId: number;
@@ -1053,6 +1054,34 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(transactions)
       .where(and(eq(transactions.documentId, documentId), eq(transactions.companyId, companyId)))
       .orderBy(desc(transactions.date));
+  }
+
+  async getDocumentPaymentTotals(companyId: number): Promise<Map<number, number>> {
+    const results = await db
+      .select({
+        documentId: transactions.documentId,
+        netPaid: sqlExpr<string>`
+          SUM(CASE WHEN ${transactions.type} = 'PAYMENT_RECEIVED' THEN ${transactions.amount}
+                   WHEN ${transactions.type} = 'REFUND_ISSUED' THEN -${transactions.amount}
+                   ELSE 0 END)
+        `,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.companyId, companyId),
+          isNotNull(transactions.documentId)
+        )
+      )
+      .groupBy(transactions.documentId);
+
+    const map = new Map<number, number>();
+    for (const r of results) {
+      if (r.documentId !== null) {
+        map.set(r.documentId, Number(r.netPaid));
+      }
+    }
+    return map;
   }
 
   async processPayment(params: {

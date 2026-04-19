@@ -17,7 +17,7 @@ import {
   MapPin, CreditCard, CalendarDays, Truck, Mail, MailOpen, MessageSquare, X, Receipt, Pencil, Search, Mic, MicOff, Files, Send, Paperclip, Bold, Italic, List, Loader2, Link2, Link2Off, TrendingUp,
 } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
-import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile, AppSettings, Product } from "@shared/schema";
+import type { Quote, QuoteView, BankAccount, QuoteAddress, QuoteComment, CompanyProfile, AppSettings, Product, Transaction } from "@shared/schema";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
@@ -152,6 +152,16 @@ export default function QuoteDetail() {
 
   const { data: allProducts = [] } = useQuery<Product[]>({
     queryKey: ["/api/products"],
+  });
+
+  const { data: documentTransactions = [] } = useQuery<Transaction[]>({
+    queryKey: ["/api/quotes", id, "transactions"],
+    queryFn: async () => {
+      const res = await fetch(`/api/quotes/${id}/transactions`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch transactions");
+      return res.json();
+    },
+    enabled: !!id,
   });
 
   const updateMutation = useMutation({
@@ -914,6 +924,72 @@ export default function QuoteDetail() {
           </CardContent>
         </Card>
       )}
+
+      <Card data-testid="card-payment-history">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <CreditCard className="w-4 h-4" />
+              Payment History
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {documentTransactions.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-payment-history">No payments recorded yet.</p>
+            ) : (
+            <div className="space-y-2">
+              {documentTransactions.map((tx) => {
+                const typeLabel = tx.type === "PAYMENT_RECEIVED" ? "Payment" : tx.type === "REFUND_ISSUED" ? "Refund" : "Invoice Issued";
+                const isPayment = tx.type === "PAYMENT_RECEIVED";
+                const isRefund = tx.type === "REFUND_ISSUED";
+                return (
+                  <div key={tx.id} className="flex items-center justify-between gap-3 py-2 border-b last:border-0" data-testid={`transaction-${tx.id}`}>
+                    <div className="flex items-center gap-2">
+                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${isPayment ? "bg-emerald-500" : isRefund ? "bg-red-500" : "bg-blue-500"}`} />
+                      <div>
+                        <p className="text-sm font-medium">{typeLabel}</p>
+                        <p className="text-xs text-muted-foreground">{new Date(tx.date).toLocaleDateString()}{tx.notes ? ` · ${tx.notes}` : ""}</p>
+                      </div>
+                    </div>
+                    <span className={`font-semibold text-sm tabular-nums ${isPayment ? "text-emerald-600 dark:text-emerald-400" : isRefund ? "text-red-600 dark:text-red-400" : "text-blue-600 dark:text-blue-400"}`} data-testid={`transaction-amount-${tx.id}`}>
+                      {isRefund ? "-" : "+"}{Number(tx.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {tx.currency}
+                    </span>
+                  </div>
+                );
+              })}
+              {(() => {
+                const totalPaid = documentTransactions
+                  .filter(tx => tx.type === "PAYMENT_RECEIVED")
+                  .reduce((sum, tx) => sum + Number(tx.amount), 0);
+                const totalRefunded = documentTransactions
+                  .filter(tx => tx.type === "REFUND_ISSUED")
+                  .reduce((sum, tx) => sum + Number(tx.amount), 0);
+                const netPaid = totalPaid - totalRefunded;
+                const outstanding = total - netPaid;
+                return (
+                  <div className="pt-2 mt-1 space-y-1">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Total Received</span>
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400" data-testid="text-total-received">{netPaid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {quote.currency}</span>
+                    </div>
+                    {outstanding > 0.005 && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Outstanding Balance</span>
+                        <span className="font-bold text-amber-600 dark:text-amber-400" data-testid="text-outstanding-balance">{outstanding.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {quote.currency}</span>
+                      </div>
+                    )}
+                    {outstanding <= 0.005 && (
+                      <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 font-medium" data-testid="text-fully-paid">
+                        <div className="w-2 h-2 rounded-full bg-emerald-500" />
+                        Fully paid
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+            )}
+          </CardContent>
+        </Card>
 
       <Card>
         <CardContent className="p-4">

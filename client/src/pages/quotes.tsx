@@ -9,6 +9,8 @@ import { Plus, Search, FileText, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-
 import { useState } from "react";
 import type { Quote } from "@shared/schema";
 
+type QuoteWithPayment = Quote & { amountPaid: number };
+
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
     draft:    "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
@@ -55,6 +57,29 @@ function PaymentStatusBadge({ status }: { status?: string | null }) {
   );
 }
 
+function TransactionPaymentBadge({ amountPaid, total }: { amountPaid: number; total: number }) {
+  if (total <= 0) return null;
+  if (amountPaid >= total) {
+    return (
+      <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+        Paid
+      </span>
+    );
+  }
+  if (amountPaid > 0) {
+    return (
+      <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+        Partial
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">
+      Unpaid
+    </span>
+  );
+}
+
 const STATUS_FILTERS = ["all", "draft", "sent", "viewed", "approved", "rejected"];
 const STATUS_LABELS: Record<string, string> = { all: "All", draft: "Draft", sent: "Sent", viewed: "Viewed", approved: "Approved", rejected: "Rejected" };
 
@@ -79,7 +104,7 @@ export default function Quotes() {
 
   const queryParams = new URLSearchParams({ sortBy, order }).toString();
 
-  const { data: quotes, isLoading } = useQuery<Quote[]>({
+  const { data: quotes, isLoading } = useQuery<QuoteWithPayment[]>({
     queryKey: ["/api/quotes", sortBy, order],
     queryFn: async () => {
       const res = await fetch(`/api/quotes?${queryParams}`, { credentials: "include" });
@@ -208,12 +233,20 @@ export default function Quotes() {
                         {quote.docNumber || `#${quote.id}`} &middot; {quote.items.length} item{quote.items.length !== 1 ? "s" : ""} &middot; {new Date(quote.createdAt).toLocaleDateString()}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="font-bold text-sm tabular-nums" data-testid={`text-list-total-${quote.id}`}>
-                        {Number(quote.total).toLocaleString()} {quote.currency}
-                      </span>
+                    <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+                      <div className="text-right">
+                        <span className="font-bold text-sm tabular-nums" data-testid={`text-list-total-${quote.id}`}>
+                          {Number(quote.total).toLocaleString()} {quote.currency}
+                        </span>
+                        {quote.amountPaid > 0 && quote.amountPaid < Number(quote.total) && (
+                          <p className="text-xs text-muted-foreground" data-testid={`text-list-balance-${quote.id}`}>
+                            {(Number(quote.total) - quote.amountPaid).toLocaleString()} outstanding
+                          </p>
+                        )}
+                      </div>
                       <TypeBadge type={quote.type} />
                       <StatusBadge status={quote.status} />
+                      <TransactionPaymentBadge amountPaid={quote.amountPaid} total={Number(quote.total)} />
                       <PaymentStatusBadge status={quote.paymentStatus} />
                     </div>
                   </div>
