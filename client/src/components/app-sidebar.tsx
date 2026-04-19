@@ -11,11 +11,12 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, FileText, Plus, Sparkles, Package, Landmark, Users, User, Settings, LogOut, Zap, StickyNote, CalendarDays, ShieldCheck, Calculator, GitBranch } from "lucide-react";
+import { LayoutDashboard, FileText, Sparkles, Package, Landmark, Users, User, Settings, LogOut, Zap, StickyNote, CalendarDays, ShieldCheck, Calculator, GitBranch } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import type { CompanyProfile } from "@shared/schema";
 
 type CurrentUser = { id: number; email: string; name: string; role?: string };
 
@@ -88,6 +89,11 @@ function navItems(role?: string) {
 export function AppSidebar() {
   const [location] = useLocation();
   const { data: user } = useQuery<CurrentUser>({ queryKey: ["/api/auth/me"] });
+  const { data: profile } = useQuery<CompanyProfile | null>({
+    queryKey: ["/api/profile"],
+    enabled: user?.role === "owner",
+  });
+  const profileIncomplete = user?.role === "owner" && !profile?.companyName;
 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/auth/logout");
@@ -121,6 +127,7 @@ export function AppSidebar() {
             <SidebarMenu>
               {items.map((item) => {
                 const isActive = location === item.url || (item.url !== "/" && location.startsWith(item.url));
+                const showDot = profileIncomplete && item.url === "/settings";
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
@@ -134,7 +141,10 @@ export function AppSidebar() {
                     >
                       <Link href={item.url} data-testid={`nav-${item.title.toLowerCase().replace(/\s+/g, "-")}`}>
                         <item.icon className="w-4 h-4" />
-                        <span>{item.title}</span>
+                        <span className="flex-1">{item.title}</span>
+                        {showDot && (
+                          <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" data-testid="dot-settings-incomplete" title="Company profile incomplete" />
+                        )}
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>

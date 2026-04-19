@@ -181,6 +181,7 @@ export interface IStorage {
   getEmailTemplate(companyId: number, templateType: string): Promise<EmailTemplate | undefined>;
   upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
   seedEmailTemplates(companyId: number): Promise<void>;
+  seedCompanyDefaults(companyId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -949,6 +950,41 @@ export class DatabaseStorage implements IStorage {
 
     for (const tpl of defaults) {
       await db.insert(emailTemplates).values(tpl).onConflictDoNothing();
+    }
+  }
+
+  async seedCompanyDefaults(companyId: number): Promise<void> {
+    // Seed pipeline stages
+    const existingStages = await this.getAllPipelineStages(companyId);
+    if (existingStages.length === 0) {
+      const defaultStages = [
+        { companyId, name: "Lead",              color: "blue",   sortOrder: 0 },
+        { companyId, name: "Qualified",         color: "violet", sortOrder: 1 },
+        { companyId, name: "Proposal Sent",     color: "yellow", sortOrder: 2 },
+        { companyId, name: "Negotiation",       color: "orange", sortOrder: 3 },
+        { companyId, name: "Won",               color: "green",  sortOrder: 4 },
+        { companyId, name: "Lost",              color: "red",    sortOrder: 5 },
+        { companyId, name: "Archived",          color: "slate",  sortOrder: 6 },
+      ];
+      for (const stage of defaultStages) {
+        await db.insert(pipelineStages).values(stage).onConflictDoNothing();
+      }
+    }
+
+    // Seed note tags
+    const existingTags = await db.select().from(noteTags).where(eq(noteTags.companyId, companyId));
+    if (existingTags.length === 0) {
+      const defaultNoteTags = [
+        { companyId, name: "Follow-up", colorCode: "#f97316" },
+        { companyId, name: "Important", colorCode: "#ef4444" },
+        { companyId, name: "Call",      colorCode: "#3b82f6" },
+        { companyId, name: "Meeting",   colorCode: "#8b5cf6" },
+        { companyId, name: "Task",      colorCode: "#22c55e" },
+        { companyId, name: "Idea",      colorCode: "#eab308" },
+      ];
+      for (const tag of defaultNoteTags) {
+        await db.insert(noteTags).values(tag).onConflictDoNothing();
+      }
     }
   }
 }

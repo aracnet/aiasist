@@ -206,8 +206,9 @@ export async function registerRoutes(
         verifiedAt,
       });
 
-      // Seed email templates for this new company
+      // Seed email templates + pipeline stages + note tags for this new company
       await storage.seedEmailTemplates(companyId);
+      await storage.seedCompanyDefaults(companyId);
 
       if (autoVerify) {
         req.session.userId = user.id;
@@ -481,6 +482,41 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error saving settings:", error);
       res.status(500).json({ error: "Failed to save settings" });
+    }
+  });
+
+  // ── Exchange Rate Auto-fetch ──────────────────────────────────────────────
+
+  app.get("/api/settings/exchange-rates/fetch", async (req, res) => {
+    try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const settings = await storage.getAppSettings(cid);
+      const baseCurrency = settings?.defaultCurrency || "TRY";
+      const supported = ["USD", "EUR", "GBP", "AED", "SAR", "CHF", "JPY"].filter(c => c !== baseCurrency);
+
+      const apiUrl = `https://open.er-api.com/v6/latest/${baseCurrency}`;
+      const response = await fetch(apiUrl);
+      if (!response.ok) {
+        return res.status(502).json({ error: "Failed to fetch rates from exchange API" });
+      }
+      const data = await response.json() as { result: string; rates: Record<string, number> };
+      if (data.result !== "success" || !data.rates) {
+        return res.status(502).json({ error: "Invalid response from exchange API" });
+      }
+
+      // Rates from open.er-api: 1 baseCurrency = data.rates[X] foreign
+      // We need: 1 foreign = ? baseCurrency  → invert each rate
+      const rates: Record<string, number> = {};
+      for (const cur of supported) {
+        const raw = data.rates[cur];
+        if (raw && raw > 0) {
+          rates[cur] = Math.round((1 / raw) * 10000) / 10000;
+        }
+      }
+      res.json({ rates, fetchedAt: new Date().toISOString(), base: baseCurrency });
+    } catch (error) {
+      console.error("Error fetching exchange rates:", error);
+      res.status(500).json({ error: "Failed to fetch exchange rates" });
     }
   });
 

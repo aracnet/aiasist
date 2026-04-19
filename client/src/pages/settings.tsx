@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown } from "lucide-react";
+import { Save, Plus, X, Tag, Coins, Receipt, Package, Building2, Upload, Hash, StickyNote, Pencil, Check, Mail, Layers, Trash2, ArrowLeftRight, Settings2, ArrowUp, ArrowDown, RefreshCw, AlertTriangle } from "lucide-react";
 import type { AppSettings, CompanyProfile, NoteTag, EmailTemplate, PipelineStage } from "@shared/schema";
 
 const PRESET_COLORS = [
@@ -437,6 +437,9 @@ export default function Settings() {
   const [newTag, setNewTag] = useState("");
   const [newProductTag, setNewProductTag] = useState("");
 
+  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const [isFetchingRates, setIsFetchingRates] = useState(false);
+
   const [companyName, setCompanyName] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
@@ -599,6 +602,24 @@ export default function Settings() {
     setProductTags(productTags.filter(x => x !== t));
   };
 
+  const handleFetchRates = async () => {
+    setIsFetchingRates(true);
+    try {
+      const res = await fetch("/api/settings/exchange-rates/fetch");
+      if (!res.ok) throw new Error("Failed to fetch rates");
+      const data: { rates: Record<string, number>; fetchedAt: string } = await res.json();
+      const strMap: Record<string, string> = {};
+      for (const [k, v] of Object.entries(data.rates)) strMap[k] = String(v);
+      setExchangeRates(prev => ({ ...prev, ...strMap }));
+      setFetchedAt(data.fetchedAt);
+      toast({ title: "Live rates loaded", description: "Review and click Save Settings to apply." });
+    } catch {
+      toast({ title: "Could not fetch rates", description: "Check your connection and try again.", variant: "destructive" });
+    } finally {
+      setIsFetchingRates(false);
+    }
+  };
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -646,6 +667,15 @@ export default function Settings() {
 
         <TabsContent value="company" className="space-y-4">
       <section className="space-y-4">
+        {!companyName.trim() && !profileLoading && (
+          <div className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 px-4 py-3" data-testid="banner-profile-incomplete">
+            <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Company profile is incomplete</p>
+              <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Fill in your company name below so it appears on invoices and documents.</p>
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <Building2 className="w-5 h-5" />
@@ -910,15 +940,35 @@ export default function Settings() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <ArrowLeftRight className="w-5 h-5" />
-                Exchange Rates
-              </CardTitle>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <ArrowLeftRight className="w-5 h-5" />
+                  Exchange Rates
+                </CardTitle>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleFetchRates}
+                  disabled={isFetchingRates}
+                  data-testid="button-fetch-rates"
+                  className="h-8 gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isFetchingRates ? "animate-spin" : ""}`} />
+                  {isFetchingRates ? "Fetching..." : "Fetch Live Rates"}
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                Set how many <strong>{defaultCurrency}</strong> each foreign currency is worth. Used to calculate cost and profit in a common currency.
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">
+                  Set how many <strong>{defaultCurrency}</strong> each foreign currency is worth. Used to calculate cost and profit in a common currency.
+                </p>
+              </div>
+              {fetchedAt && (
+                <p className="text-xs text-muted-foreground" data-testid="text-fetched-at">
+                  Last fetched: {new Date(fetchedAt).toLocaleString()}
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {["USD", "EUR", "GBP", "AED", "SAR", "CHF", "JPY"].filter(c => c !== defaultCurrency).map(cur => (
                   <div key={cur} className="flex items-center gap-2">
