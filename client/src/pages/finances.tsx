@@ -20,6 +20,18 @@ type TransactionWithDetails = Transaction & {
   documentNumber?: string;
 };
 
+function formatRatesAge(updatedAt: string | Date | null | undefined): string {
+  if (!updatedAt) return "Configure rates in Settings to see an estimated total";
+  const diffMs = Date.now() - new Date(updatedAt).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "Rates updated just now";
+  if (mins < 60) return `Rates updated ${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Rates updated ${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `Rates updated ${days}d ago`;
+}
+
 function BankAccountForm({ account, onClose }: { account?: BankAccount; onClose: () => void }) {
   const { toast } = useToast();
   const [nickname, setNickname] = useState(account?.nickname || "");
@@ -289,6 +301,11 @@ export default function FinancesPage() {
                     </div>
                   )}
                 </div>
+                {hasMultipleCurrencies && (
+                  <p className="text-xs text-muted-foreground mt-3" data-testid="text-rates-updated">
+                    {formatRatesAge(settings?.exchangeRatesUpdatedAt)}
+                  </p>
+                )}
               </CardContent>
             </Card>
           </div>
