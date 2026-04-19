@@ -972,10 +972,11 @@ export async function registerRoutes(
       const quote = await storage.updateQuote(id, cid, updateData);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
-      // Auto-insert INVOICE_ISSUED transaction when an invoice is sent or approved
+      // Auto-insert INVOICE_ISSUED transaction when an invoice is sent, approved,
+      // or when a proforma/quote is converted to an invoice via a type change patch
       if (
         quote.type === "invoice" &&
-        (status === "sent" || status === "approved") &&
+        (status === "sent" || status === "approved" || type === "invoice") &&
         quote.customerId
       ) {
         await storage.createTransactionIdempotent({
@@ -1027,6 +1028,19 @@ export async function registerRoutes(
       if (req.session.userId) {
         const actor = await storage.getUserById(req.session.userId);
         await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "converted", "invoice", id, `${invoiceNumber} — ${quote.clientName}`);
+      }
+      if (updated && updated.customerId) {
+        await storage.createTransactionIdempotent({
+          companyId: cid,
+          customerId: updated.customerId,
+          date: new Date(),
+          type: "INVOICE_ISSUED",
+          amount: String(updated.total),
+          currency: updated.currency ?? "TRY",
+          documentId: updated.id,
+          bankAccountId: updated.bankAccountId ?? null,
+          notes: `Invoice ${invoiceNumber} issued`,
+        });
       }
       res.json(updated);
     } catch (error) {
