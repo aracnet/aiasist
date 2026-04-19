@@ -85,6 +85,11 @@ export default function QuoteDetail() {
   const [commentSearch, setCommentSearch] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
+  const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
+  const [rpDate, setRpDate] = useState(new Date().toISOString().slice(0, 10));
+  const [rpAmount, setRpAmount] = useState("");
+  const [rpBankAccountId, setRpBankAccountId] = useState("");
+  const [rpNotes, setRpNotes] = useState("");
   const [emailRecipients, setEmailRecipients] = useState<string[]>([]);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailDraftLoading, setEmailDraftLoading] = useState(false);
@@ -162,6 +167,48 @@ export default function QuoteDetail() {
       return res.json();
     },
     enabled: !!id,
+  });
+
+  const { data: bankAccounts = [] } = useQuery<BankAccount[]>({ queryKey: ["/api/bank-accounts"] });
+
+  const recordPaymentMutation = useMutation({
+    mutationFn: async () => {
+      const parsedAmount = parseFloat(rpAmount);
+      if (!parsedAmount || parsedAmount <= 0 || isNaN(parsedAmount)) {
+        throw new Error("Please enter a valid positive amount");
+      }
+      const parsedDate = new Date(rpDate);
+      if (isNaN(parsedDate.getTime())) {
+        throw new Error("Please enter a valid date");
+      }
+      const selectedAccount = bankAccounts.find(acc => String(acc.id) === rpBankAccountId);
+      const payload: Record<string, unknown> = {
+        customerId: data!.customerId,
+        date: parsedDate.toISOString(),
+        amount: parsedAmount,
+        currency: selectedAccount?.currency ?? data!.currency ?? "USD",
+        bankAccountId: parseInt(rpBankAccountId),
+        documentId: parseInt(id!),
+      };
+      if (rpNotes.trim()) payload.notes = rpNotes.trim();
+      await apiRequest("POST", "/api/transactions/payment", payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes", id, "transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      toast({ title: "Payment recorded successfully" });
+      setRecordPaymentOpen(false);
+      setRpAmount("");
+      setRpBankAccountId("");
+      setRpNotes("");
+      setRpDate(new Date().toISOString().slice(0, 10));
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
   });
 
   const updateMutation = useMutation({
@@ -926,11 +973,22 @@ export default function QuoteDetail() {
       )}
 
       <Card data-testid="card-payment-history">
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-lg flex items-center gap-2">
               <CreditCard className="w-4 h-4" />
               Payment History
             </CardTitle>
+            {quote.customerId && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setRecordPaymentOpen(true)}
+                data-testid="button-record-payment"
+              >
+                <CreditCard className="w-4 h-4 mr-1" />
+                Record Payment
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
             {documentTransactions.length === 0 ? (
@@ -1180,6 +1238,73 @@ export default function QuoteDetail() {
               )}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={recordPaymentOpen} onOpenChange={v => { if (!v) setRecordPaymentOpen(false); }}>
+        <DialogContent className="max-w-sm" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4" />
+              Record Payment
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Date *</Label>
+              <Input
+                type="date"
+                value={rpDate}
+                onChange={e => setRpDate(e.target.value)}
+                data-testid="input-rp-date"
+              />
+            </div>
+            <div>
+              <Label>Amount *</Label>
+              <Input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={rpAmount}
+                onChange={e => setRpAmount(e.target.value)}
+                placeholder="0.00"
+                data-testid="input-rp-amount"
+              />
+            </div>
+            <div>
+              <Label>Bank Account *</Label>
+              <Select value={rpBankAccountId} onValueChange={setRpBankAccountId}>
+                <SelectTrigger data-testid="select-rp-bank">
+                  <SelectValue placeholder="Select bank account" />
+                </SelectTrigger>
+                <SelectContent>
+                  {bankAccounts.map(acc => (
+                    <SelectItem key={acc.id} value={String(acc.id)}>
+                      {acc.nickname || acc.bankName} ({acc.currency})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Notes (optional)</Label>
+              <Input
+                type="text"
+                value={rpNotes}
+                onChange={e => setRpNotes(e.target.value)}
+                placeholder="Payment reference, cheque no., etc."
+                data-testid="input-rp-notes"
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => recordPaymentMutation.mutate()}
+              disabled={!rpAmount || !rpBankAccountId || recordPaymentMutation.isPending}
+              data-testid="button-confirm-record-payment"
+            >
+              {recordPaymentMutation.isPending ? "Saving..." : "Record Payment"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
