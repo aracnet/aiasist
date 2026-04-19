@@ -491,6 +491,17 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/settings/seed-defaults", async (req, res) => {
+    try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      await storage.seedCompanyDefaults(cid);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error seeding defaults:", error);
+      res.status(500).json({ error: "Failed to seed defaults" });
+    }
+  });
+
   // ── Exchange Rate Auto-fetch ──────────────────────────────────────────────
 
   app.get("/api/settings/exchange-rates/fetch", async (req, res) => {

@@ -30,6 +30,16 @@ function NoteTagsSection() {
 
   const { data: tags = [], isLoading } = useQuery<NoteTag[]>({ queryKey: ["/api/note-tags"] });
 
+  const loadDefaultsMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/settings/seed-defaults"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/note-tags"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] });
+      toast({ title: "Varsayılan etiketler yüklendi" });
+    },
+    onError: (err: any) => toast({ title: "Hata", description: err.message, variant: "destructive" }),
+  });
+
   const createTag = useMutation({
     mutationFn: () => apiRequest("POST", "/api/note-tags", { name: newName.trim(), colorCode: newColor }),
     onSuccess: () => {
@@ -87,7 +97,19 @@ function NoteTagsSection() {
         ) : (
           <div className="space-y-2">
             {tags.length === 0 && (
-              <p className="text-sm text-muted-foreground">Henüz etiket yok.</p>
+              <div className="flex items-center gap-3">
+                <p className="text-sm text-muted-foreground">Henüz etiket yok.</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => loadDefaultsMutation.mutate()}
+                  disabled={loadDefaultsMutation.isPending}
+                  data-testid="button-load-default-tags"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                  Load defaults
+                </Button>
+              </div>
             )}
             {tags.map(tag => (
               <div key={tag.id} className="p-2 border rounded-md">
@@ -244,6 +266,16 @@ function PipelineStagesSection() {
     queryKey: ["/api/pipeline/stages"],
   });
 
+  const loadDefaultsMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/settings/seed-defaults"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pipeline/stages"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/note-tags"] });
+      toast({ title: "Default stages loaded" });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
   const createMutation = useMutation({
     mutationFn: (data: { name: string; color: string; sortOrder: number }) =>
       apiRequest("POST", "/api/pipeline/stages", data),
@@ -318,6 +350,21 @@ function PipelineStagesSection() {
           <div className="space-y-2">{[...Array(4)].map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : (
           <>
+            {stages.length === 0 && (
+              <div className="flex items-center gap-3">
+                <p className="text-sm text-muted-foreground">Henüz aşama yok.</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => loadDefaultsMutation.mutate()}
+                  disabled={loadDefaultsMutation.isPending}
+                  data-testid="button-load-default-stages"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                  Load defaults
+                </Button>
+              </div>
+            )}
             {[...stages].sort((a, b) => a.sortOrder - b.sortOrder).map((stage, idx, sorted) =>
               editingId === stage.id ? (
                 <div key={stage.id} className="space-y-2 p-2 border rounded-md bg-muted/30">
