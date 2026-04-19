@@ -586,6 +586,34 @@ export default function Settings() {
     }
   }, [settings]);
 
+  // Track which stale snapshot we've already attempted a one-shot refetch for,
+  // so we don't keep scheduling retries if the background refresh fails.
+  const refreshedForSnapshot = useRef<string | null>(null);
+
+  // When auto-refresh is enabled and rates are stale, the server triggers a
+  // background re-fetch after responding. Re-query settings after a short delay
+  // so the freshly-fetched rates and updated timestamp show up automatically.
+  // Only one attempt is made per stale snapshot to avoid accidental polling.
+  useEffect(() => {
+    if (!settings) return;
+    const autoRefresh = (settings as any).autoRefreshRates;
+    if (!autoRefresh) return;
+    const intervalHours = Math.min(720, Math.max(1, (settings as any).autoRefreshRatesInterval ?? 24));
+    const intervalMs = intervalHours * 60 * 60 * 1000;
+    const lastUpdatedRaw: string | null = (settings as any).exchangeRatesUpdatedAt ?? null;
+    const lastUpdated = lastUpdatedRaw ? new Date(lastUpdatedRaw).getTime() : 0;
+    const isStale = Date.now() - lastUpdated > intervalMs;
+    if (!isStale) return;
+    // Use the raw timestamp (or "never") as a key for this stale snapshot.
+    const snapshotKey = lastUpdatedRaw ?? "never";
+    if (refreshedForSnapshot.current === snapshotKey) return;
+    refreshedForSnapshot.current = snapshotKey;
+    const timer = setTimeout(() => {
+      queryClient.invalidateQueries({ queryKey: ["/api/settings"] });
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [settings]);
+
   useEffect(() => {
     if (profile) {
       setCompanyName(profile.companyName || "");
