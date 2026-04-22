@@ -189,6 +189,7 @@ export interface IStorage {
   createTransaction(data: InsertTransaction): Promise<Transaction>;
   createTransactionIdempotent(data: InsertTransaction): Promise<Transaction | null>;
   deleteInvoiceIssuedTransaction(documentId: number, companyId: number): Promise<void>;
+  deleteTransaction(id: number, companyId: number): Promise<void>;
   getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]>;
   getTransactionsByCompany(companyId: number, limit?: number, offset?: number): Promise<Transaction[]>;
   getTransactionsByDocument(documentId: number, companyId: number): Promise<Transaction[]>;
@@ -1045,6 +1046,51 @@ export class DatabaseStorage implements IStorage {
         eq(transactions.type, "INVOICE_ISSUED")
       )
     );
+  }
+
+  async deleteTransaction(id: number, companyId: number): Promise<void> {
+    await db.transaction(async (trx) => {
+      const [tx] = await trx.select().from(transactions)
+        .where(and(eq(transactions.id, id), eq(transactions.companyId, companyId)));
+      if (!tx) throw new Error("Transaction not found");
+      if (tx.type !== "PAYMENT_RECEIVED" && tx.type !== "REFUND_ISSUED") {
+        throw new Error("Only PAYMENT_RECEIVED and REFUND_ISSUED transactions can be deleted");
+      }
+
+      // Reverse the bank balance effect
+      if (tx.bankAccountId) {
+        const delta = tx.type === "PAYMENT_RECEIVED"
+          ? `-${tx.amount}`
+          : `${tx.amount}`;
+        await trx.update(bankAccounts)
+          .set({ currentBalance: sqlExpr`current_balance + ${delta}` })
+          .where(and(eq(bankAccounts.id, tx.bankAccountId), eq(bankAccounts.companyId, companyId)));
+      }
+
+      // Delete the transaction
+      await trx.delete(transactions).where(eq(transactions.id, id));
+
+      // If linked to a document, recalculate its payment status using net paid (payments minus refunds)
+      if (tx.documentId) {
+        const remaining = await trx.select().from(transactions)
+          .where(and(
+            eq(transactions.documentId, tx.documentId),
+            eq(transactions.companyId, companyId),
+            or(eq(transactions.type, "PAYMENT_RECEIVED"), eq(transactions.type, "REFUND_ISSUED")),
+          ));
+        const netPaid = remaining.reduce((sum, t) => {
+          const amt = Number(t.amount);
+          return t.type === "PAYMENT_RECEIVED" ? sum + amt : sum - amt;
+        }, 0);
+        const [doc] = await trx.select().from(quotes)
+          .where(and(eq(quotes.id, tx.documentId), eq(quotes.companyId, companyId)));
+        if (doc) {
+          const newStatus = netPaid <= 0 ? "unpaid" : netPaid >= Number(doc.total) ? "paid" : "partial";
+          await trx.update(quotes).set({ paymentStatus: newStatus })
+            .where(and(eq(quotes.id, tx.documentId), eq(quotes.companyId, companyId)));
+        }
+      }
+    });
   }
 
   async getTransactionsByCustomer(customerId: number, companyId: number): Promise<Transaction[]> {

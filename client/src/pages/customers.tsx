@@ -10,12 +10,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2, TrendingUp, TrendingDown } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2, TrendingUp, TrendingDown, XCircle } from "lucide-react";
 import { SiLinkedin, SiInstagram, SiFacebook } from "react-icons/si";
 import type { Customer, AppSettings, BankAccount, Transaction, Quote } from "@shared/schema";
 
@@ -496,6 +497,8 @@ function PaymentDialog({
 function AccountStatementTab({ customer, open }: { customer: Customer; open: boolean }) {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [refundDialogOpen, setRefundDialogOpen] = useState(false);
+  const [confirmDeleteTxId, setConfirmDeleteTxId] = useState<number | null>(null);
+  const { toast } = useToast();
 
   const { data: transactions = [], isLoading } = useQuery<TransactionWithDetails[]>({
     queryKey: ["/api/customers", customer.id, "transactions"],
@@ -505,6 +508,24 @@ function AccountStatementTab({ customer, open }: { customer: Customer; open: boo
       return res.json();
     },
     enabled: open,
+  });
+
+  const deleteTransactionMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/transactions/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers", customer.id, "transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
+      toast({ title: "Transaction deleted" });
+      setConfirmDeleteTxId(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+      setConfirmDeleteTxId(null);
+    },
   });
 
   const summary = useMemo(() => {
@@ -587,12 +608,14 @@ function AccountStatementTab({ customer, open }: { customer: Customer; open: boo
                   <th className="px-2 py-2 text-left font-medium text-muted-foreground">Bank</th>
                   <th className="px-2 py-2 text-right font-medium text-muted-foreground">Amount</th>
                   <th className="px-2 py-2 text-right font-medium text-muted-foreground">Balance</th>
+                  <th className="px-2 py-2 w-8"></th>
                 </tr>
               </thead>
               <tbody>
                 {txWithBalance.map(tx => {
                   const isInvoice = tx.type === "INVOICE_ISSUED";
                   const isPayment = tx.type === "PAYMENT_RECEIVED";
+                  const isDeletable = tx.type === "PAYMENT_RECEIVED" || tx.type === "REFUND_ISSUED";
                   return (
                     <tr key={tx.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`row-stmt-${tx.id}`}>
                       <td className="px-2 py-2 text-muted-foreground whitespace-nowrap">
@@ -616,6 +639,19 @@ function AccountStatementTab({ customer, open }: { customer: Customer; open: boo
                       <td className={`px-2 py-2 text-right tabular-nums ${tx.runningBalance > 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                         {tx.runningBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
+                      <td className="px-1 py-1 text-center">
+                        {isDeletable && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                            onClick={() => setConfirmDeleteTxId(tx.id)}
+                            data-testid={`button-delete-tx-${tx.id}`}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -627,6 +663,28 @@ function AccountStatementTab({ customer, open }: { customer: Customer; open: boo
 
       <PaymentDialog customerId={customer.id} type="payment" open={paymentDialogOpen} onClose={() => setPaymentDialogOpen(false)} />
       <PaymentDialog customerId={customer.id} type="refund" open={refundDialogOpen} onClose={() => setRefundDialogOpen(false)} />
+
+      <AlertDialog open={confirmDeleteTxId !== null} onOpenChange={v => { if (!v) setConfirmDeleteTxId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete transaction?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove the entry and reverse the bank account balance. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete-tx">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => { if (confirmDeleteTxId !== null) deleteTransactionMutation.mutate(confirmDeleteTxId); }}
+              disabled={deleteTransactionMutation.isPending}
+              data-testid="button-confirm-delete-tx"
+            >
+              {deleteTransactionMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
