@@ -136,6 +136,9 @@ export default function FinancesPage() {
   const [editAccount, setEditAccount] = useState<BankAccount | undefined>();
   const [txPage, setTxPage] = useState(1);
   const [txCurrency, setTxCurrency] = useState("all");
+  const [txDateRange, setTxDateRange] = useState("all");
+  const [txCustomFrom, setTxCustomFrom] = useState("");
+  const [txCustomTo, setTxCustomTo] = useState("");
   const { toast } = useToast();
 
   const { data: accounts = [], isLoading: accountsLoading } = useQuery<BankAccount[]>({
@@ -319,18 +322,94 @@ export default function FinancesPage() {
         {(() => {
           const availableCurrencies = Array.from(new Set(transactions.map(tx => tx.currency))).sort();
           const effectiveCurrency = txCurrency !== "all" && !availableCurrencies.includes(txCurrency) ? "all" : txCurrency;
-          const filtered = effectiveCurrency === "all" ? transactions : transactions.filter(tx => tx.currency === effectiveCurrency);
+
+          const now = new Date();
+          const startOfDay = (d: Date) => { const r = new Date(d); r.setHours(0, 0, 0, 0); return r; };
+          const getDateBounds = (): { from: Date | null; to: Date | null } => {
+            if (txDateRange === "last30") {
+              const from = new Date(now); from.setDate(from.getDate() - 30); return { from: startOfDay(from), to: null };
+            }
+            if (txDateRange === "thisMonth") {
+              return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: null };
+            }
+            if (txDateRange === "last3months") {
+              const from = new Date(now); from.setMonth(from.getMonth() - 3); return { from: startOfDay(from), to: null };
+            }
+            if (txDateRange === "thisYear") {
+              return { from: new Date(now.getFullYear(), 0, 1), to: null };
+            }
+            if (txDateRange === "custom") {
+              const from = txCustomFrom ? startOfDay(new Date(txCustomFrom)) : null;
+              const to = txCustomTo ? new Date(new Date(txCustomTo).setHours(23, 59, 59, 999)) : null;
+              return { from, to };
+            }
+            return { from: null, to: null };
+          };
+          const { from: dateFrom, to: dateTo } = getDateBounds();
+
+          const filtered = transactions.filter(tx => {
+            if (effectiveCurrency !== "all" && tx.currency !== effectiveCurrency) return false;
+            const txDate = new Date(tx.date);
+            if (dateFrom && txDate < dateFrom) return false;
+            if (dateTo && txDate > dateTo) return false;
+            return true;
+          });
+
+          const anyFilterActive = effectiveCurrency !== "all" || txDateRange !== "all";
+
           return (
             <>
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="text-base font-semibold">All Transactions</h2>
-                <div className="flex items-center gap-3">
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 className="text-base font-semibold">All Transactions</h2>
+                  {filtered.length > 0 && (
+                    <p className="text-sm text-muted-foreground whitespace-nowrap" data-testid="text-tx-count">
+                      {filtered.length} transaction{filtered.length !== 1 ? "s" : ""}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={txDateRange}
+                    onValueChange={val => { setTxDateRange(val); setTxPage(1); }}
+                  >
+                    <SelectTrigger className="h-8 w-[150px] text-sm" data-testid="select-tx-date-range">
+                      <SelectValue placeholder="All time" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All time</SelectItem>
+                      <SelectItem value="last30">Last 30 days</SelectItem>
+                      <SelectItem value="thisMonth">This month</SelectItem>
+                      <SelectItem value="last3months">Last 3 months</SelectItem>
+                      <SelectItem value="thisYear">This year</SelectItem>
+                      <SelectItem value="custom">Custom range</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {txDateRange === "custom" && (
+                    <>
+                      <Input
+                        type="date"
+                        className="h-8 w-[140px] text-sm"
+                        value={txCustomFrom}
+                        onChange={e => { setTxCustomFrom(e.target.value); setTxPage(1); }}
+                        data-testid="input-tx-date-from"
+                      />
+                      <span className="text-sm text-muted-foreground">to</span>
+                      <Input
+                        type="date"
+                        className="h-8 w-[140px] text-sm"
+                        value={txCustomTo}
+                        onChange={e => { setTxCustomTo(e.target.value); setTxPage(1); }}
+                        data-testid="input-tx-date-to"
+                      />
+                    </>
+                  )}
                   {availableCurrencies.length > 0 && (
                     <Select
                       value={effectiveCurrency}
                       onValueChange={val => { setTxCurrency(val); setTxPage(1); }}
                     >
-                      <SelectTrigger className="h-8 w-[120px] text-sm" data-testid="select-tx-currency">
+                      <SelectTrigger className="h-8 w-[140px] text-sm" data-testid="select-tx-currency">
                         <SelectValue placeholder="All currencies" />
                       </SelectTrigger>
                       <SelectContent>
@@ -341,10 +420,16 @@ export default function FinancesPage() {
                       </SelectContent>
                     </Select>
                   )}
-                  {filtered.length > 0 && (
-                    <p className="text-sm text-muted-foreground whitespace-nowrap" data-testid="text-tx-count">
-                      {filtered.length} {effectiveCurrency !== "all" ? effectiveCurrency + " " : ""}transaction{filtered.length !== 1 ? "s" : ""}
-                    </p>
+                  {anyFilterActive && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 text-xs text-muted-foreground"
+                      onClick={() => { setTxDateRange("all"); setTxCurrency("all"); setTxCustomFrom(""); setTxCustomTo(""); setTxPage(1); }}
+                      data-testid="button-clear-tx-filters"
+                    >
+                      Clear filters
+                    </Button>
                   )}
                 </div>
               </div>
@@ -355,7 +440,7 @@ export default function FinancesPage() {
           <Card>
             <CardContent className="p-8 text-center">
               <p className="text-muted-foreground">
-                {transactions.length === 0 ? "No transactions recorded yet." : `No ${effectiveCurrency} transactions found.`}
+                {transactions.length === 0 ? "No transactions recorded yet." : "No transactions match the selected filters."}
               </p>
             </CardContent>
           </Card>
