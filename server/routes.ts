@@ -853,6 +853,21 @@ export async function registerRoutes(
         await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "created", resolvedType, quote.id, `${autoDocNumber} — ${clientName}`);
       }
 
+      // Auto-create INVOICE_ISSUED transaction when creating a brand-new invoice with a customer
+      if (resolvedType === "invoice" && quote.customerId) {
+        await storage.createTransactionIdempotent({
+          companyId: cid,
+          customerId: quote.customerId,
+          date: new Date(),
+          type: "INVOICE_ISSUED",
+          amount: String(quote.total),
+          currency: quote.currency ?? "TRY",
+          documentId: quote.id,
+          bankAccountId: quote.bankAccountId ?? null,
+          notes: `Invoice ${autoDocNumber} issued`,
+        });
+      }
+
       // Auto-create pipeline deal in "Proposal Prepared" stage if it exists
       try {
         const allStages = await storage.getAllPipelineStages(cid);
