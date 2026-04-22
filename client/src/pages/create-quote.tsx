@@ -427,6 +427,16 @@ export default function CreateQuote() {
     };
   };
 
+  const warnIfNoCustomer = () => {
+    if (quoteType === "invoice" && !customerId) {
+      toast({
+        title: "No customer linked",
+        description: "This invoice won't be recorded as a financial transaction until a customer is selected.",
+        variant: "default",
+      });
+    }
+  };
+
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
       const res = await apiRequest("POST", "/api/quotes", buildPayload(status));
@@ -767,17 +777,17 @@ export default function CreateQuote() {
 
       <div className="flex gap-2 pb-8">
         {editId ? (
-          <Button className="flex-1" onClick={() => updateMutation.mutate()} disabled={!billTo.name || items.every(i => !i.description) || updateMutation.isPending} data-testid="button-update-draft">
+          <Button className="flex-1" onClick={() => { warnIfNoCustomer(); updateMutation.mutate(); }} disabled={!billTo.name || items.every(i => !i.description) || updateMutation.isPending} data-testid="button-update-draft">
             <Save className="w-4 h-4 mr-1" />
             {updateMutation.isPending ? "Saving..." : "Update Draft"}
           </Button>
         ) : (
           <>
-            <Button className="flex-1" variant="outline" onClick={() => createMutation.mutate("draft")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
+            <Button className="flex-1" variant="outline" onClick={() => { warnIfNoCustomer(); createMutation.mutate("draft"); }} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-save-draft">
               <Save className="w-4 h-4 mr-1" />
               Save Draft
             </Button>
-            <Button className="flex-1" onClick={() => createMutation.mutate("sent")} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
+            <Button className="flex-1" onClick={() => { warnIfNoCustomer(); createMutation.mutate("sent"); }} disabled={!billTo.name || items.every(i => !i.description) || createMutation.isPending} data-testid="button-send-quote">
               Send Quote
             </Button>
           </>
