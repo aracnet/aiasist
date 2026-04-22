@@ -135,6 +135,7 @@ export default function FinancesPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editAccount, setEditAccount] = useState<BankAccount | undefined>();
   const [txPage, setTxPage] = useState(1);
+  const [txCurrency, setTxCurrency] = useState("all");
   const { toast } = useToast();
 
   const { data: accounts = [], isLoading: accountsLoading } = useQuery<BankAccount[]>({
@@ -315,25 +316,51 @@ export default function FinancesPage() {
       </section>
 
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">All Transactions</h2>
-          {transactions.length > 0 && (
-            <p className="text-sm text-muted-foreground" data-testid="text-tx-count">
-              {transactions.length} total
-            </p>
-          )}
-        </div>
+        {(() => {
+          const availableCurrencies = Array.from(new Set(transactions.map(tx => tx.currency))).sort();
+          const effectiveCurrency = txCurrency !== "all" && !availableCurrencies.includes(txCurrency) ? "all" : txCurrency;
+          const filtered = effectiveCurrency === "all" ? transactions : transactions.filter(tx => tx.currency === effectiveCurrency);
+          return (
+            <>
+              <div className="flex items-center justify-between gap-4">
+                <h2 className="text-base font-semibold">All Transactions</h2>
+                <div className="flex items-center gap-3">
+                  {availableCurrencies.length > 0 && (
+                    <Select
+                      value={effectiveCurrency}
+                      onValueChange={val => { setTxCurrency(val); setTxPage(1); }}
+                    >
+                      <SelectTrigger className="h-8 w-[120px] text-sm" data-testid="select-tx-currency">
+                        <SelectValue placeholder="All currencies" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All currencies</SelectItem>
+                        {availableCurrencies.map(c => (
+                          <SelectItem key={c} value={c}>{c}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {filtered.length > 0 && (
+                    <p className="text-sm text-muted-foreground whitespace-nowrap" data-testid="text-tx-count">
+                      {filtered.length} {effectiveCurrency !== "all" ? effectiveCurrency + " " : ""}transaction{filtered.length !== 1 ? "s" : ""}
+                    </p>
+                  )}
+                </div>
+              </div>
 
         {txLoading ? (
           <div className="space-y-2">{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-12 w-full" />)}</div>
-        ) : transactions.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <Card>
             <CardContent className="p-8 text-center">
-              <p className="text-muted-foreground">No transactions recorded yet.</p>
+              <p className="text-muted-foreground">
+                {transactions.length === 0 ? "No transactions recorded yet." : `No ${effectiveCurrency} transactions found.`}
+              </p>
             </CardContent>
           </Card>
         ) : (() => {
-          const sorted = [...transactions].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+          const sorted = [...filtered].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
           const totalPages = Math.ceil(sorted.length / TX_PAGE_SIZE);
           const safePage = Math.min(txPage, totalPages);
           const paginated = sorted.slice((safePage - 1) * TX_PAGE_SIZE, safePage * TX_PAGE_SIZE);
@@ -393,7 +420,7 @@ export default function FinancesPage() {
               {totalPages > 1 && (
                 <div className="flex items-center justify-between pt-1" data-testid="div-tx-pagination">
                   <p className="text-sm text-muted-foreground">
-                    Page {safePage} of {totalPages} &middot; {transactions.length} transactions
+                    Page {safePage} of {totalPages} &middot; {filtered.length} transactions
                   </p>
                   <div className="flex gap-1">
                     <Button
@@ -419,6 +446,9 @@ export default function FinancesPage() {
                   </div>
                 </div>
               )}
+            </>
+          );
+        })()}
             </>
           );
         })()}
