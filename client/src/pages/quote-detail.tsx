@@ -122,7 +122,7 @@ export default function QuoteDetail() {
     }
   }, [emailEditor]);
 
-  const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null }>({
+  const { data, isLoading } = useQuery<Quote & { views: QuoteView[]; bankAccount?: BankAccount | null; createdByName: string | null }>({
     queryKey: ["/api/quotes", id],
     enabled: !!id,
   });

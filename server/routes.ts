@@ -849,7 +849,6 @@ export async function registerRoutes(
         deliveryDate: deliveryDate || null,
         companyId: cid,
         createdBy: actor?.id ?? null,
-        createdByName: actor?.name ?? null,
       });
 
       if (actor) {
@@ -1077,7 +1076,7 @@ export async function registerRoutes(
       const newPublicId = generatePublicId();
       const newDocNumber = await generateDocNumber(original.type, cid);
       const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
-      const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber, actor?.id ?? null, actor?.name ?? null);
+      const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber, actor?.id ?? null);
       res.status(201).json(duplicate);
     } catch (error) {
       console.error("Error duplicating quote:", error);

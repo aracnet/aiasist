@@ -9,7 +9,7 @@ import { Plus, Search, FileText, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-
 import { useState } from "react";
 import type { Quote } from "@shared/schema";
 
-type QuoteWithPayment = Quote & { amountPaid: number };
+type QuoteWithPayment = Quote & { amountPaid: number; createdByName: string | null };
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {

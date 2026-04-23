@@ -21,7 +21,7 @@ import type {
   EmailTemplate, InsertEmailTemplate,
   Transaction, InsertTransaction,
 } from "@shared/schema";
-import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray, isNotNull, sql as sqlExpr } from "drizzle-orm";
+import { eq, desc, asc, ilike, or, lt, gte, and, lte, inArray, isNotNull, sql as sqlExpr, getTableColumns } from "drizzle-orm";
 
 export interface IStorage {
   // Companies
@@ -60,7 +60,7 @@ export interface IStorage {
   getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]>;
   updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<Quote | undefined>;
   deleteQuote(id: number, companyId: number): Promise<void>;
-  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null, createdByName?: string | null): Promise<Quote>;
+  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<Quote>;
   trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView>;
   getQuoteViews(quoteId: number): Promise<QuoteView[]>;
   getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]>;
@@ -337,25 +337,38 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getQuote(id: number, companyId: number): Promise<Quote | undefined> {
-    const [quote] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
-    return quote;
+    const [quote] = await db
+      .select({ ...getTableColumns(quotes), createdByName: users.name })
+      .from(quotes)
+      .leftJoin(users, eq(quotes.createdBy, users.id))
+      .where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
+    return quote as Quote | undefined;
   }
 
   async getQuoteByPublicId(publicId: string): Promise<Quote | undefined> {
-    const [quote] = await db.select().from(quotes).where(eq(quotes.publicId, publicId));
-    return quote;
+    const [quote] = await db
+      .select({ ...getTableColumns(quotes), createdByName: users.name })
+      .from(quotes)
+      .leftJoin(users, eq(quotes.createdBy, users.id))
+      .where(eq(quotes.publicId, publicId));
+    return quote as Quote | undefined;
   }
 
   async getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]> {
     const dir = order === "asc" ? asc : desc;
     const filter = eq(quotes.companyId, companyId);
+    const base = db
+      .select({ ...getTableColumns(quotes), createdByName: users.name })
+      .from(quotes)
+      .leftJoin(users, eq(quotes.createdBy, users.id))
+      .where(filter);
     switch (sortBy) {
-      case "amount": return db.select().from(quotes).where(filter).orderBy(dir(quotes.total));
-      case "status": return db.select().from(quotes).where(filter).orderBy(dir(quotes.status));
-      case "customer": return db.select().from(quotes).where(filter).orderBy(dir(quotes.clientName));
-      case "docNumber": return db.select().from(quotes).where(filter).orderBy(dir(quotes.docNumber));
-      case "type": return db.select().from(quotes).where(filter).orderBy(dir(quotes.type));
-      default: return db.select().from(quotes).where(filter).orderBy(dir(quotes.createdAt));
+      case "amount": return base.orderBy(dir(quotes.total)) as unknown as Promise<Quote[]>;
+      case "status": return base.orderBy(dir(quotes.status)) as unknown as Promise<Quote[]>;
+      case "customer": return base.orderBy(dir(quotes.clientName)) as unknown as Promise<Quote[]>;
+      case "docNumber": return base.orderBy(dir(quotes.docNumber)) as unknown as Promise<Quote[]>;
+      case "type": return base.orderBy(dir(quotes.type)) as unknown as Promise<Quote[]>;
+      default: return base.orderBy(dir(quotes.createdAt)) as unknown as Promise<Quote[]>;
     }
   }
 
@@ -403,7 +416,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(quoteComments).where(eq(quoteComments.id, id));
   }
 
-  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null, createdByName?: string | null): Promise<Quote> {
+  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<Quote> {
     const [original] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
     if (!original) throw new Error("Quote not found");
     const { id: _id, createdAt: _ca, viewedAt: _va, approvedAt: _aa, ...rest } = original;
@@ -415,7 +428,6 @@ export class DatabaseStorage implements IStorage {
       viewedAt: null,
       approvedAt: null,
       createdBy: createdBy ?? null,
-      createdByName: createdByName ?? null,
     }).returning();
     return duplicate;
   }

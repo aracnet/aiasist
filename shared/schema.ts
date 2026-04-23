@@ -183,7 +183,6 @@ export const quotes = pgTable("quotes", {
   viewedAt: timestamp("viewed_at"),
   approvedAt: timestamp("approved_at"),
   createdBy: integer("created_by"),
-  createdByName: text("created_by_name"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
