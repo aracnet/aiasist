@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, insertCompanyProfileSchema, insertAppSettingsSchema } from "@shared/schema";
 import { sendQuoteByEmail, testSmtpConnection, sendVerificationEmail } from "./email";
+import { findSimilarCustomers } from "./lib/customerSimilarity";
 import { generateQuotePdf } from "./pdf";
 
 const quoteItemSchema = z.object({
@@ -1445,21 +1446,17 @@ export async function registerRoutes(
         }
         if (cid) {
           const all = await storage.getAllCustomers(cid);
-          const target = String(result.customerData.name).toLowerCase().trim();
-          const norm = (s: string) => s.toLowerCase().replace(/\b(ltd|ltd\.|sti|şti|a\.?ş\.?|inc|inc\.|llc|gmbh|co\.?|company|corp|corporation)\b/gi, "").replace(/[^a-z0-9çğıöşüâîû]+/gi, " ").trim();
-          const targetN = norm(target);
-          const candidates = all.filter(c => {
-            const n = (c.name || "").toLowerCase();
-            if (!n) return false;
-            if (n === target) return true;
-            if (n.includes(target) || target.includes(n)) return true;
-            const cN = norm(n);
-            if (cN && targetN && (cN === targetN || cN.includes(targetN) || targetN.includes(cN))) return true;
-            return false;
-          }).slice(0, 5);
-          if (candidates.length > 0) {
-            result.duplicateCandidates = candidates.map(c => ({
-              id: c.id, name: c.name, email: c.email, phone: c.phone, city: c.city, type: c.type,
+          const matches = findSimilarCustomers(String(result.customerData.name), all, { limit: 5 });
+          if (matches.length > 0) {
+            result.duplicateCandidates = matches.map(m => ({
+              id: m.customer.id,
+              name: m.customer.name,
+              email: m.customer.email,
+              phone: m.customer.phone,
+              city: m.customer.city,
+              type: m.customer.type,
+              matchScore: Number(m.score.toFixed(3)),
+              matchReason: m.reason,
             }));
           }
         }
