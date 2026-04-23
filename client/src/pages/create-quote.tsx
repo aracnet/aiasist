@@ -439,7 +439,34 @@ export default function CreateQuote() {
 
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
-      const res = await apiRequest("POST", "/api/quotes", buildPayload(status));
+      const payload = buildPayload(status);
+      const post = (body: any) =>
+        fetch("/api/quotes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          credentials: "include",
+        });
+      let res = await post(payload);
+      if (res.status === 409) {
+        const dupBody = await res.json();
+        const candidates: Array<{ name: string; city?: string | null }> = dupBody.duplicateCandidates || [];
+        const summary = candidates
+          .slice(0, 5)
+          .map(c => `• ${c.name}${c.city ? ` — ${c.city}` : ""}`)
+          .join("\n");
+        const proceed = window.confirm(
+          `Olası mükerrer müşteri tespit edildi:\n\n${summary}\n\nYine de bu isimle belge oluşturmak istiyor musunuz?\n(İptal ederek üstteki müşteri listesinden mevcut müşteriyi seçebilirsiniz.)`
+        );
+        if (!proceed) {
+          throw new Error("Cancelled — duplicate suspected");
+        }
+        res = await post({ ...payload, force: true });
+      }
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `${res.status}: ${res.statusText}`);
+      }
       return res.json();
     },
     onSuccess: async (data) => {
