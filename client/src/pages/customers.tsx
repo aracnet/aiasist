@@ -1,6 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -689,12 +689,13 @@ function AccountStatementTab({ customer, open }: { customer: Customer; open: boo
   );
 }
 
-function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
+function CustomerSheet({ customer, open, onClose, onEdit, onDelete, defaultTab = "profile" }: {
   customer: Customer;
   open: boolean;
   onClose: () => void;
   onEdit: (c: Customer) => void;
   onDelete: (id: number) => void;
+  defaultTab?: string;
 }) {
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -766,7 +767,7 @@ function CustomerSheet({ customer, open, onClose, onEdit, onDelete }: {
           </div>
         </SheetHeader>
 
-        <Tabs defaultValue="profile" className="w-full">
+        <Tabs defaultValue={defaultTab} className="w-full">
           <TabsList className="w-full grid grid-cols-4 mb-4">
             <TabsTrigger value="profile" data-testid="tab-sheet-profile" className="text-xs">Profile</TabsTrigger>
             <TabsTrigger value="contacts" data-testid="tab-sheet-contacts" className="text-xs">Contacts</TabsTrigger>
@@ -951,11 +952,31 @@ export default function Customers() {
   const [filterType, setFilterType] = useState("all");
   const [filterTag, setFilterTag] = useState("all");
   const [sheetCustomer, setSheetCustomer] = useState<Customer | null>(null);
+  const [sheetDefaultTab, setSheetDefaultTab] = useState<string>("profile");
   const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const searchStr = useSearch();
 
   const { data: allCustomers, isLoading } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
   });
+
+  useEffect(() => {
+    if (!allCustomers) return;
+    const params = new URLSearchParams(searchStr);
+    const idStr = params.get("openCustomerId");
+    if (!idStr) return;
+    const id = Number(idStr);
+    const found = allCustomers.find(c => c.id === id);
+    if (!found) return;
+    const tab = params.get("tab") || "profile";
+    setSheetCustomer(found);
+    setSheetDefaultTab(tab);
+    params.delete("openCustomerId");
+    params.delete("tab");
+    const remaining = params.toString();
+    navigate(remaining ? `/customers?${remaining}` : "/customers", { replace: true });
+  }, [allCustomers, searchStr, navigate]);
 
   const { data: docCounts = [] } = useQuery<{ customerId: number; estimates: number; proformas: number; invoices: number }[]>({
     queryKey: ["/api/customers/document-counts"],
@@ -1207,11 +1228,13 @@ export default function Customers() {
 
       {sheetCustomer && (
         <CustomerSheet
+          key={`${sheetCustomer.id}-${sheetDefaultTab}`}
           customer={sheetCustomer}
           open={!!sheetCustomer}
-          onClose={() => setSheetCustomer(null)}
-          onEdit={c => { setEditCustomer(c); setDialogOpen(true); setSheetCustomer(null); }}
+          onClose={() => { setSheetCustomer(null); setSheetDefaultTab("profile"); }}
+          onEdit={c => { setEditCustomer(c); setDialogOpen(true); setSheetCustomer(null); setSheetDefaultTab("profile"); }}
           onDelete={id => deleteMutation.mutate(id)}
+          defaultTab={sheetDefaultTab}
         />
       )}
     </div>

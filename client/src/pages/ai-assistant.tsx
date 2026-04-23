@@ -10,7 +10,7 @@ import {
   Send, Sparkles, Loader2, ArrowRight,
   Mic, MicOff, Users, Package, FileText,
   Building2, User, MapPin, Mail, Phone, Globe,
-  Tag, DollarSign, Box, Pencil, Check, X
+  Tag, DollarSign, Box, Pencil, Check, X, ExternalLink
 } from "lucide-react";
 
 interface AIQuoteResult {
@@ -122,6 +122,8 @@ interface ChatMessage {
   pickedDuplicateId?: number;
   contactCreateError?: string;
   contactCreateCandidates?: DuplicateCandidate[];
+  contactCreatedCustomerId?: number;
+  contactCreatedCustomerName?: string;
 }
 
 const YES_RE = /^\s*(evet|onayla|onaylıyorum|onayliyorum|olur|tamam|kaydet|yes|y|ok|okay|confirm|sure|save it|save)\s*\.?\s*$/i;
@@ -394,7 +396,14 @@ export default function AIAssistant() {
       if (data.customerId) {
         queryClient.invalidateQueries({ queryKey: ["/api/customers", data.customerId, "contacts"] });
       }
-      setMessageState(data.msgIndex, { saved: true, status: "confirmed", contactCreateError: undefined, contactCreateCandidates: undefined });
+      setMessageState(data.msgIndex, {
+        saved: true,
+        status: "confirmed",
+        contactCreateError: undefined,
+        contactCreateCandidates: undefined,
+        contactCreatedCustomerId: data.customerId,
+        contactCreatedCustomerName: data.customerName,
+      });
       if (pendingDraftIdxRef.current === data.msgIndex) pendingDraftIdxRef.current = null;
       toast({ title: "Contact created", description: `${data.contact?.name} added under ${data.customerName}` });
     },
@@ -805,9 +814,23 @@ export default function AIAssistant() {
                       )}
 
                       {msg.status === "confirmed" && msg.saved ? (
-                        <p className="text-xs text-emerald-600 font-medium text-center py-1 flex items-center justify-center gap-1">
-                          <Check className="w-3 h-3" /> Contact created
-                        </p>
+                        <div className="flex flex-col items-center gap-1.5 py-1">
+                          <p className="text-xs text-emerald-600 font-medium flex items-center justify-center gap-1">
+                            <Check className="w-3 h-3" /> Contact created
+                          </p>
+                          {msg.contactCreatedCustomerId && (
+                            <Button
+                              size="sm"
+                              variant="link"
+                              className="h-auto p-0 text-xs text-cyan-600 hover:text-cyan-700"
+                              onClick={() => navigate(`/customers?openCustomerId=${msg.contactCreatedCustomerId}&tab=contacts`)}
+                              data-testid={`link-view-contacts-${i}`}
+                            >
+                              View contacts of {msg.contactCreatedCustomerName || msg.contactCreateData.parentCustomerName}
+                              <ExternalLink className="w-3 h-3 ml-1" />
+                            </Button>
+                          )}
+                        </div>
                       ) : msg.status === "cancelled" ? (
                         <p className="text-xs text-muted-foreground font-medium text-center py-1 flex items-center justify-center gap-1">
                           <X className="w-3 h-3" /> Discarded
