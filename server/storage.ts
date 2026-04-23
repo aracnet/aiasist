@@ -2,7 +2,7 @@ import { db, pool } from "./db";
 import { companies, quotes, quoteViews, quoteComments, conversations, messages, products, bankAccounts, companyProfile, customers, contactPersons, appSettings, users, passwordResetTokens, notes, noteTags, notesToNoteTags, calendarEvents, inviteTokens, auditLogs, estimates, pipelineStages, pipelineDeals, emailTemplates, transactions } from "@shared/schema";
 import type {
   Company, InsertCompany,
-  Quote, InsertQuote, QuoteView, InsertQuoteView,
+  Quote, QuoteWithCreator, InsertQuote, QuoteView, InsertQuoteView,
   QuoteComment, InsertQuoteComment,
   Conversation, Message,
   Product, InsertProduct,
@@ -54,13 +54,13 @@ export interface IStorage {
   deleteCustomer(id: number, companyId: number): Promise<void>;
 
   // Quotes
-  createQuote(data: InsertQuote): Promise<Quote>;
-  getQuote(id: number, companyId: number): Promise<Quote | undefined>;
-  getQuoteByPublicId(publicId: string): Promise<Quote | undefined>;
-  getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]>;
-  updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<Quote | undefined>;
+  createQuote(data: InsertQuote): Promise<QuoteWithCreator>;
+  getQuote(id: number, companyId: number): Promise<QuoteWithCreator | undefined>;
+  getQuoteByPublicId(publicId: string): Promise<QuoteWithCreator | undefined>;
+  getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<QuoteWithCreator[]>;
+  updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<QuoteWithCreator | undefined>;
   deleteQuote(id: number, companyId: number): Promise<void>;
-  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<Quote>;
+  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<QuoteWithCreator>;
   trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView>;
   getQuoteViews(quoteId: number): Promise<QuoteView[]>;
   getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]>;
@@ -331,12 +331,12 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ── Quotes ───────────────────────────────────────────────────────────────
-  async createQuote(data: InsertQuote): Promise<Quote> {
+  async createQuote(data: InsertQuote): Promise<QuoteWithCreator> {
     const [quote] = await db.insert(quotes).values(data).returning();
-    return quote;
+    return (await this.getQuote(quote.id, quote.companyId!))!;
   }
 
-  async getQuote(id: number, companyId: number): Promise<Quote | undefined> {
+  async getQuote(id: number, companyId: number): Promise<QuoteWithCreator | undefined> {
     const [quote] = await db
       .select({ ...getTableColumns(quotes), createdByName: users.name })
       .from(quotes)
@@ -345,7 +345,7 @@ export class DatabaseStorage implements IStorage {
     return quote;
   }
 
-  async getQuoteByPublicId(publicId: string): Promise<Quote | undefined> {
+  async getQuoteByPublicId(publicId: string): Promise<QuoteWithCreator | undefined> {
     const [quote] = await db
       .select({ ...getTableColumns(quotes), createdByName: users.name })
       .from(quotes)
@@ -354,7 +354,7 @@ export class DatabaseStorage implements IStorage {
     return quote;
   }
 
-  async getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]> {
+  async getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<QuoteWithCreator[]> {
     const dir = order === "asc" ? asc : desc;
     const filter = eq(quotes.companyId, companyId);
     const base = db
@@ -372,9 +372,10 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
-  async updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<Quote | undefined> {
+  async updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<QuoteWithCreator | undefined> {
     const [quote] = await db.update(quotes).set(data).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId))).returning();
-    return quote;
+    if (!quote) return undefined;
+    return await this.getQuote(quote.id, companyId);
   }
 
   async deleteQuote(id: number, companyId: number): Promise<void> {
@@ -416,7 +417,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(quoteComments).where(eq(quoteComments.id, id));
   }
 
-  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<Quote> {
+  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<QuoteWithCreator> {
     const [original] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
     if (!original) throw new Error("Quote not found");
     const { id: _id, createdAt: _ca, viewedAt: _va, approvedAt: _aa, ...rest } = original;
@@ -429,7 +430,7 @@ export class DatabaseStorage implements IStorage {
       approvedAt: null,
       createdBy: createdBy ?? null,
     }).returning();
-    return duplicate;
+    return (await this.getQuote(duplicate.id, companyId))!;
   }
 
   async getDashboardStats(companyId: number) {
