@@ -1404,15 +1404,237 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/chat", async (req, res) => {
+  app.post("/api/ai/chat", async (req: any, res) => {
     try {
-      const { message, history } = req.body;
+      const { message, history, pendingDraft } = req.body;
       if (!message) return res.status(400).json({ error: "Message is required" });
-      const result = await processChatMessage(message, history || []);
+      const result: any = await processChatMessage(message, history || [], pendingDraft || null);
+
+      // Duplicate detection on customer create — scoped to current company
+      if (result.intent === "customer" && result.customerData?.name) {
+        let cid: number = req.currentUser?.companyId ?? 0;
+        if (!cid && req.session?.userId) {
+          const u = await storage.getUserById(req.session.userId);
+          cid = u?.companyId ?? 0;
+        }
+        if (cid) {
+          const all = await storage.getAllCustomers(cid);
+          const target = String(result.customerData.name).toLowerCase().trim();
+          const norm = (s: string) => s.toLowerCase().replace(/\b(ltd|ltd\.|sti|şti|a\.?ş\.?|inc|inc\.|llc|gmbh|co\.?|company|corp|corporation)\b/gi, "").replace(/[^a-z0-9çğıöşüâîû]+/gi, " ").trim();
+          const targetN = norm(target);
+          const candidates = all.filter(c => {
+            const n = (c.name || "").toLowerCase();
+            if (!n) return false;
+            if (n === target) return true;
+            if (n.includes(target) || target.includes(n)) return true;
+            const cN = norm(n);
+            if (cN && targetN && (cN === targetN || cN.includes(targetN) || targetN.includes(cN))) return true;
+            return false;
+          }).slice(0, 5);
+          if (candidates.length > 0) {
+            result.duplicateCandidates = candidates.map(c => ({
+              id: c.id, name: c.name, email: c.email, phone: c.phone, city: c.city, type: c.type,
+            }));
+          }
+        }
+      }
+
       res.json(result);
     } catch (error: any) {
       console.error("Error processing chat message:", error);
       res.status(500).json({ error: error.message || "Failed to process message" });
+    }
+  });
+
+  // ── AI confirm-and-save endpoints (require explicit confirmation client-side) ──
+
+  app.post("/api/ai/apply-customer-create", requireAuth, async (req: any, res) => {
+    try {
+      const currentUser = req.currentUser;
+      const cid = currentUser?.companyId;
+      if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      if (req.body?.confirmed !== true) {
+        return res.status(400).json({ error: "Draft is not confirmed" });
+      }
+      const data = req.body || {};
+      if (!data.name || typeof data.name !== "string" || !data.name.trim()) {
+        return res.status(400).json({ error: "Customer name is required" });
+      }
+      const payload = {
+        type: data.type === "individual" ? "individual" : "corporate",
+        name: data.name.trim(),
+        contactPerson: data.contactPerson || null,
+        email: data.email || null,
+        phone: data.phone || null,
+        address: data.address || null,
+        city: data.city || null,
+        country: data.country || null,
+        website: data.website || null,
+        notes: data.notes || null,
+        tags: Array.isArray(data.tags) ? data.tags : [],
+        companyId: cid,
+      } as any;
+      const customer = await storage.createCustomer(payload);
+      await storage.createAuditLog(currentUser.id, currentUser.name, "created", "customer", customer.id, customer.name);
+      res.status(201).json(customer);
+    } catch (error: any) {
+      console.error("Error creating customer via AI:", error);
+      res.status(500).json({ error: error.message || "Failed to create customer" });
+    }
+  });
+
+  app.post("/api/ai/apply-product-create", requireAuth, async (req: any, res) => {
+    try {
+      const currentUser = req.currentUser;
+      const cid = currentUser?.companyId;
+      if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      if (req.body?.confirmed !== true) {
+        return res.status(400).json({ error: "Draft is not confirmed" });
+      }
+      const data = req.body || {};
+      if (!data.name || typeof data.name !== "string" || !data.name.trim()) {
+        return res.status(400).json({ error: "Product name is required" });
+      }
+      const payload = {
+        name: data.name.trim(),
+        description: data.description || null,
+        sku: data.sku || null,
+        listPrice: String(data.listPrice ?? "0"),
+        priceCurrency: data.priceCurrency || "TRY",
+        stockQuantity: Number(data.stockQuantity) || 0,
+        stockUnit: data.stockUnit || "Adet",
+        taxType: data.taxType || "KDV %18",
+        companyId: cid,
+      } as any;
+      const product = await storage.createProduct(payload);
+      await storage.createAuditLog(currentUser.id, currentUser.name, "created", "product", product.id, product.name);
+      res.status(201).json(product);
+    } catch (error: any) {
+      console.error("Error creating product via AI:", error);
+      res.status(500).json({ error: error.message || "Failed to create product" });
+    }
+  });
+
+  app.post("/api/ai/apply-quote-create", requireAuth, async (req: any, res) => {
+    try {
+      const currentUser = req.currentUser;
+      const cid = currentUser?.companyId;
+      if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      if (req.body?.confirmed !== true) {
+        return res.status(400).json({ error: "Draft is not confirmed" });
+      }
+      // Forward to the existing /api/quotes implementation by calling storage directly,
+      // mirroring the create-quote audit path.
+      const data = req.body || {};
+      if (!data.clientName || typeof data.clientName !== "string") {
+        return res.status(400).json({ error: "clientName is required" });
+      }
+      const items = Array.isArray(data.items) ? data.items : [];
+      const subtotal = items.reduce((s: number, it: any) => s + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+      const discountValue = data.discountType === "fixed" ? Number(data.discount) || 0 : (subtotal * (Number(data.discount) || 0)) / 100;
+      const total = Math.max(0, subtotal - discountValue);
+      const quote = await storage.createQuote({
+        type: "quote",
+        clientName: data.clientName,
+        clientEmail: data.clientEmail || null,
+        clientPhone: data.clientPhone || null,
+        items,
+        subtotal: String(subtotal),
+        discount: String(Number(data.discount) || 0),
+        discountType: data.discountType === "fixed" ? "fixed" : "percent",
+        total: String(total),
+        currency: data.currency || "TRY",
+        notes: data.notes || null,
+        status: "draft",
+        companyId: cid,
+        createdBy: currentUser.id,
+      } as any);
+      await storage.createAuditLog(currentUser.id, currentUser.name, "created", "quote", quote.id, `${quote.docNumber || ""} — ${quote.clientName}`);
+      res.status(201).json(quote);
+    } catch (error: any) {
+      console.error("Error creating quote via AI:", error);
+      res.status(500).json({ error: error.message || "Failed to create quote" });
+    }
+  });
+
+  app.post("/api/ai/apply-contact-create", requireAuth, async (req: any, res) => {
+    try {
+      const currentUser = req.currentUser;
+      const cid = currentUser?.companyId;
+      if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      if (req.body?.confirmed !== true) {
+        return res.status(400).json({ error: "Draft is not confirmed" });
+      }
+      const { parentCustomerName, parentCustomerId, disambiguator, contact } = req.body || {};
+      if (!contact || !contact.name || typeof contact.name !== "string" || !contact.name.trim()) {
+        return res.status(400).json({ error: "contact.name is required" });
+      }
+
+      // If a specific parent customer was picked by the user, validate it belongs to this company and use it
+      if (parentCustomerId) {
+        const parent = await storage.getCustomer(Number(parentCustomerId), cid);
+        if (!parent) return res.status(404).json({ error: "Picked parent customer not in your company" });
+        const created = await storage.createContactPerson({
+          customerId: parent.id,
+          name: contact.name.trim(),
+          title: contact.title?.toString().trim() || null,
+          email: contact.email?.toString().trim() || null,
+          phone: contact.phone?.toString().trim() || null,
+        });
+        await storage.createAuditLog(currentUser.id, currentUser.name, "created", "contact", created.id, `${created.name} @ ${parent.name}`);
+        return res.status(201).json({ contact: created, customerId: parent.id, customerName: parent.name });
+      }
+
+      if (!parentCustomerName || typeof parentCustomerName !== "string" || !parentCustomerName.trim()) {
+        return res.status(400).json({ error: "parentCustomerName or parentCustomerId is required" });
+      }
+      const target = parentCustomerName.toLowerCase().trim();
+      const dis = disambiguator || {};
+      const disEmail = dis.email ? String(dis.email).toLowerCase().trim() : null;
+      const disPhone = dis.phone ? String(dis.phone).replace(/\s+/g, "") : null;
+      const disCity = dis.city ? String(dis.city).toLowerCase().trim() : null;
+
+      const all = await storage.getAllCustomers(cid);
+      let candidates = all.filter(c => (c.name || "").toLowerCase().includes(target));
+      if (candidates.length > 1 && disEmail) {
+        const n = candidates.filter(c => (c.email || "").toLowerCase() === disEmail);
+        if (n.length > 0) candidates = n;
+      }
+      if (candidates.length > 1 && disPhone) {
+        const n = candidates.filter(c => (c.phone || "").replace(/\s+/g, "") === disPhone);
+        if (n.length > 0) candidates = n;
+      }
+      if (candidates.length > 1 && disCity) {
+        const n = candidates.filter(c => (c.city || "").toLowerCase() === disCity);
+        if (n.length > 0) candidates = n;
+      }
+      if (candidates.length === 0) {
+        return res.status(404).json({ error: "No matching parent customer in your company" });
+      }
+      if (candidates.length > 1) {
+        return res.status(409).json({
+          error: "Multiple matching parent customers",
+          candidates: candidates.slice(0, 10).map(c => ({
+            id: c.id, name: c.name, email: c.email, phone: c.phone, city: c.city,
+          })),
+        });
+      }
+      const parent = candidates[0];
+      const created = await storage.createContactPerson({
+        customerId: parent.id,
+        name: contact.name.trim(),
+        title: contact.title?.toString().trim() || null,
+        email: contact.email?.toString().trim() || null,
+        phone: contact.phone?.toString().trim() || null,
+      });
+      await storage.createAuditLog(
+        currentUser.id, currentUser.name, "created", "contact", created.id,
+        `${created.name} @ ${parent.name}`,
+      );
+      res.status(201).json({ contact: created, customerId: parent.id, customerName: parent.name });
+    } catch (error: any) {
+      console.error("Error creating contact via AI:", error);
+      res.status(500).json({ error: error.message || "Failed to create contact" });
     }
   });
 
@@ -1421,6 +1643,9 @@ export async function registerRoutes(
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
       if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      if (req.body?.confirmed !== true) {
+        return res.status(400).json({ error: "Draft is not confirmed" });
+      }
 
       const { target, updates } = req.body || {};
       if (!target || !target.kind || !target.name || typeof target.name !== "string" || !target.name.trim()) {
@@ -1526,6 +1751,9 @@ export async function registerRoutes(
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
       if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      if (req.body?.confirmed !== true) {
+        return res.status(400).json({ error: "Draft is not confirmed" });
+      }
       const { kind, id, updates } = req.body || {};
       if (!kind || !id || !updates) return res.status(400).json({ error: "kind, id, and updates are required" });
 

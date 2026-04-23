@@ -68,28 +68,64 @@ interface UpdateCandidate {
   customerName?: string | null;
 }
 
+interface DuplicateCandidate {
+  id: number;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  type?: string | null;
+}
+
+interface AIChatContactCreateResult {
+  parentCustomerName: string;
+  disambiguator?: { email?: string | null; phone?: string | null; city?: string | null };
+  contact: { name: string; title?: string | null; email?: string | null; phone?: string | null };
+}
+
+interface AIChatFieldMergeResult {
+  scope: "customer" | "contact" | "product" | "quote" | "customer_update";
+  fields: Record<string, any>;
+}
+
+type ChatIntent = "quote" | "customer" | "customer_update" | "product" | "contact_create" | "field_merge" | "chat";
+type DraftStatus = "awaiting_confirm" | "confirmed" | "cancelled" | "needs_disambiguation";
+
 interface AIChatResponse {
-  intent: "quote" | "customer" | "customer_update" | "product" | "chat";
+  intent: ChatIntent;
   message: string;
   quoteData?: AIQuoteResult;
   customerData?: AIChatCustomerResult;
   customerUpdateData?: AIChatCustomerUpdateResult;
   productData?: AIChatProductResult;
+  contactCreateData?: AIChatContactCreateResult;
+  fieldMergeData?: AIChatFieldMergeResult;
+  duplicateCandidates?: DuplicateCandidate[];
 }
 
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
-  intent?: "quote" | "customer" | "customer_update" | "product" | "chat";
+  intent?: ChatIntent;
   quoteData?: AIQuoteResult;
   customerData?: AIChatCustomerResult;
   customerUpdateData?: AIChatCustomerUpdateResult;
   productData?: AIChatProductResult;
+  contactCreateData?: AIChatContactCreateResult;
+  status?: DraftStatus;
   saved?: boolean;
   updateError?: string;
   updateCandidates?: UpdateCandidate[];
   updateDiff?: { before: Record<string, any>; after: Record<string, any>; recordName: string; customerName?: string | null };
+  duplicateCandidates?: DuplicateCandidate[];
+  duplicateMode?: "ask" | "create_new" | "update_existing";
+  pickedDuplicateId?: number;
+  contactCreateError?: string;
+  contactCreateCandidates?: DuplicateCandidate[];
 }
+
+const YES_RE = /^\s*(evet|onayla|onaylıyorum|onayliyorum|olur|tamam|kaydet|yes|y|ok|okay|confirm|sure|save it|save)\s*\.?\s*$/i;
+const NO_RE = /^\s*(hayır|hayir|hayır\.|iptal|vazgeç|vazgec|no|n|cancel|nope|don't|skip)\s*\.?\s*$/i;
 
 const VOICE_LANGS = [
   { code: "tr-TR", label: "TR" },
@@ -120,6 +156,9 @@ export default function AIAssistant() {
   const recognitionRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<Array<{ role: "user" | "assistant"; content: string }>>([]);
+  const pendingDraftIdxRef = useRef<number | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -164,11 +203,28 @@ export default function AIAssistant() {
     if (isListening) { recognitionRef.current?.stop(); setIsListening(false); }
   };
 
+  const buildPendingDraftSnapshot = () => {
+    const idx = pendingDraftIdxRef.current;
+    if (idx === null) return null;
+    const m = messagesRef.current[idx];
+    if (!m || m.status !== "awaiting_confirm") return null;
+    if (m.intent === "customer" && m.customerData) return { intent: "customer" as const, data: m.customerData };
+    if (m.intent === "customer_update" && m.customerUpdateData) return { intent: "customer_update" as const, data: m.customerUpdateData };
+    if (m.intent === "product" && m.productData) return { intent: "product" as const, data: m.productData };
+    if (m.intent === "quote" && m.quoteData) return { intent: "quote" as const, data: m.quoteData };
+    if (m.intent === "contact_create" && m.contactCreateData) return { intent: "contact_create" as const, data: m.contactCreateData };
+    return null;
+  };
+
+  const isWriteIntent = (i?: ChatIntent) =>
+    i === "customer" || i === "customer_update" || i === "product" || i === "quote" || i === "contact_create";
+
   const chatMutation = useMutation({
     mutationFn: async (message: string) => {
       const res = await apiRequest("POST", "/api/ai/chat", {
         message,
         history: historyRef.current.slice(-8),
+        pendingDraft: buildPendingDraftSnapshot(),
       });
       return res.json() as Promise<AIChatResponse>;
     },
@@ -178,7 +234,44 @@ export default function AIAssistant() {
         { role: "user", content: variables },
         { role: "assistant", content: data.message },
       ];
-      setMessages(prev => [...prev, {
+
+      // Field merge — patch the most recent unconfirmed draft instead of adding a new card
+      if (data.intent === "field_merge" && data.fieldMergeData) {
+        const idx = pendingDraftIdxRef.current;
+        if (idx !== null && messagesRef.current[idx]?.status === "awaiting_confirm") {
+          const fields = data.fieldMergeData.fields || {};
+          setMessages(prev => prev.map((m, i) => {
+            if (i !== idx) return m;
+            const next: ChatMessage = { ...m };
+            if (m.intent === "customer" && m.customerData) {
+              next.customerData = { ...m.customerData, ...fields } as AIChatCustomerResult;
+            } else if (m.intent === "contact_create" && m.contactCreateData) {
+              next.contactCreateData = {
+                ...m.contactCreateData,
+                contact: { ...m.contactCreateData.contact, ...fields },
+              };
+            } else if (m.intent === "product" && m.productData) {
+              next.productData = { ...m.productData, ...fields } as AIChatProductResult;
+            } else if (m.intent === "customer_update" && m.customerUpdateData) {
+              next.customerUpdateData = {
+                ...m.customerUpdateData,
+                updates: { ...m.customerUpdateData.updates, ...fields },
+              };
+            }
+            return next;
+          }));
+          // Add the assistant ack as a separate chat-only message so user sees the question
+          setMessages(prev => [...prev, {
+            role: "assistant",
+            content: data.message,
+            intent: "chat",
+          }]);
+          return;
+        }
+        // Fall through if no pending draft
+      }
+
+      const newMsg: ChatMessage = {
         role: "assistant",
         content: data.message,
         intent: data.intent,
@@ -186,8 +279,24 @@ export default function AIAssistant() {
         customerData: data.customerData,
         customerUpdateData: data.customerUpdateData,
         productData: data.productData,
-        saved: false,
-      }]);
+        contactCreateData: data.contactCreateData,
+        duplicateCandidates: data.duplicateCandidates,
+      };
+      if (isWriteIntent(data.intent)) {
+        newMsg.status = data.duplicateCandidates && data.duplicateCandidates.length > 0
+          ? "needs_disambiguation"
+          : "awaiting_confirm";
+        if (data.duplicateCandidates && data.duplicateCandidates.length > 0) {
+          newMsg.duplicateMode = "ask";
+        }
+      }
+      setMessages(prev => {
+        const next = [...prev, newMsg];
+        if (isWriteIntent(data.intent)) {
+          pendingDraftIdxRef.current = next.length - 1;
+        }
+        return next;
+      });
     },
     onError: (error: Error) => {
       setMessages(prev => [...prev, {
@@ -199,25 +308,28 @@ export default function AIAssistant() {
   });
 
   const saveCustomerMutation = useMutation({
-    mutationFn: async (data: AIChatCustomerResult) => {
-      const res = await apiRequest("POST", "/api/customers", {
-        type: data.type,
-        name: data.name,
-        contactPerson: data.contactPerson,
-        email: data.email,
-        phone: data.phone,
-        address: data.address,
-        city: data.city,
-        country: data.country,
-        website: data.website,
-        notes: data.notes,
-        tags: data.tags || [],
+    mutationFn: async (vars: { msgIndex: number; data: AIChatCustomerResult }) => {
+      const res = await apiRequest("POST", "/api/ai/apply-customer-create", {
+        confirmed: true,
+        type: vars.data.type,
+        name: vars.data.name,
+        contactPerson: vars.data.contactPerson,
+        email: vars.data.email,
+        phone: vars.data.phone,
+        address: vars.data.address,
+        city: vars.data.city,
+        country: vars.data.country,
+        website: vars.data.website,
+        notes: vars.data.notes,
+        tags: vars.data.tags || [],
       });
-      return res.json();
+      const json = await res.json();
+      return { ...json, msgIndex: vars.msgIndex };
     },
-    onSuccess: (customer, _variables, context) => {
+    onSuccess: (customer: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
-      markSaved(context as number);
+      setMessageState(customer.msgIndex, { saved: true, status: "confirmed" });
+      if (pendingDraftIdxRef.current === customer.msgIndex) pendingDraftIdxRef.current = null;
       toast({ title: "Customer saved!", description: `${customer.name} has been added to your contacts.` });
     },
     onError: (error: Error) => {
@@ -226,22 +338,25 @@ export default function AIAssistant() {
   });
 
   const saveProductMutation = useMutation({
-    mutationFn: async (data: AIChatProductResult) => {
-      const res = await apiRequest("POST", "/api/products", {
-        name: data.name,
-        description: data.description,
-        sku: data.sku,
-        listPrice: String(data.listPrice),
-        priceCurrency: data.priceCurrency,
-        stockQuantity: data.stockQuantity,
-        stockUnit: data.stockUnit,
-        taxType: data.taxType || "KDV %18",
+    mutationFn: async (vars: { msgIndex: number; data: AIChatProductResult }) => {
+      const res = await apiRequest("POST", "/api/ai/apply-product-create", {
+        confirmed: true,
+        name: vars.data.name,
+        description: vars.data.description,
+        sku: vars.data.sku,
+        listPrice: String(vars.data.listPrice),
+        priceCurrency: vars.data.priceCurrency,
+        stockQuantity: vars.data.stockQuantity,
+        stockUnit: vars.data.stockUnit,
+        taxType: vars.data.taxType || "KDV %18",
       });
-      return res.json();
+      const json = await res.json();
+      return { ...json, msgIndex: vars.msgIndex };
     },
-    onSuccess: (product, _variables, context) => {
+    onSuccess: (product: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
-      markSaved(context as number);
+      setMessageState(product.msgIndex, { saved: true, status: "confirmed" });
+      if (pendingDraftIdxRef.current === product.msgIndex) pendingDraftIdxRef.current = null;
       toast({ title: "Product saved!", description: `${product.name} has been added to your catalog.` });
     },
     onError: (error: Error) => {
@@ -249,24 +364,76 @@ export default function AIAssistant() {
     },
   });
 
+  const applyContactCreateMutation = useMutation({
+    mutationFn: async (vars: { msgIndex: number; data: AIChatContactCreateResult; pickedParentId?: number }) => {
+      const body: any = {
+        confirmed: true,
+        parentCustomerName: vars.data.parentCustomerName,
+        disambiguator: vars.data.disambiguator,
+        contact: vars.data.contact,
+      };
+      if (vars.pickedParentId) body.parentCustomerId = vars.pickedParentId;
+      const res = await fetch("/api/ai/apply-contact-create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err: any = new Error(data?.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        err.payload = data;
+        err.msgIndex = vars.msgIndex;
+        throw err;
+      }
+      return { ...data, msgIndex: vars.msgIndex };
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
+      if (data.customerId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/customers", data.customerId, "contacts"] });
+      }
+      setMessageState(data.msgIndex, { saved: true, status: "confirmed", contactCreateError: undefined, contactCreateCandidates: undefined });
+      if (pendingDraftIdxRef.current === data.msgIndex) pendingDraftIdxRef.current = null;
+      toast({ title: "Contact created", description: `${data.contact?.name} added under ${data.customerName}` });
+    },
+    onError: (error: any) => {
+      const msgIndex = error.msgIndex;
+      if (error.status === 409 && Array.isArray(error.payload?.candidates)) {
+        setMessageState(msgIndex, { contactCreateCandidates: error.payload.candidates, contactCreateError: undefined });
+        return;
+      }
+      if (error.status === 404) {
+        setMessageState(msgIndex, { contactCreateError: error.payload?.error || "No matching parent customer", contactCreateCandidates: undefined });
+        return;
+      }
+      toast({ title: "Could not create contact", description: error.message, variant: "destructive" });
+    },
+  });
+
   const saveQuoteMutation = useMutation({
-    mutationFn: async (data: AIQuoteResult) => {
-      const res = await apiRequest("POST", "/api/quotes", {
-        clientName: data.clientName,
-        clientEmail: data.clientEmail,
-        clientPhone: data.clientPhone,
-        items: data.items,
-        discount: data.discount,
-        discountType: data.discountType,
-        currency: data.currency,
-        notes: data.notes,
+    mutationFn: async (vars: { msgIndex: number; data: AIQuoteResult }) => {
+      const res = await apiRequest("POST", "/api/ai/apply-quote-create", {
+        confirmed: true,
+        clientName: vars.data.clientName,
+        clientEmail: vars.data.clientEmail,
+        clientPhone: vars.data.clientPhone,
+        items: vars.data.items,
+        discount: vars.data.discount,
+        discountType: vars.data.discountType,
+        currency: vars.data.currency,
+        notes: vars.data.notes,
         status: "draft",
       });
-      return res.json();
+      const json = await res.json();
+      return { ...json, msgIndex: vars.msgIndex };
     },
-    onSuccess: (quote) => {
+    onSuccess: (quote: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/quotes"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      setMessageState(quote.msgIndex, { saved: true, status: "confirmed" });
+      if (pendingDraftIdxRef.current === quote.msgIndex) pendingDraftIdxRef.current = null;
       toast({ title: "Quote created!" });
       navigate(`/quotes/${quote.id}`);
     },
@@ -289,8 +456,8 @@ export default function AIAssistant() {
         ? "/api/ai/apply-customer-update/by-id"
         : "/api/ai/apply-customer-update";
       const body: any = vars.pickedId
-        ? { kind: vars.payload.target.kind, id: vars.pickedId, updates: vars.payload.updates }
-        : { target: vars.payload.target, updates: vars.payload.updates };
+        ? { confirmed: true, kind: vars.payload.target.kind, id: vars.pickedId, updates: vars.payload.updates }
+        : { confirmed: true, target: vars.payload.target, updates: vars.payload.updates };
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -316,6 +483,7 @@ export default function AIAssistant() {
       for (const k of Object.keys(data.before || {})) after[k] = (data.record || {})[k] ?? null;
       setMessageState(data.msgIndex, {
         saved: true,
+        status: "confirmed",
         updateError: undefined,
         updateCandidates: undefined,
         updateDiff: {
@@ -325,6 +493,7 @@ export default function AIAssistant() {
           customerName: data.customerName ?? null,
         },
       });
+      if (pendingDraftIdxRef.current === data.msgIndex) pendingDraftIdxRef.current = null;
       toast({
         title: data.kind === "contact" ? "Contact updated" : "Customer updated",
         description: data.kind === "contact"
@@ -352,11 +521,57 @@ export default function AIAssistant() {
     },
   });
 
+  const confirmDraft = (idx: number) => {
+    const m = messagesRef.current[idx];
+    if (!m || m.status !== "awaiting_confirm") return;
+    if (m.intent === "customer" && m.customerData) {
+      saveCustomerMutation.mutate({ msgIndex: idx, data: m.customerData });
+    } else if (m.intent === "product" && m.productData) {
+      saveProductMutation.mutate({ msgIndex: idx, data: m.productData });
+    } else if (m.intent === "customer_update" && m.customerUpdateData) {
+      applyUpdateMutation.mutate({
+        msgIndex: idx,
+        payload: m.customerUpdateData,
+        pickedId: m.pickedDuplicateId,
+      });
+    } else if (m.intent === "contact_create" && m.contactCreateData) {
+      applyContactCreateMutation.mutate({ msgIndex: idx, data: m.contactCreateData });
+    } else if (m.intent === "quote" && m.quoteData) {
+      saveQuoteMutation.mutate({ msgIndex: idx, data: m.quoteData });
+    }
+  };
+
+  const cancelDraft = (idx: number) => {
+    setMessageState(idx, { status: "cancelled", saved: true });
+    if (pendingDraftIdxRef.current === idx) pendingDraftIdxRef.current = null;
+  };
+
   const handleSend = () => {
     if (!input.trim() || chatMutation.isPending) return;
     if (isListening) { recognitionRef.current?.stop(); setIsListening(false); }
     const prompt = input.trim();
     setInput("");
+
+    // Yes/no chat shortcuts when a draft is awaiting confirmation
+    const draftIdx = pendingDraftIdxRef.current;
+    const draft = draftIdx !== null ? messagesRef.current[draftIdx] : null;
+    if (draft && draft.status === "awaiting_confirm") {
+      if (YES_RE.test(prompt)) {
+        setMessages(prev => [...prev, { role: "user", content: prompt }]);
+        confirmDraft(draftIdx!);
+        return;
+      }
+      if (NO_RE.test(prompt)) {
+        setMessages(prev => [
+          ...prev,
+          { role: "user", content: prompt },
+          { role: "assistant", content: "Tamam, kaydetmedim. / OK, discarded.", intent: "chat" },
+        ]);
+        cancelDraft(draftIdx!);
+        return;
+      }
+    }
+
     historyRef.current = [...historyRef.current, { role: "user", content: prompt }];
     setMessages(prev => [...prev, { role: "user", content: prompt }]);
     chatMutation.mutate(prompt);
@@ -398,6 +613,8 @@ export default function AIAssistant() {
                   {msg.intent === "customer" && <><Users className="w-3 h-3 text-blue-500" /><span className="text-[11px] text-blue-500 font-medium">Customer</span></>}
                   {msg.intent === "product" && <><Package className="w-3 h-3 text-emerald-500" /><span className="text-[11px] text-emerald-500 font-medium">Product</span></>}
                   {msg.intent === "quote" && <><FileText className="w-3 h-3 text-violet-500" /><span className="text-[11px] text-violet-500 font-medium">Quote</span></>}
+                  {msg.intent === "contact_create" && <><User className="w-3 h-3 text-cyan-500" /><span className="text-[11px] text-cyan-500 font-medium">Contact</span></>}
+                  {msg.intent === "customer_update" && <><Pencil className="w-3 h-3 text-amber-500" /><span className="text-[11px] text-amber-500 font-medium">Update</span></>}
                 </div>
               )}
               <Card className={msg.role === "user" ? "bg-primary text-primary-foreground border-primary" : ""}>
@@ -446,21 +663,178 @@ export default function AIAssistant() {
                           </div>
                         )}
                       </div>
-                      {msg.saved ? (
-                        <p className="text-xs text-emerald-600 font-medium text-center py-1">Saved to Customers</p>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="w-full"
-                          onClick={() => saveCustomerMutation.mutate(msg.customerData!, { context: i })}
-                          disabled={saveCustomerMutation.isPending}
-                          data-testid={`button-save-customer-${i}`}
-                        >
-                          {saveCustomerMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Users className="w-4 h-4 mr-1.5" />}
-                          Save to Customers
-                        </Button>
+                      {msg.duplicateCandidates && msg.duplicateCandidates.length > 0 && msg.duplicateMode === "ask" && (
+                        <div className="p-2 bg-amber-500/10 border border-amber-500/30 rounded space-y-2">
+                          <p className="text-xs font-medium text-amber-700" data-testid={`text-dup-warning-${i}`}>
+                            Var olan benzer bir kayıt buldum. Onu mu güncelleyeyim, yoksa yeni bir kayıt mı açayım? / I found existing similar records — update one of them, or create a new record?
+                          </p>
+                          <div className="space-y-1">
+                            {msg.duplicateCandidates.map(cand => (
+                              <button
+                                key={cand.id}
+                                onClick={() => {
+                                  setMessageState(i, {
+                                    duplicateMode: "update_existing",
+                                    pickedDuplicateId: cand.id,
+                                    intent: "customer_update",
+                                    customerUpdateData: {
+                                      target: { kind: "customer", name: cand.name },
+                                      updates: Object.fromEntries(
+                                        Object.entries({
+                                          name: msg.customerData!.name,
+                                          email: msg.customerData!.email,
+                                          phone: msg.customerData!.phone,
+                                          address: msg.customerData!.address,
+                                          city: msg.customerData!.city,
+                                          country: msg.customerData!.country,
+                                          website: msg.customerData!.website,
+                                          notes: msg.customerData!.notes,
+                                          contactPerson: msg.customerData!.contactPerson,
+                                        }).filter(([k, v]) => v !== null && v !== undefined && v !== "" && (k !== "name" || v !== cand.name)),
+                                      ) as Record<string, string | null>,
+                                    },
+                                    customerData: undefined,
+                                    status: "awaiting_confirm",
+                                  });
+                                }}
+                                className="w-full text-left text-xs p-2 rounded border bg-background hover-elevate active-elevate-2"
+                                data-testid={`button-pick-duplicate-${cand.id}`}
+                              >
+                                <div className="font-medium">{cand.name}</div>
+                                <div className="text-muted-foreground">{[cand.email, cand.phone, cand.city].filter(Boolean).join(" · ")}</div>
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex gap-2 pt-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="flex-1"
+                              onClick={() => setMessageState(i, { duplicateMode: "create_new", duplicateCandidates: undefined, status: "awaiting_confirm" })}
+                              data-testid={`button-create-new-anyway-${i}`}
+                            >
+                              Create new anyway
+                            </Button>
+                          </div>
+                        </div>
                       )}
+
+                      {msg.status === "confirmed" && msg.saved ? (
+                        <p className="text-xs text-emerald-600 font-medium text-center py-1">Saved to Customers</p>
+                      ) : msg.status === "cancelled" ? (
+                        <p className="text-xs text-muted-foreground font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <X className="w-3 h-3" /> Discarded
+                        </p>
+                      ) : msg.status === "awaiting_confirm" ? (
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="default"
+                            className="flex-1"
+                            onClick={() => confirmDraft(i)}
+                            disabled={saveCustomerMutation.isPending}
+                            data-testid={`button-confirm-customer-${i}`}
+                          >
+                            {saveCustomerMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Check className="w-4 h-4 mr-1.5" />}
+                            Confirm & save
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => cancelDraft(i)}
+                            data-testid={`button-cancel-customer-${i}`}
+                          >
+                            <X className="w-4 h-4 mr-1.5" /> Cancel
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {msg.contactCreateData && (
+                    <div className="mt-3 space-y-2">
+                      <div className="p-3 bg-cyan-500/10 rounded-lg border border-cyan-500/20 space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <User className="w-4 h-4 text-cyan-500" />
+                          <span className="font-semibold text-sm" data-testid={`text-contact-name-${i}`}>{msg.contactCreateData.contact.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-700 font-medium">Contact</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <Building2 className="w-3 h-3" />
+                          <span data-testid={`text-contact-parent-${i}`}>{msg.contactCreateData.parentCustomerName}</span>
+                        </div>
+                        {msg.contactCreateData.contact.title && (
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Tag className="w-3 h-3" />{msg.contactCreateData.contact.title}
+                          </div>
+                        )}
+                        {msg.contactCreateData.contact.email && (
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Mail className="w-3 h-3" />{msg.contactCreateData.contact.email}
+                          </div>
+                        )}
+                        {msg.contactCreateData.contact.phone && (
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Phone className="w-3 h-3" />{msg.contactCreateData.contact.phone}
+                          </div>
+                        )}
+                      </div>
+
+                      {msg.contactCreateError && (
+                        <div className="p-2 bg-rose-500/10 border border-rose-500/30 rounded text-xs text-rose-600">
+                          {msg.contactCreateError}
+                        </div>
+                      )}
+
+                      {msg.contactCreateCandidates && msg.contactCreateCandidates.length > 0 && (
+                        <div className="p-2 bg-muted/40 border rounded space-y-1.5">
+                          <p className="text-xs font-medium text-muted-foreground">Birden fazla şirket bulundu — birini seçin:</p>
+                          {msg.contactCreateCandidates.map(cand => (
+                            <button
+                              key={cand.id}
+                              onClick={() => applyContactCreateMutation.mutate({ msgIndex: i, data: msg.contactCreateData!, pickedParentId: cand.id })}
+                              disabled={applyContactCreateMutation.isPending}
+                              className="w-full text-left text-xs p-2 rounded border bg-background hover-elevate active-elevate-2"
+                              data-testid={`button-pick-parent-${cand.id}`}
+                            >
+                              <div className="font-medium">{cand.name}</div>
+                              <div className="text-muted-foreground">{[cand.email, cand.phone, cand.city].filter(Boolean).join(" · ")}</div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {msg.status === "confirmed" && msg.saved ? (
+                        <p className="text-xs text-emerald-600 font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <Check className="w-3 h-3" /> Contact created
+                        </p>
+                      ) : msg.status === "cancelled" ? (
+                        <p className="text-xs text-muted-foreground font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <X className="w-3 h-3" /> Discarded
+                        </p>
+                      ) : msg.status === "awaiting_confirm" && (!msg.contactCreateCandidates || msg.contactCreateCandidates.length === 0) && !msg.contactCreateError ? (
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="default"
+                            className="flex-1"
+                            onClick={() => confirmDraft(i)}
+                            disabled={applyContactCreateMutation.isPending}
+                            data-testid={`button-confirm-contact-${i}`}
+                          >
+                            {applyContactCreateMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Check className="w-4 h-4 mr-1.5" />}
+                            Confirm & save
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => cancelDraft(i)}
+                            data-testid={`button-cancel-contact-${i}`}
+                          >
+                            <X className="w-4 h-4 mr-1.5" /> Cancel
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   )}
 
@@ -540,23 +914,27 @@ export default function AIAssistant() {
                         <p className="text-xs text-emerald-600 font-medium text-center py-1 flex items-center justify-center gap-1">
                           <Check className="w-3 h-3" /> Update cancelled
                         </p>
+                      ) : msg.status === "cancelled" ? (
+                        <p className="text-xs text-muted-foreground font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <X className="w-3 h-3" /> Discarded
+                        </p>
                       ) : !msg.updateError && (!msg.updateCandidates || msg.updateCandidates.length === 0) && (
                         <div className="flex gap-2">
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="default"
                             className="flex-1"
-                            onClick={() => applyUpdateMutation.mutate({ msgIndex: i, payload: msg.customerUpdateData! })}
+                            onClick={() => msg.status === "awaiting_confirm" ? confirmDraft(i) : applyUpdateMutation.mutate({ msgIndex: i, payload: msg.customerUpdateData! })}
                             disabled={applyUpdateMutation.isPending}
                             data-testid={`button-apply-update-${i}`}
                           >
                             {applyUpdateMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Check className="w-4 h-4 mr-1.5" />}
-                            Apply Update
+                            Confirm & save
                           </Button>
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => setMessageState(i, { saved: true })}
+                            onClick={() => cancelDraft(i)}
                             data-testid={`button-cancel-update-${i}`}
                           >
                             <X className="w-4 h-4 mr-1.5" /> Cancel
@@ -587,20 +965,34 @@ export default function AIAssistant() {
                           {msg.productData.sku && <span className="ml-1">· SKU: {msg.productData.sku}</span>}
                         </div>
                       </div>
-                      {msg.saved ? (
+                      {msg.status === "confirmed" && msg.saved ? (
                         <p className="text-xs text-emerald-600 font-medium text-center py-1">Saved to Products</p>
+                      ) : msg.status === "cancelled" ? (
+                        <p className="text-xs text-muted-foreground font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <X className="w-3 h-3" /> Discarded
+                        </p>
                       ) : (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="w-full"
-                          onClick={() => saveProductMutation.mutate(msg.productData!, { context: i })}
-                          disabled={saveProductMutation.isPending}
-                          data-testid={`button-save-product-${i}`}
-                        >
-                          {saveProductMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Package className="w-4 h-4 mr-1.5" />}
-                          Save to Products
-                        </Button>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="default"
+                            className="flex-1"
+                            onClick={() => confirmDraft(i)}
+                            disabled={saveProductMutation.isPending}
+                            data-testid={`button-confirm-product-${i}`}
+                          >
+                            {saveProductMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Check className="w-4 h-4 mr-1.5" />}
+                            Confirm & save
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => cancelDraft(i)}
+                            data-testid={`button-cancel-product-${i}`}
+                          >
+                            <X className="w-4 h-4 mr-1.5" /> Cancel
+                          </Button>
+                        </div>
                       )}
                     </div>
                   )}
@@ -625,17 +1017,35 @@ export default function AIAssistant() {
                           </div>
                         )}
                       </div>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="w-full"
-                        onClick={() => saveQuoteMutation.mutate(msg.quoteData!)}
-                        disabled={saveQuoteMutation.isPending}
-                        data-testid={`button-create-quote-${i}`}
-                      >
-                        {saveQuoteMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <ArrowRight className="w-4 h-4 mr-1.5" />}
-                        Create This Quote
-                      </Button>
+                      {msg.status === "confirmed" && msg.saved ? (
+                        <p className="text-xs text-emerald-600 font-medium text-center py-1">Quote created</p>
+                      ) : msg.status === "cancelled" ? (
+                        <p className="text-xs text-muted-foreground font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <X className="w-3 h-3" /> Discarded
+                        </p>
+                      ) : (
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="default"
+                            className="flex-1"
+                            onClick={() => confirmDraft(i)}
+                            disabled={saveQuoteMutation.isPending}
+                            data-testid={`button-create-quote-${i}`}
+                          >
+                            {saveQuoteMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Check className="w-4 h-4 mr-1.5" />}
+                            Confirm & create
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => cancelDraft(i)}
+                            data-testid={`button-cancel-quote-${i}`}
+                          >
+                            <X className="w-4 h-4 mr-1.5" /> Cancel
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </CardContent>

@@ -234,13 +234,36 @@ export interface AIChatCustomerUpdateResult {
   };
 }
 
+export interface AIChatContactCreateResult {
+  parentCustomerName: string;
+  disambiguator?: { email?: string | null; phone?: string | null; city?: string | null };
+  contact: {
+    name: string;
+    title?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  };
+}
+
+export interface AIChatFieldMergeResult {
+  scope: "customer" | "contact" | "product" | "quote" | "customer_update";
+  fields: Record<string, any>;
+}
+
 export interface AIChatResponse {
-  intent: "quote" | "customer" | "customer_update" | "product" | "chat";
+  intent: "quote" | "customer" | "customer_update" | "product" | "contact_create" | "field_merge" | "chat";
   message: string;
   quoteData?: AIQuoteResult;
   customerData?: AIChatCustomerResult;
   customerUpdateData?: AIChatCustomerUpdateResult;
   productData?: AIChatProductResult;
+  contactCreateData?: AIChatContactCreateResult;
+  fieldMergeData?: AIChatFieldMergeResult;
+}
+
+export interface PendingDraftSnapshot {
+  intent: "customer" | "customer_update" | "product" | "quote" | "contact_create";
+  data: any;
 }
 
 const CHAT_SYSTEM_PROMPT = `You are an in-app business assistant embedded in an invoicing and CRM application. You understand both Turkish and English.
@@ -331,7 +354,45 @@ Example user: "ACME Ltd'in telefonunu 0212 555 11 22 yap" →
 Example user: "Ali Yılmaz'ın pozisyonunu ACME'de Satış Müdürü olarak değiştir" →
 { "intent":"customer_update", "message":"ACME'deki Ali Yılmaz'ın pozisyonunu güncelleyeceğim.", "customerUpdateData":{ "target":{"kind":"contact","name":"Ali Yılmaz","disambiguator":{"company":"ACME"}}, "updates":{"title":"Satış Müdürü"} } }
 
-4. If the user wants to create a QUOTE, PROFORMA INVOICE, or INVOICE:
+4. If the user wants to ADD a CONTACT PERSON to an EXISTING corporate customer (e.g. "ACME firmasına Mahmut kişisini ekle", "Add John as a contact to ACME"):
+Turkish signals: "X firmasına Y ekle", "X şirketine Y kişisini ekle", "X'e yetkili ekle", "X'e iletişim kişisi ekle"
+English signals: "add X as a contact to Y", "add contact X to company Y", "new contact for COMPANY"
+Use this when the user names BOTH a parent company and a new person to attach to it. The parent company already exists.
+Return:
+{
+  "intent": "contact_create",
+  "message": "Human-readable confirmation in user's language ENDING with yes/no question",
+  "contactCreateData": {
+    "parentCustomerName": "company name to look up",
+    "disambiguator": { "email": null or string, "phone": null or string, "city": null or string },
+    "contact": {
+      "name": "person name",
+      "title": null or string,
+      "email": null or string,
+      "phone": null or string
+    }
+  }
+}
+Example user: "ACME firmasına Mahmut kişisini ekle" →
+{ "intent":"contact_create", "message":"ACME firmasına Mahmut adında yeni bir kişi eklemek üzereyim. Onaylıyor musunuz? (Evet / Hayır)", "contactCreateData":{ "parentCustomerName":"ACME", "contact":{"name":"Mahmut"} } }
+Example user: "Add John Smith (CFO, john@acme.com) as a contact to ACME Ltd" →
+{ "intent":"contact_create", "message":"I will add John Smith as a new contact under ACME Ltd. Shall I save it? (Yes / No)", "contactCreateData":{ "parentCustomerName":"ACME Ltd", "contact":{"name":"John Smith","title":"CFO","email":"john@acme.com"} } }
+
+5. If the user is providing ADDITIONAL FIELDS for the most recent unconfirmed draft (a follow-up message that adds email, phone, address, title etc. to the pending preview without changing intent), and a pending draft is provided in context:
+Turkish signals: bare follow-ups like "email mahmut@acme.com, tel 0212 555 11 22", "şehir İstanbul", "pozisyonu CFO"
+English signals: "email john@x.com", "phone 555-1234", "title Sales Manager"
+Return:
+{
+  "intent": "field_merge",
+  "message": "Acknowledgement that fields will be merged into the pending draft, ENDING with yes/no question",
+  "fieldMergeData": {
+    "scope": same as pending draft intent ("customer" | "contact" | "product" | "quote" | "customer_update"),
+    "fields": { only the new/changed fields, e.g. { "email":"x@y.com", "phone":"0212..." } }
+  }
+}
+Only emit field_merge when a pending draft is given in the conversation context AND the user's message is clearly a continuation (no new entity name, no verb like "ekle/add/create/güncelle"). Otherwise treat the message as a fresh intent.
+
+6. If the user wants to create a QUOTE, PROFORMA INVOICE, or INVOICE:
 Turkish signals: teklif hazırla, teklif oluştur, proforma, fatura oluştur
 English signals: create quote, create invoice, make a quote, prepare invoice
 Return:
@@ -350,7 +411,7 @@ Return:
   }
 }
 
-4. For general questions, greetings, or anything else:
+7. For general questions, greetings, or anything else:
 Return:
 {
   "intent": "chat",
@@ -365,11 +426,13 @@ RULES:
 - Parse Turkish number formats (1.000 = 1000, 1.500,50 = 1500.50)
 - For corporate customers (şirket/firma/company), set type to "corporate"
 - For individual customers (kişi/bireysel/individual/person), set type to "individual"
-- If ambiguous (just a name), default to "corporate"`;
+- If ambiguous (just a name), default to "corporate"
+- CONFIRMATION GATE — for EVERY write intent (customer, customer_update, product, quote, contact_create, field_merge), the "message" string MUST end with an explicit yes/no question so the user can confirm. Use Turkish "Onaylıyor musunuz? (Evet / Hayır)" for Turkish inputs and "Shall I save it? (Yes / No)" for English inputs. Do NOT add the question to plain "chat" intents.`;
 
 export async function processChatMessage(
   userMessage: string,
   history: Array<{ role: "user" | "assistant"; content: string }>,
+  pendingDraft?: PendingDraftSnapshot | null,
 ): Promise<AIChatResponse> {
   const contents: any[] = [
     { role: "user", parts: [{ text: CHAT_SYSTEM_PROMPT }] },
@@ -380,6 +443,17 @@ export async function processChatMessage(
     contents.push({
       role: msg.role === "user" ? "user" : "model",
       parts: [{ text: msg.content }],
+    });
+  }
+
+  if (pendingDraft) {
+    contents.push({
+      role: "user",
+      parts: [{ text: `SYSTEM CONTEXT — there is a pending unconfirmed draft awaiting yes/no confirmation. If the next user message is a continuation that adds or changes fields for this draft (e.g. providing email/phone after a name), reply with intent "field_merge" containing only the new fields, scope="${pendingDraft.intent}". If it is a clearly new instruction, return a fresh intent. Pending draft: ${JSON.stringify(pendingDraft)}` }],
+    });
+    contents.push({
+      role: "model",
+      parts: [{ text: '{"intent":"chat","message":"Acknowledged."}' }],
     });
   }
 
@@ -469,6 +543,59 @@ export async function processChatMessage(
           stockUnit: d.stockUnit || "Adet",
           taxType: d.taxType || "KDV %18",
         },
+      };
+    }
+
+    if (intent === "contact_create" && parsed.contactCreateData) {
+      const d = parsed.contactCreateData;
+      const c = d.contact || {};
+      const dis = d.disambiguator || {};
+      const cleanStr = (v: any): string | null => {
+        if (v === undefined || v === null) return null;
+        const s = String(v).trim();
+        return s.length === 0 ? null : s;
+      };
+      return {
+        intent: "contact_create",
+        message,
+        contactCreateData: {
+          parentCustomerName: String(d.parentCustomerName || "").trim(),
+          disambiguator: {
+            email: cleanStr(dis.email),
+            phone: cleanStr(dis.phone),
+            city: cleanStr(dis.city),
+          },
+          contact: {
+            name: String(c.name || "").trim(),
+            title: cleanStr(c.title),
+            email: cleanStr(c.email),
+            phone: cleanStr(c.phone),
+          },
+        },
+      };
+    }
+
+    if (intent === "field_merge" && parsed.fieldMergeData) {
+      const d = parsed.fieldMergeData;
+      const fields: Record<string, any> = {};
+      if (d.fields && typeof d.fields === "object") {
+        for (const k of Object.keys(d.fields)) {
+          const v = d.fields[k];
+          if (v === undefined) continue;
+          if (typeof v === "string") {
+            const s = v.trim();
+            fields[k] = s.length === 0 ? null : s;
+          } else {
+            fields[k] = v;
+          }
+        }
+      }
+      const validScopes = ["customer","contact","product","quote","customer_update"];
+      const scope = validScopes.includes(d.scope) ? d.scope : (pendingDraft?.intent === "contact_create" ? "contact" : (pendingDraft?.intent || "customer"));
+      return {
+        intent: "field_merge",
+        message,
+        fieldMergeData: { scope, fields },
       };
     }
 
