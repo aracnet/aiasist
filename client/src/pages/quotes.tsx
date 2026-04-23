@@ -147,43 +147,37 @@ export default function Quotes() {
             data-testid="input-search-quotes"
           />
         </div>
-        <div className="flex gap-2 items-center flex-wrap">
-          <div className="flex gap-1.5 flex-wrap flex-1">
-            {STATUS_FILTERS.map(s => (
-              <Button
-                key={s}
-                size="sm"
-                variant={statusFilter === s ? "default" : "outline"}
-                onClick={() => setStatusFilter(s)}
-                className="h-8 text-xs transition-all duration-200"
-                data-testid={`button-filter-${s}`}
-              >
-                {STATUS_LABELS[s]}
-              </Button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            <Select value={sortBy} onValueChange={setSortBy}>
-              <SelectTrigger className="h-8 text-xs w-36" data-testid="select-sort-by">
-                <ArrowUpDown className="w-3 h-3 mr-1 text-muted-foreground" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SORT_OPTIONS.map(o => (
-                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 w-8 p-0"
-              onClick={() => setOrder(o => o === "asc" ? "desc" : "asc")}
-              data-testid="button-sort-order"
-            >
-              {order === "asc" ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
-            </Button>
-          </div>
+        <div className="flex gap-1.5 items-center">
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="h-8 text-xs flex-1 min-w-0" data-testid="select-filter-status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_FILTERS.map(s => (
+                <SelectItem key={s} value={s} data-testid={`option-filter-${s}`}>{STATUS_LABELS[s]}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={sortBy} onValueChange={setSortBy}>
+            <SelectTrigger className="h-8 text-xs flex-1 min-w-0" data-testid="select-sort-by">
+              <ArrowUpDown className="w-3 h-3 mr-1 text-muted-foreground flex-shrink-0" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_OPTIONS.map(o => (
+                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 w-8 p-0 flex-shrink-0"
+            onClick={() => setOrder(o => o === "asc" ? "desc" : "asc")}
+            data-testid="button-sort-order"
+          >
+            {order === "asc" ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
+          </Button>
         </div>
       </div>
 
@@ -223,31 +217,36 @@ export default function Quotes() {
           {filtered.map((quote) => (
             <Link key={quote.id} href={`/quotes/${quote.id}`}>
               <Card className="hover-elevate active-elevate-2 cursor-pointer transition-all duration-200 hover:shadow-md border">
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between gap-3">
+                <CardContent className="p-3 sm:p-4">
+                  <div className="flex items-start justify-between gap-2 sm:gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold truncate" data-testid={`text-list-client-${quote.id}`}>
+                      <p className="font-semibold truncate text-sm sm:text-base" data-testid={`text-list-client-${quote.id}`}>
                         {quote.clientName}
                       </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {quote.docNumber || `#${quote.id}`} &middot; {quote.items.length} item{quote.items.length !== 1 ? "s" : ""} &middot; {new Date(quote.createdAt).toLocaleDateString()}{quote.createdByName ? ` · ${quote.createdByName}` : ""}
+                      <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {quote.docNumber || `#${quote.id}`} · {quote.items.length} item{quote.items.length !== 1 ? "s" : ""} · {new Date(quote.createdAt).toLocaleDateString()}
                       </p>
+                      {quote.createdByName && (
+                        <p className="text-xs text-muted-foreground mt-0.5 truncate" data-testid={`text-list-creator-${quote.id}`}>
+                          by {quote.createdByName}
+                        </p>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
-                      <div className="text-right">
-                        <span className="font-bold text-sm tabular-nums" data-testid={`text-list-total-${quote.id}`}>
-                          {Number(quote.total).toLocaleString()} {quote.currency}
-                        </span>
-                        {quote.amountPaid > 0 && quote.amountPaid < Number(quote.total) && (
-                          <p className="text-xs text-muted-foreground" data-testid={`text-list-balance-${quote.id}`}>
-                            {(Number(quote.total) - quote.amountPaid).toLocaleString()} outstanding
-                          </p>
-                        )}
+                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                      <span className="font-bold text-sm tabular-nums whitespace-nowrap" data-testid={`text-list-total-${quote.id}`}>
+                        {Number(quote.total).toLocaleString()} {quote.currency}
+                      </span>
+                      {quote.amountPaid > 0 && quote.amountPaid < Number(quote.total) && (
+                        <p className="text-[10px] text-muted-foreground whitespace-nowrap" data-testid={`text-list-balance-${quote.id}`}>
+                          {(Number(quote.total) - quote.amountPaid).toLocaleString()} outstanding
+                        </p>
+                      )}
+                      <div className="flex items-center gap-1 flex-wrap justify-end">
+                        <TypeBadge type={quote.type} />
+                        <StatusBadge status={quote.status} />
+                        <TransactionPaymentBadge amountPaid={quote.amountPaid} total={Number(quote.total)} />
+                        <PaymentStatusBadge status={quote.paymentStatus} />
                       </div>
-                      <TypeBadge type={quote.type} />
-                      <StatusBadge status={quote.status} />
-                      <TransactionPaymentBadge amountPaid={quote.amountPaid} total={Number(quote.total)} />
-                      <PaymentStatusBadge status={quote.paymentStatus} />
                     </div>
                   </div>
                 </CardContent>
