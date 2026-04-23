@@ -155,8 +155,42 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
       };
       if (customer) {
         await apiRequest("PATCH", `/api/customers/${customer.id}`, data);
-      } else {
-        await apiRequest("POST", "/api/customers", data);
+        return;
+      }
+      const res = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        credentials: "include",
+      });
+      if (res.status === 409) {
+        const body = await res.json();
+        const candidates: Array<{ name: string; city?: string | null; matchReason?: string }> = body.duplicateCandidates || [];
+        const summary = candidates
+          .slice(0, 5)
+          .map(c => `• ${c.name}${c.city ? ` — ${c.city}` : ""}`)
+          .join("\n");
+        const proceed = window.confirm(
+          `Olası mükerrer müşteri tespit edildi:\n\n${summary}\n\nYine de yeni müşteri olarak eklemek istiyor musunuz?`
+        );
+        if (!proceed) {
+          throw new Error("Cancelled — duplicate suspected");
+        }
+        const retry = await fetch("/api/customers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...data, force: true }),
+          credentials: "include",
+        });
+        if (!retry.ok) {
+          const errBody = await retry.json().catch(() => ({}));
+          throw new Error(errBody.error || `${retry.status}: ${retry.statusText}`);
+        }
+        return;
+      }
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `${res.status}: ${res.statusText}`);
       }
     },
     onSuccess: () => {

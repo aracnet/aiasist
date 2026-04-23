@@ -771,6 +771,26 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
       }
+      const force = req.body?.force === true;
+      if (!force && parsed.data.name) {
+        const existing = await storage.getAllCustomers(cid);
+        const matches = findSimilarCustomers(parsed.data.name, existing, { limit: 5 });
+        if (matches.length > 0) {
+          return res.status(409).json({
+            error: "Possible duplicate customer",
+            duplicateCandidates: matches.map(m => ({
+              id: m.customer.id,
+              name: m.customer.name,
+              email: m.customer.email,
+              phone: m.customer.phone,
+              city: m.customer.city,
+              type: m.customer.type,
+              matchScore: Number(m.score.toFixed(3)),
+              matchReason: m.reason,
+            })),
+          });
+        }
+      }
       const customer = await storage.createCustomer({ ...parsed.data, companyId: cid });
       res.status(201).json(customer);
     } catch (error) {
