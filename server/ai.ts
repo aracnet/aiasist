@@ -9,6 +9,13 @@ const ai = new GoogleGenAI({
   },
 });
 
+// Test seam: allows tests to override Gemini calls deterministically.
+type GenerateContentFn = (req: any) => Promise<{ text?: string }>;
+let _generateContent: GenerateContentFn = (req) => ai.models.generateContent(req) as any;
+export function __setGenerateContentForTests(fn: GenerateContentFn | null) {
+  _generateContent = fn ?? ((req) => ai.models.generateContent(req) as any);
+}
+
 const SYSTEM_PROMPT = `You are a professional business quote/invoice assistant. You understand both Turkish and English business terminology.
 
 When the user describes a quote they want to create, you MUST respond with ONLY a valid JSON object (no markdown, no code blocks, no explanation) that matches this exact schema:
@@ -459,7 +466,7 @@ export async function processChatMessage(
 
   contents.push({ role: "user", parts: [{ text: userMessage }] });
 
-  const response = await ai.models.generateContent({
+  const response = await _generateContent({
     model: "gemini-2.5-flash",
     contents,
     config: { maxOutputTokens: 4096 },

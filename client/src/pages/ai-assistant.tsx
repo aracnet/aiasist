@@ -12,6 +12,7 @@ import {
   Building2, User, MapPin, Mail, Phone, Globe,
   Tag, DollarSign, Box, Pencil, Check, X, ExternalLink
 } from "lucide-react";
+import { YES_RE, NO_RE } from "@shared/aiChatPatterns";
 
 interface AIQuoteResult {
   clientName: string;
@@ -125,9 +126,6 @@ interface ChatMessage {
   contactCreatedCustomerId?: number;
   contactCreatedCustomerName?: string;
 }
-
-const YES_RE = /^\s*(evet|onayla|onaylıyorum|onayliyorum|olur|tamam|kaydet|yes|y|ok|okay|confirm|sure|save it|save)\s*\.?\s*$/i;
-const NO_RE = /^\s*(hayır|hayir|hayır\.|iptal|vazgeç|vazgec|no|n|cancel|nope|don't|skip)\s*\.?\s*$/i;
 
 const VOICE_LANGS = [
   { code: "tr-TR", label: "TR" },
