@@ -140,6 +140,7 @@ export default function FinancesPage() {
   const [txCustomFrom, setTxCustomFrom] = useState("");
   const [txCustomTo, setTxCustomTo] = useState("");
   const [txSearch, setTxSearch] = useState("");
+  const [txType, setTxType] = useState("all");
   const { toast } = useToast();
 
   const { data: accounts = [], isLoading: accountsLoading } = useQuery<BankAccount[]>({
@@ -359,10 +360,11 @@ export default function FinancesPage() {
               const matchesDoc = tx.documentNumber?.toLowerCase().includes(searchTerm);
               if (!matchesCustomer && !matchesDoc) return false;
             }
+            if (txType !== "all" && tx.type !== txType) return false;
             return true;
           });
 
-          const anyFilterActive = effectiveCurrency !== "all" || txDateRange !== "all" || !!searchTerm;
+          const anyFilterActive = effectiveCurrency !== "all" || txDateRange !== "all" || !!searchTerm || txType !== "all";
 
           return (
             <>
@@ -421,6 +423,20 @@ export default function FinancesPage() {
                       />
                     </>
                   )}
+                  <Select
+                    value={txType}
+                    onValueChange={val => { setTxType(val); setTxPage(1); }}
+                  >
+                    <SelectTrigger className="h-8 w-[170px] text-sm" data-testid="select-tx-type">
+                      <SelectValue placeholder="All types" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All types</SelectItem>
+                      {Object.entries(TYPE_LABELS).map(([key, { label }]) => (
+                        <SelectItem key={key} value={key}>{label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {availableCurrencies.length > 0 && (
                     <Select
                       value={effectiveCurrency}
@@ -442,7 +458,7 @@ export default function FinancesPage() {
                       variant="ghost"
                       size="sm"
                       className="h-8 text-xs text-muted-foreground"
-                      onClick={() => { setTxDateRange("all"); setTxCurrency("all"); setTxCustomFrom(""); setTxCustomTo(""); setTxSearch(""); setTxPage(1); }}
+                      onClick={() => { setTxDateRange("all"); setTxCurrency("all"); setTxCustomFrom(""); setTxCustomTo(""); setTxSearch(""); setTxType("all"); setTxPage(1); }}
                       data-testid="button-clear-tx-filters"
                     >
                       Clear filters
