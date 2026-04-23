@@ -183,6 +183,7 @@ export const quotes = pgTable("quotes", {
   viewedAt: timestamp("viewed_at"),
   approvedAt: timestamp("approved_at"),
   createdBy: integer("created_by"),
+  createdByName: text("created_by_name"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -272,6 +273,8 @@ export const estimates = pgTable("estimates", {
   status: varchar("status", { length: 20 }).default("draft").notNull(),
   validUntil: timestamp("valid_until"),
   notes: text("notes"),
+  createdBy: integer("created_by"),
+  createdByName: text("created_by_name"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

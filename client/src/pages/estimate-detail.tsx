@@ -135,6 +135,10 @@ export default function EstimateDetailPage() {
             <p className="text-muted-foreground text-xs">Valid Until</p>
             <p className="font-medium">{new Date(estimate.validUntil).toLocaleDateString()}</p>
           </div>}
+          <div>
+            <p className="text-muted-foreground text-xs">Created</p>
+            <p className="font-medium">{new Date(estimate.createdAt).toLocaleDateString()}{(estimate as any).createdByName ? ` · ${(estimate as any).createdByName}` : ""}</p>
+          </div>
         </CardContent>
       </Card>
 

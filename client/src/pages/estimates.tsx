@@ -116,7 +116,7 @@ export default function EstimatesPage() {
                       <p className="text-sm text-muted-foreground mt-0.5">{est.clientName}</p>
                       <div className="flex items-center gap-2 mt-1.5">
                         <EstimateStatusBadge status={est.status} />
-                        <span className="text-xs text-muted-foreground">{new Date(est.createdAt).toLocaleDateString()}</span>
+                        <span className="text-xs text-muted-foreground">{new Date(est.createdAt).toLocaleDateString()}{(est as any).createdByName ? ` · ${(est as any).createdByName}` : ""}</span>
                         {est.validUntil && (
                           <span className="text-xs text-muted-foreground">Valid until {new Date(est.validUntil).toLocaleDateString()}</span>
                         )}

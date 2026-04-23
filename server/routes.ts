@@ -822,6 +822,8 @@ export async function registerRoutes(
       const resolvedType = type || "proforma";
       const autoDocNumber = reqDocNumber || await generateDocNumber(resolvedType, cid);
 
+      const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
+
       const quote = await storage.createQuote({
         publicId: generatePublicId(),
         type: resolvedType,
@@ -846,11 +848,12 @@ export async function registerRoutes(
         paymentTerms: paymentTerms || null,
         deliveryDate: deliveryDate || null,
         companyId: cid,
+        createdBy: actor?.id ?? null,
+        createdByName: actor?.name ?? null,
       });
 
-      if (req.session.userId) {
-        const actor = await storage.getUserById(req.session.userId);
-        await storage.createAuditLog(actor?.id ?? null, actor?.name ?? null, "created", resolvedType, quote.id, `${autoDocNumber} — ${clientName}`);
+      if (actor) {
+        await storage.createAuditLog(actor.id ?? null, actor.name ?? null, "created", resolvedType, quote.id, `${autoDocNumber} — ${clientName}`);
       }
 
       // Auto-create INVOICE_ISSUED transaction when creating a brand-new invoice with a customer
@@ -1073,7 +1076,8 @@ export async function registerRoutes(
       if (!original) return res.status(404).json({ error: "Document not found" });
       const newPublicId = generatePublicId();
       const newDocNumber = await generateDocNumber(original.type, cid);
-      const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber);
+      const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
+      const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber, actor?.id ?? null, actor?.name ?? null);
       res.status(201).json(duplicate);
     } catch (error) {
       console.error("Error duplicating quote:", error);
@@ -1842,6 +1846,7 @@ export async function registerRoutes(
       if (!title || !clientName) return res.status(400).json({ error: "Title and client name are required" });
       const itemsArr: { name: string; qty: number; price: number; unit?: string; note?: string }[] = Array.isArray(items) ? items : [];
       const subtotal = itemsArr.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0);
+      const estActor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
       const est = await storage.createEstimate({
         publicId: generatePublicId(),
         title,
@@ -1857,6 +1862,8 @@ export async function registerRoutes(
         validUntil: validUntil ? new Date(validUntil) : null,
         notes: notes || null,
         companyId: cid,
+        createdBy: estActor?.id ?? null,
+        createdByName: estActor?.name ?? null,
       });
       res.status(201).json(est);
     } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create estimate" }); }

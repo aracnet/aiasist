@@ -60,7 +60,7 @@ export interface IStorage {
   getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]>;
   updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<Quote | undefined>;
   deleteQuote(id: number, companyId: number): Promise<void>;
-  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string): Promise<Quote>;
+  duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null, createdByName?: string | null): Promise<Quote>;
   trackView(quoteId: number, ipAddress?: string, userAgent?: string): Promise<QuoteView>;
   getQuoteViews(quoteId: number): Promise<QuoteView[]>;
   getQuoteComments(quoteId: number, search?: string): Promise<QuoteComment[]>;
@@ -403,7 +403,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(quoteComments).where(eq(quoteComments.id, id));
   }
 
-  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string): Promise<Quote> {
+  async duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null, createdByName?: string | null): Promise<Quote> {
     const [original] = await db.select().from(quotes).where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
     if (!original) throw new Error("Quote not found");
     const { id: _id, createdAt: _ca, viewedAt: _va, approvedAt: _aa, ...rest } = original;
@@ -414,6 +414,8 @@ export class DatabaseStorage implements IStorage {
       status: "draft",
       viewedAt: null,
       approvedAt: null,
+      createdBy: createdBy ?? null,
+      createdByName: createdByName ?? null,
     }).returning();
     return duplicate;
   }

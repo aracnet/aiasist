@@ -709,6 +709,7 @@ export default function QuoteDetail() {
           <p><span className="text-muted-foreground">Name:</span> {quote.clientName}</p>
           {quote.clientEmail && <p><span className="text-muted-foreground">Email:</span> {quote.clientEmail}</p>}
           {quote.clientPhone && <p><span className="text-muted-foreground">Phone:</span> {quote.clientPhone}</p>}
+          <p><span className="text-muted-foreground">Created:</span> {new Date(quote.createdAt).toLocaleDateString()}{quote.createdByName ? ` by ${quote.createdByName}` : ""}</p>
         </CardContent>
       </Card>
 

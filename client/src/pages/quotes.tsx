@@ -230,7 +230,7 @@ export default function Quotes() {
                         {quote.clientName}
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        {quote.docNumber || `#${quote.id}`} &middot; {quote.items.length} item{quote.items.length !== 1 ? "s" : ""} &middot; {new Date(quote.createdAt).toLocaleDateString()}
+                        {quote.docNumber || `#${quote.id}`} &middot; {quote.items.length} item{quote.items.length !== 1 ? "s" : ""} &middot; {new Date(quote.createdAt).toLocaleDateString()}{quote.createdByName ? ` · ${quote.createdByName}` : ""}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
