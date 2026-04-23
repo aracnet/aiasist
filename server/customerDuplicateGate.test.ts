@@ -82,6 +82,39 @@ test("POST /api/quotes blocks 409 when clientName matches an existing customer (
   assert.ok(quote.docNumber);
 });
 
+test("POST /api/quotes (type=invoice) blocks 409 same as quote", async () => {
+  const app = await createTestCompanyAndUser();
+
+  await storage.createCustomer({
+    type: "corporate",
+    name: "Beta Industries A.Ş.",
+    companyId: app.companyId,
+  } as any);
+
+  const payload = {
+    type: "invoice",
+    clientName: "BETA INDUSTRIES",
+    items: [{ description: "Service", quantity: 1, unitPrice: 50 }],
+    docNumber: `T${Date.now().toString().slice(-10)}4`,
+  };
+
+  const res = await authedFetch(app, "/api/quotes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.match(body.duplicateCandidates[0].name, /Beta/i);
+
+  const forced = await authedFetch(app, "/api/quotes", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, force: true, docNumber: `T${Date.now().toString().slice(-10)}5` }),
+  });
+  assert.equal(forced.status, 201);
+  const created = await forced.json();
+  assert.equal(created.type, "invoice");
+});
+
 test("POST /api/quotes skips duplicate gate when customerId is provided", async () => {
   const app = await createTestCompanyAndUser();
 
