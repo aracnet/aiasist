@@ -791,6 +791,32 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/customers/similar", async (req, res) => {
+    try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const name = (req.query.name as string) || "";
+      const excludeIdRaw = req.query.excludeId as string | undefined;
+      const excludeId = excludeIdRaw ? parseInt(excludeIdRaw) : null;
+      if (!name.trim()) return res.json([]);
+      const all = await storage.getAllCustomers(cid);
+      const pool = excludeId ? all.filter(c => c.id !== excludeId) : all;
+      const matches = findSimilarCustomers(name, pool, { limit: 5 });
+      res.json(matches.map(m => ({
+        id: m.customer.id,
+        name: m.customer.name,
+        email: m.customer.email,
+        phone: m.customer.phone,
+        city: m.customer.city,
+        type: m.customer.type,
+        matchScore: Number(m.score.toFixed(3)),
+        matchReason: m.reason,
+      })));
+    } catch (error) {
+      console.error("Error finding similar customers:", error);
+      res.status(500).json({ error: "Failed to find similar customers" });
+    }
+  });
+
   app.post("/api/customers", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;

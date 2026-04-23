@@ -16,7 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2, TrendingUp, TrendingDown, XCircle } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, Building2, User, ArrowUpDown, Globe, X, Phone, Mail, MapPin, FileText, ChevronRight, UserPlus, ScanLine, Loader2, TrendingUp, TrendingDown, XCircle, AlertTriangle } from "lucide-react";
 import { SiLinkedin, SiInstagram, SiFacebook } from "react-icons/si";
 import type { Customer, AppSettings, BankAccount, Transaction, Quote } from "@shared/schema";
 
@@ -49,7 +49,25 @@ type ContactPerson = {
   createdAt: string;
 };
 
-function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () => void }) {
+type SimilarCustomerMatch = {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  city: string | null;
+  type: string;
+  matchScore: number;
+  matchReason: "exact" | "exact-normalized" | "substring" | "fuzzy";
+};
+
+const MATCH_REASON_LABEL: Record<SimilarCustomerMatch["matchReason"], string> = {
+  "exact": "Exact name match",
+  "exact-normalized": "Same name after ignoring suffixes/accents",
+  "substring": "Name overlaps with an existing customer",
+  "fuzzy": "Very similar spelling",
+};
+
+function CustomerForm({ customer, onClose, onSelectExisting }: { customer?: Customer; onClose: () => void; onSelectExisting?: (id: number) => void }) {
   const { toast } = useToast();
   const [type, setType] = useState(customer?.type || "corporate");
   const [name, setName] = useState(customer?.name || "");
@@ -132,6 +150,25 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
 
   const { data: settings } = useQuery<AppSettings>({ queryKey: ["/api/settings"] });
   const availableTags = settings?.customerTags || [];
+
+  const [debouncedName, setDebouncedName] = useState(name);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedName(name), 350);
+    return () => clearTimeout(t);
+  }, [name]);
+
+  const trimmedDebouncedName = debouncedName.trim();
+  const { data: similarMatches = [] } = useQuery<SimilarCustomerMatch[]>({
+    queryKey: ["/api/customers/similar", trimmedDebouncedName, customer?.id ?? null],
+    queryFn: async () => {
+      const params = new URLSearchParams({ name: trimmedDebouncedName });
+      if (customer?.id) params.set("excludeId", String(customer.id));
+      const res = await fetch(`/api/customers/similar?${params.toString()}`, { credentials: "include" });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: trimmedDebouncedName.length >= 2,
+  });
 
   const toggleTag = (tag: string) => {
     setTags(tags.includes(tag) ? tags.filter(t => t !== tag) : [...tags, tag]);
@@ -244,6 +281,49 @@ function CustomerForm({ customer, onClose }: { customer?: Customer; onClose: () 
       <div>
         <Label>{type === "corporate" ? "Company Name" : "Full Name"} *</Label>
         <Input value={name} onChange={e => setName(e.target.value)} placeholder={type === "corporate" ? "Company name" : "Full name"} data-testid="input-customer-name" />
+        {similarMatches.length > 0 && (
+          <div
+            className="mt-2 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm"
+            data-testid="warning-similar-customers"
+          >
+            <div className="flex items-start gap-2 mb-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+              <div>
+                <p className="font-medium text-amber-900 dark:text-amber-200">
+                  Possible duplicate{similarMatches.length > 1 ? "s" : ""} found
+                </p>
+                <p className="text-xs text-amber-800 dark:text-amber-300/90">
+                  Click a name below to open the existing customer instead of creating a new one.
+                </p>
+              </div>
+            </div>
+            <ul className="space-y-1.5">
+              {similarMatches.map(m => (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSelectExisting) onSelectExisting(m.id);
+                      else onClose();
+                    }}
+                    className="w-full text-left rounded px-2 py-1.5 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                    data-testid={`button-similar-customer-${m.id}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-amber-950 dark:text-amber-100 truncate">{m.name}</span>
+                      <Badge variant="outline" className="text-[10px] border-amber-400 text-amber-800 dark:text-amber-200 shrink-0">
+                        {MATCH_REASON_LABEL[m.matchReason]}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-amber-800/80 dark:text-amber-300/80 truncate">
+                      {[m.email, m.phone, m.city].filter(Boolean).join(" · ") || "No contact info"}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
       {type === "corporate" && (
         <div>
@@ -1098,7 +1178,19 @@ export default function Customers() {
             <DialogHeader>
               <DialogTitle>{editCustomer ? "Edit Customer" : "New Customer"}</DialogTitle>
             </DialogHeader>
-            <CustomerForm customer={editCustomer} onClose={() => { setDialogOpen(false); setEditCustomer(undefined); }} />
+            <CustomerForm
+              customer={editCustomer}
+              onClose={() => { setDialogOpen(false); setEditCustomer(undefined); }}
+              onSelectExisting={(id) => {
+                const found = (allCustomers || []).find(c => c.id === id);
+                setDialogOpen(false);
+                setEditCustomer(undefined);
+                if (found) {
+                  setSheetCustomer(found);
+                  setSheetDefaultTab("profile");
+                }
+              }}
+            />
           </DialogContent>
         </Dialog>
       </div>
