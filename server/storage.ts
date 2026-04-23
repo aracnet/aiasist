@@ -342,7 +342,7 @@ export class DatabaseStorage implements IStorage {
       .from(quotes)
       .leftJoin(users, eq(quotes.createdBy, users.id))
       .where(and(eq(quotes.id, id), eq(quotes.companyId, companyId)));
-    return quote as Quote | undefined;
+    return quote;
   }
 
   async getQuoteByPublicId(publicId: string): Promise<Quote | undefined> {
@@ -351,7 +351,7 @@ export class DatabaseStorage implements IStorage {
       .from(quotes)
       .leftJoin(users, eq(quotes.createdBy, users.id))
       .where(eq(quotes.publicId, publicId));
-    return quote as Quote | undefined;
+    return quote;
   }
 
   async getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<Quote[]> {
@@ -363,12 +363,12 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(users, eq(quotes.createdBy, users.id))
       .where(filter);
     switch (sortBy) {
-      case "amount": return base.orderBy(dir(quotes.total)) as unknown as Promise<Quote[]>;
-      case "status": return base.orderBy(dir(quotes.status)) as unknown as Promise<Quote[]>;
-      case "customer": return base.orderBy(dir(quotes.clientName)) as unknown as Promise<Quote[]>;
-      case "docNumber": return base.orderBy(dir(quotes.docNumber)) as unknown as Promise<Quote[]>;
-      case "type": return base.orderBy(dir(quotes.type)) as unknown as Promise<Quote[]>;
-      default: return base.orderBy(dir(quotes.createdAt)) as unknown as Promise<Quote[]>;
+      case "amount": return base.orderBy(dir(quotes.total));
+      case "status": return base.orderBy(dir(quotes.status));
+      case "customer": return base.orderBy(dir(quotes.clientName));
+      case "docNumber": return base.orderBy(dir(quotes.docNumber));
+      case "type": return base.orderBy(dir(quotes.type));
+      default: return base.orderBy(dir(quotes.createdAt));
     }
   }
 
