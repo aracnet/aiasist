@@ -110,6 +110,33 @@ function calculateQuoteTotals(items: any[], globalDiscount = 0, globalDiscountTy
 
 type CreateQuoteInput = z.infer<typeof createQuoteBody>;
 
+async function checkQuoteCustomerDuplicates(
+  input: CreateQuoteInput,
+  companyId: number,
+  force: boolean
+): Promise<{ error: string; duplicateCandidates: any[] } | null> {
+  if (force) return null;
+  if (input.customerId) return null;
+  const name = (input.clientName || "").trim();
+  if (!name) return null;
+  const existing = await storage.getAllCustomers(companyId);
+  const matches = findSimilarCustomers(name, existing, { limit: 5 });
+  if (matches.length === 0) return null;
+  return {
+    error: "Possible duplicate customer for this document",
+    duplicateCandidates: matches.map(m => ({
+      id: m.customer.id,
+      name: m.customer.name,
+      email: m.customer.email,
+      phone: m.customer.phone,
+      city: m.customer.city,
+      type: m.customer.type,
+      matchScore: Number(m.score.toFixed(3)),
+      matchReason: m.reason,
+    })),
+  };
+}
+
 async function createQuoteFromInput(
   input: CreateQuoteInput,
   actor: { id: number; name: string | null; companyId: number },
@@ -932,6 +959,9 @@ export async function registerRoutes(
       const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
       if (!actor) return res.status(401).json({ error: "Not authenticated" });
 
+      const dup = await checkQuoteCustomerDuplicates(parsed.data, cid, req.body?.force === true);
+      if (dup) return res.status(409).json(dup);
+
       const quote = await createQuoteFromInput(parsed.data, {
         id: actor.id,
         name: actor.name ?? null,
@@ -1571,6 +1601,8 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
+      const dup = await checkQuoteCustomerDuplicates(parsed.data, cid, rest?.force === true);
+      if (dup) return res.status(409).json(dup);
       const quote = await createQuoteFromInput(
         parsed.data,
         { id: currentUser.id, name: currentUser.name ?? null, companyId: cid },

@@ -47,6 +47,62 @@ test("POST /api/customers allows clearly distinct names without force", async ()
   assert.equal(res.status, 201);
 });
 
+test("POST /api/quotes blocks 409 when clientName matches an existing customer (no customerId)", async () => {
+  const app = await createTestCompanyAndUser();
+
+  await storage.createCustomer({
+    type: "corporate",
+    name: "Europump Azerbaijan LLC",
+    companyId: app.companyId,
+  } as any);
+
+  const payload = {
+    clientName: "EUROPUMP AZERBAIJAN",
+    items: [{ description: "Pump", quantity: 1, unitPrice: 100 }],
+    docNumber: `T${Date.now().toString().slice(-10)}1`,
+  };
+
+  const res = await authedFetch(app, "/api/quotes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.ok(Array.isArray(body.duplicateCandidates));
+  assert.match(body.duplicateCandidates[0].name, /Europump/i);
+
+  const forced = await authedFetch(app, "/api/quotes", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, force: true, docNumber: `T${Date.now().toString().slice(-10)}2` }),
+  });
+  assert.equal(forced.status, 201);
+  const quote = await forced.json();
+  assert.equal(quote.companyId, app.companyId);
+  assert.ok(quote.publicId);
+  assert.ok(quote.docNumber);
+});
+
+test("POST /api/quotes skips duplicate gate when customerId is provided", async () => {
+  const app = await createTestCompanyAndUser();
+
+  const existing = await storage.createCustomer({
+    type: "corporate",
+    name: "Acme Pumps Ltd",
+    companyId: app.companyId,
+  } as any);
+
+  const res = await authedFetch(app, "/api/quotes", {
+    method: "POST",
+    body: JSON.stringify({
+      clientName: "ACME PUMPS",
+      customerId: existing.id,
+      items: [{ description: "Pump", quantity: 1, unitPrice: 100 }],
+      docNumber: `T${Date.now().toString().slice(-10)}3`,
+    }),
+  });
+  assert.equal(res.status, 201);
+});
+
 test.after(async () => {
   await shutdownTestApp();
 });
