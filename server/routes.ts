@@ -1416,6 +1416,157 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/ai/apply-customer-update", requireAuth, async (req: any, res) => {
+    try {
+      const currentUser = req.currentUser;
+      const cid = currentUser?.companyId;
+      if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+
+      const { target, updates } = req.body || {};
+      if (!target || !target.kind || !target.name || typeof target.name !== "string" || !target.name.trim()) {
+        return res.status(400).json({ error: "target.kind and a non-empty target.name are required" });
+      }
+      if (!updates || typeof updates !== "object" || Object.keys(updates).length === 0) {
+        return res.status(400).json({ error: "updates payload is empty" });
+      }
+
+      const targetName = String(target.name).trim().toLowerCase();
+      const dis = target.disambiguator || {};
+      const disEmail = dis.email ? String(dis.email).trim().toLowerCase() : null;
+      const disPhone = dis.phone ? String(dis.phone).replace(/\s+/g, "") : null;
+      const disCompany = dis.company ? String(dis.company).trim().toLowerCase() : null;
+
+      const ALLOWED_CUSTOMER_FIELDS = ["name","contactPerson","email","phone","fax","address","city","country","postalCode","taxId","website","linkedin","notes"];
+      const ALLOWED_CONTACT_FIELDS = ["name","title","email","phone"];
+      const allowed = target.kind === "contact" ? ALLOWED_CONTACT_FIELDS : ALLOWED_CUSTOMER_FIELDS;
+
+      const cleanUpdates: Record<string, any> = {};
+      for (const k of Object.keys(updates)) {
+        if (!allowed.includes(k)) continue;
+        const v = (updates as any)[k];
+        if (v === undefined) continue;
+        cleanUpdates[k] = v === null ? null : (typeof v === "string" ? v.trim() : v);
+      }
+      if (Object.keys(cleanUpdates).length === 0) {
+        return res.status(400).json({ error: "No applicable fields to update" });
+      }
+
+      if (target.kind === "customer") {
+        const all = await storage.getAllCustomers(cid);
+        let candidates = all.filter(c => (c.name || "").toLowerCase().includes(targetName));
+        if (candidates.length > 1 && disEmail) {
+          const narrowed = candidates.filter(c => (c.email || "").toLowerCase() === disEmail);
+          if (narrowed.length > 0) candidates = narrowed;
+        }
+        if (candidates.length > 1 && disPhone) {
+          const narrowed = candidates.filter(c => (c.phone || "").replace(/\s+/g, "") === disPhone);
+          if (narrowed.length > 0) candidates = narrowed;
+        }
+        if (candidates.length === 0) {
+          return res.status(404).json({ error: "No matching customer in your company", kind: "customer" });
+        }
+        if (candidates.length > 1) {
+          return res.status(409).json({
+            error: "Multiple matching customers found",
+            kind: "customer",
+            candidates: candidates.slice(0, 10).map(c => ({
+              id: c.id, name: c.name, email: c.email, phone: c.phone, city: c.city,
+            })),
+          });
+        }
+        const match = candidates[0];
+        const before: Record<string, any> = {};
+        for (const k of Object.keys(cleanUpdates)) before[k] = (match as any)[k] ?? null;
+        const updated = await storage.updateCustomer(match.id, cid, cleanUpdates);
+        if (!updated) return res.status(404).json({ error: "Customer no longer accessible" });
+
+        await storage.createAuditLog(currentUser.id, currentUser.name, "updated", "customer", updated.id, updated.name);
+        return res.json({ kind: "customer", record: updated, before });
+      }
+
+      // contact
+      const all = await storage.getContactPersonsByCompany(cid);
+      let candidates = all.filter(c => (c.name || "").toLowerCase().includes(targetName));
+      if (candidates.length > 1 && disCompany) {
+        const narrowed = candidates.filter(c => (c.customerName || "").toLowerCase().includes(disCompany));
+        if (narrowed.length > 0) candidates = narrowed;
+      }
+      if (candidates.length > 1 && disEmail) {
+        const narrowed = candidates.filter(c => (c.email || "").toLowerCase() === disEmail);
+        if (narrowed.length > 0) candidates = narrowed;
+      }
+      if (candidates.length === 0) {
+        return res.status(404).json({ error: "No matching contact in your company", kind: "contact" });
+      }
+      if (candidates.length > 1) {
+        return res.status(409).json({
+          error: "Multiple matching contacts found",
+          kind: "contact",
+          candidates: candidates.slice(0, 10).map(c => ({
+            id: c.id, name: c.name, title: c.title, email: c.email, phone: c.phone, customerName: c.customerName,
+          })),
+        });
+      }
+      const match = candidates[0];
+      const before: Record<string, any> = {};
+      for (const k of Object.keys(cleanUpdates)) before[k] = (match as any)[k] ?? null;
+      const updated = await storage.updateContactPersonForCompany(match.id, cid, cleanUpdates);
+      if (!updated) return res.status(404).json({ error: "Contact no longer accessible" });
+
+      await storage.createAuditLog(currentUser.id, currentUser.name, "updated", "contact", updated.id, `${updated.name} @ ${match.customerName}`);
+      return res.json({ kind: "contact", record: updated, before, customerName: match.customerName, customerId: match.customerId });
+    } catch (error: any) {
+      console.error("Error applying customer update:", error);
+      res.status(500).json({ error: error.message || "Failed to apply update" });
+    }
+  });
+
+  app.post("/api/ai/apply-customer-update/by-id", requireAuth, async (req: any, res) => {
+    try {
+      const currentUser = req.currentUser;
+      const cid = currentUser?.companyId;
+      if (!cid) return res.status(403).json({ error: "No company associated with this user" });
+      const { kind, id, updates } = req.body || {};
+      if (!kind || !id || !updates) return res.status(400).json({ error: "kind, id, and updates are required" });
+
+      const ALLOWED_CUSTOMER_FIELDS = ["name","contactPerson","email","phone","fax","address","city","country","postalCode","taxId","website","linkedin","notes"];
+      const ALLOWED_CONTACT_FIELDS = ["name","title","email","phone"];
+      const allowed = kind === "contact" ? ALLOWED_CONTACT_FIELDS : ALLOWED_CUSTOMER_FIELDS;
+      const cleanUpdates: Record<string, any> = {};
+      for (const k of Object.keys(updates)) {
+        if (!allowed.includes(k)) continue;
+        const v = (updates as any)[k];
+        if (v === undefined) continue;
+        cleanUpdates[k] = v === null ? null : (typeof v === "string" ? v.trim() : v);
+      }
+      if (Object.keys(cleanUpdates).length === 0) return res.status(400).json({ error: "No applicable fields" });
+
+      if (kind === "customer") {
+        const existing = await storage.getCustomer(Number(id), cid);
+        if (!existing) return res.status(404).json({ error: "Customer not found in your company" });
+        const before: Record<string, any> = {};
+        for (const k of Object.keys(cleanUpdates)) before[k] = (existing as any)[k] ?? null;
+        const updated = await storage.updateCustomer(Number(id), cid, cleanUpdates);
+        if (!updated) return res.status(404).json({ error: "Customer not found" });
+        await storage.createAuditLog(currentUser.id, currentUser.name, "updated", "customer", updated.id, updated.name);
+        return res.json({ kind: "customer", record: updated, before });
+      } else {
+        const all = await storage.getContactPersonsByCompany(cid);
+        const match = all.find(c => c.id === Number(id));
+        if (!match) return res.status(404).json({ error: "Contact not found in your company" });
+        const before: Record<string, any> = {};
+        for (const k of Object.keys(cleanUpdates)) before[k] = (match as any)[k] ?? null;
+        const updated = await storage.updateContactPersonForCompany(Number(id), cid, cleanUpdates);
+        if (!updated) return res.status(404).json({ error: "Contact not found" });
+        await storage.createAuditLog(currentUser.id, currentUser.name, "updated", "contact", updated.id, `${updated.name} @ ${match.customerName}`);
+        return res.json({ kind: "contact", record: updated, before, customerName: match.customerName, customerId: match.customerId });
+      }
+    } catch (error: any) {
+      console.error("Error applying customer update by id:", error);
+      res.status(500).json({ error: error.message || "Failed to apply update" });
+    }
+  });
+
   app.post("/api/ai/extract-customer-image", async (req, res) => {
     try {
       const { imageBase64, mimeType } = req.body;

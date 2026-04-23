@@ -10,7 +10,7 @@ import {
   Send, Sparkles, Loader2, ArrowRight,
   Mic, MicOff, Users, Package, FileText,
   Building2, User, MapPin, Mail, Phone, Globe,
-  Tag, DollarSign, Box
+  Tag, DollarSign, Box, Pencil, Check, X
 } from "lucide-react";
 
 interface AIQuoteResult {
@@ -49,22 +49,46 @@ interface AIChatProductResult {
   taxType?: string;
 }
 
+interface AIChatCustomerUpdateResult {
+  target: {
+    kind: "customer" | "contact";
+    name: string;
+    disambiguator?: { email?: string | null; phone?: string | null; company?: string | null };
+  };
+  updates: Record<string, string | null>;
+}
+
+interface UpdateCandidate {
+  id: number;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  title?: string | null;
+  customerName?: string | null;
+}
+
 interface AIChatResponse {
-  intent: "quote" | "customer" | "product" | "chat";
+  intent: "quote" | "customer" | "customer_update" | "product" | "chat";
   message: string;
   quoteData?: AIQuoteResult;
   customerData?: AIChatCustomerResult;
+  customerUpdateData?: AIChatCustomerUpdateResult;
   productData?: AIChatProductResult;
 }
 
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
-  intent?: "quote" | "customer" | "product" | "chat";
+  intent?: "quote" | "customer" | "customer_update" | "product" | "chat";
   quoteData?: AIQuoteResult;
   customerData?: AIChatCustomerResult;
+  customerUpdateData?: AIChatCustomerUpdateResult;
   productData?: AIChatProductResult;
   saved?: boolean;
+  updateError?: string;
+  updateCandidates?: UpdateCandidate[];
+  updateDiff?: { before: Record<string, any>; after: Record<string, any>; recordName: string; customerName?: string | null };
 }
 
 const VOICE_LANGS = [
@@ -160,6 +184,7 @@ export default function AIAssistant() {
         intent: data.intent,
         quoteData: data.quoteData,
         customerData: data.customerData,
+        customerUpdateData: data.customerUpdateData,
         productData: data.productData,
         saved: false,
       }]);
@@ -253,6 +278,79 @@ export default function AIAssistant() {
   const markSaved = (msgIndex: number) => {
     setMessages(prev => prev.map((m, i) => i === msgIndex ? { ...m, saved: true } : m));
   };
+
+  const setMessageState = (msgIndex: number, patch: Partial<ChatMessage>) => {
+    setMessages(prev => prev.map((m, i) => i === msgIndex ? { ...m, ...patch } : m));
+  };
+
+  const applyUpdateMutation = useMutation({
+    mutationFn: async (vars: { msgIndex: number; payload: AIChatCustomerUpdateResult; pickedId?: number }) => {
+      const url = vars.pickedId
+        ? "/api/ai/apply-customer-update/by-id"
+        : "/api/ai/apply-customer-update";
+      const body: any = vars.pickedId
+        ? { kind: vars.payload.target.kind, id: vars.pickedId, updates: vars.payload.updates }
+        : { target: vars.payload.target, updates: vars.payload.updates };
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err: any = new Error(data?.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        err.payload = data;
+        err.msgIndex = vars.msgIndex;
+        throw err;
+      }
+      return { ...data, msgIndex: vars.msgIndex };
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
+      if (data.kind === "contact" && data.customerId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/customers", data.customerId, "contacts"] });
+      }
+      const after: Record<string, any> = {};
+      for (const k of Object.keys(data.before || {})) after[k] = (data.record || {})[k] ?? null;
+      setMessageState(data.msgIndex, {
+        saved: true,
+        updateError: undefined,
+        updateCandidates: undefined,
+        updateDiff: {
+          before: data.before || {},
+          after,
+          recordName: data.record?.name || "",
+          customerName: data.customerName ?? null,
+        },
+      });
+      toast({
+        title: data.kind === "contact" ? "Contact updated" : "Customer updated",
+        description: data.kind === "contact"
+          ? `${data.record?.name || "Contact"}${data.customerName ? ` @ ${data.customerName}` : ""} has been updated.`
+          : `${data.record?.name || "Customer"} has been updated.`,
+      });
+    },
+    onError: (error: any) => {
+      const msgIndex = error.msgIndex;
+      if (error.status === 409 && Array.isArray(error.payload?.candidates)) {
+        setMessageState(msgIndex, {
+          updateCandidates: error.payload.candidates,
+          updateError: undefined,
+        });
+        return;
+      }
+      if (error.status === 404) {
+        setMessageState(msgIndex, {
+          updateError: error.payload?.error || "No matching record in your company",
+          updateCandidates: undefined,
+        });
+        return;
+      }
+      toast({ title: "Update failed", description: error.message, variant: "destructive" });
+    },
+  });
 
   const handleSend = () => {
     if (!input.trim() || chatMutation.isPending) return;
@@ -362,6 +460,108 @@ export default function AIAssistant() {
                           {saveCustomerMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Users className="w-4 h-4 mr-1.5" />}
                           Save to Customers
                         </Button>
+                      )}
+                    </div>
+                  )}
+
+                  {msg.customerUpdateData && (
+                    <div className="mt-3 space-y-2">
+                      <div className="p-3 bg-amber-500/10 rounded-lg border border-amber-500/20 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <Pencil className="w-4 h-4 text-amber-600" />
+                          <span className="font-semibold text-sm">{msg.customerUpdateData.target.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 font-medium capitalize">
+                            {msg.customerUpdateData.target.kind === "contact" ? "Contact" : "Customer"} update
+                          </span>
+                        </div>
+                        {msg.customerUpdateData.target.disambiguator?.company && (
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Building2 className="w-3 h-3" />{msg.customerUpdateData.target.disambiguator.company}
+                          </div>
+                        )}
+                        <div className="space-y-1 pt-1 border-t border-amber-500/20">
+                          {Object.entries(msg.customerUpdateData.updates).map(([field, value]) => (
+                            <div key={field} className="flex items-start gap-2 text-xs">
+                              <span className="text-muted-foreground capitalize w-24 flex-shrink-0">{field.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
+                              <span className="font-medium break-all" data-testid={`text-update-field-${field}-${i}`}>
+                                {value === null || value === "" ? <em className="text-muted-foreground">cleared</em> : String(value)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {msg.updateError && (
+                        <div className="p-2 bg-rose-500/10 border border-rose-500/30 rounded text-xs text-rose-600">
+                          {msg.updateError} — try rephrasing or create a new record instead.
+                        </div>
+                      )}
+
+                      {msg.updateCandidates && msg.updateCandidates.length > 0 && (
+                        <div className="p-2 bg-muted/40 border rounded space-y-1.5">
+                          <p className="text-xs font-medium text-muted-foreground">Multiple matches — pick one:</p>
+                          {msg.updateCandidates.map((cand) => (
+                            <button
+                              key={cand.id}
+                              onClick={() => applyUpdateMutation.mutate({ msgIndex: i, payload: msg.customerUpdateData!, pickedId: cand.id })}
+                              disabled={applyUpdateMutation.isPending}
+                              data-testid={`button-pick-candidate-${cand.id}`}
+                              className="w-full text-left text-xs p-2 rounded border bg-background hover:bg-muted transition-colors flex flex-col gap-0.5"
+                            >
+                              <span className="font-medium">{cand.name}{cand.title ? ` — ${cand.title}` : ""}</span>
+                              <span className="text-muted-foreground">
+                                {[cand.customerName, cand.email, cand.phone, cand.city].filter(Boolean).join(" · ")}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {msg.saved && msg.updateDiff ? (
+                        <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded space-y-1">
+                          <p className="text-xs text-emerald-700 font-medium flex items-center gap-1">
+                            <Check className="w-3 h-3" /> Update applied to {msg.updateDiff.recordName}
+                            {msg.updateDiff.customerName ? ` @ ${msg.updateDiff.customerName}` : ""}
+                          </p>
+                          {Object.keys(msg.updateDiff.before).map((field) => (
+                            <div key={field} className="text-[11px] flex items-start gap-2">
+                              <span className="text-muted-foreground capitalize w-20 flex-shrink-0">{field.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
+                              <span className="line-through text-muted-foreground break-all flex-1">
+                                {msg.updateDiff!.before[field] === null || msg.updateDiff!.before[field] === "" ? "—" : String(msg.updateDiff!.before[field])}
+                              </span>
+                              <ArrowRight className="w-3 h-3 text-muted-foreground flex-shrink-0 mt-0.5" />
+                              <span className="font-medium break-all flex-1" data-testid={`text-diff-after-${field}-${i}`}>
+                                {msg.updateDiff!.after[field] === null || msg.updateDiff!.after[field] === "" ? "—" : String(msg.updateDiff!.after[field])}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : msg.saved ? (
+                        <p className="text-xs text-emerald-600 font-medium text-center py-1 flex items-center justify-center gap-1">
+                          <Check className="w-3 h-3" /> Update cancelled
+                        </p>
+                      ) : !msg.updateError && (!msg.updateCandidates || msg.updateCandidates.length === 0) && (
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="flex-1"
+                            onClick={() => applyUpdateMutation.mutate({ msgIndex: i, payload: msg.customerUpdateData! })}
+                            disabled={applyUpdateMutation.isPending}
+                            data-testid={`button-apply-update-${i}`}
+                          >
+                            {applyUpdateMutation.isPending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Check className="w-4 h-4 mr-1.5" />}
+                            Apply Update
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setMessageState(i, { saved: true })}
+                            data-testid={`button-cancel-update-${i}`}
+                          >
+                            <X className="w-4 h-4 mr-1.5" /> Cancel
+                          </Button>
+                        </div>
                       )}
                     </div>
                   )}

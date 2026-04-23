@@ -206,11 +206,40 @@ export interface AIChatProductResult {
   taxType?: string;
 }
 
+export interface AIChatCustomerUpdateResult {
+  target: {
+    kind: "customer" | "contact";
+    name: string;
+    disambiguator?: {
+      email?: string | null;
+      phone?: string | null;
+      company?: string | null;
+    };
+  };
+  updates: {
+    name?: string | null;
+    contactPerson?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    fax?: string | null;
+    address?: string | null;
+    city?: string | null;
+    country?: string | null;
+    postalCode?: string | null;
+    taxId?: string | null;
+    website?: string | null;
+    linkedin?: string | null;
+    notes?: string | null;
+    title?: string | null;
+  };
+}
+
 export interface AIChatResponse {
-  intent: "quote" | "customer" | "product" | "chat";
+  intent: "quote" | "customer" | "customer_update" | "product" | "chat";
   message: string;
   quoteData?: AIQuoteResult;
   customerData?: AIChatCustomerResult;
+  customerUpdateData?: AIChatCustomerUpdateResult;
   productData?: AIChatProductResult;
 }
 
@@ -261,7 +290,48 @@ Return:
   }
 }
 
-3. If the user wants to create a QUOTE, PROFORMA INVOICE, or INVOICE:
+3. If the user wants to UPDATE / CHANGE / MODIFY an EXISTING customer, company, or contact person:
+Turkish signals: güncelle, değiştir, yenile, ayarla, "olarak yap", "olarak değiştir", "telefonunu ... yap", "email adresini ... olarak değiştir", "adresini güncelle"
+English signals: update, change, modify, set, edit, "change ... to", "update ... to", "set ... to"
+- Use kind="customer" for corporate companies or for an individual that was saved as a customer.
+- Use kind="contact" only when the user clearly references a contact person of a company (e.g. "ACME'deki Ali'nin telefonunu", "John from ACME's email").
+- "name" inside target is the existing record's name to look up (NOT the new value).
+- "updates" contains ONLY the fields the user wants to change. New name goes into updates.name. For contacts, a new job title goes into updates.title.
+- Put any disambiguator the user mentions (an existing email/phone, or parent company name for a contact) in target.disambiguator.
+Return:
+{
+  "intent": "customer_update",
+  "message": "Human-readable confirmation message in the same language as the user's input",
+  "customerUpdateData": {
+    "target": {
+      "kind": "customer" or "contact",
+      "name": "existing record name to find",
+      "disambiguator": { "email": null or string, "phone": null or string, "company": null or string }
+    },
+    "updates": {
+      "name": null or string,
+      "contactPerson": null or string,
+      "email": null or string,
+      "phone": null or string,
+      "fax": null or string,
+      "address": null or string,
+      "city": null or string,
+      "country": null or string,
+      "postalCode": null or string,
+      "taxId": null or string,
+      "website": null or string,
+      "linkedin": null or string,
+      "notes": null or string,
+      "title": null or string
+    }
+  }
+}
+Example user: "ACME Ltd'in telefonunu 0212 555 11 22 yap" →
+{ "intent":"customer_update", "message":"ACME Ltd'in telefon numarasını güncellemek üzereyim, onaylar mısınız?", "customerUpdateData":{ "target":{"kind":"customer","name":"ACME Ltd"}, "updates":{"phone":"0212 555 11 22"} } }
+Example user: "Ali Yılmaz'ın pozisyonunu ACME'de Satış Müdürü olarak değiştir" →
+{ "intent":"customer_update", "message":"ACME'deki Ali Yılmaz'ın pozisyonunu güncelleyeceğim.", "customerUpdateData":{ "target":{"kind":"contact","name":"Ali Yılmaz","disambiguator":{"company":"ACME"}}, "updates":{"title":"Satış Müdürü"} } }
+
+4. If the user wants to create a QUOTE, PROFORMA INVOICE, or INVOICE:
 Turkish signals: teklif hazırla, teklif oluştur, proforma, fatura oluştur
 English signals: create quote, create invoice, make a quote, prepare invoice
 Return:
@@ -346,6 +416,40 @@ export async function processChatMessage(
           website: d.website || null,
           notes: d.notes || null,
           tags: Array.isArray(d.tags) ? d.tags : [],
+        },
+      };
+    }
+
+    if (intent === "customer_update" && parsed.customerUpdateData) {
+      const d = parsed.customerUpdateData;
+      const t = d.target || {};
+      const u = d.updates || {};
+      const dis = t.disambiguator || {};
+      const cleanStr = (v: any): string | null | undefined => {
+        if (v === undefined) return undefined;
+        if (v === null) return null;
+        const s = String(v).trim();
+        return s.length === 0 ? null : s;
+      };
+      const updates: AIChatCustomerUpdateResult["updates"] = {};
+      for (const f of ["name","contactPerson","email","phone","fax","address","city","country","postalCode","taxId","website","linkedin","notes","title"] as const) {
+        const v = cleanStr(u[f]);
+        if (v !== undefined) updates[f] = v;
+      }
+      return {
+        intent: "customer_update",
+        message,
+        customerUpdateData: {
+          target: {
+            kind: t.kind === "contact" ? "contact" : "customer",
+            name: String(t.name || "").trim(),
+            disambiguator: {
+              email: cleanStr(dis.email) ?? null,
+              phone: cleanStr(dis.phone) ?? null,
+              company: cleanStr(dis.company) ?? null,
+            },
+          },
+          updates,
         },
       };
     }

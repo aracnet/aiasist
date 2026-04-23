@@ -75,7 +75,9 @@ export interface IStorage {
   // Contact Persons
   createContactPerson(data: InsertContactPerson): Promise<ContactPerson>;
   getContactPersonsByCustomer(customerId: number): Promise<ContactPerson[]>;
+  getContactPersonsByCompany(companyId: number): Promise<Array<ContactPerson & { customerName: string; customerCompanyId: number | null }>>;
   updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined>;
+  updateContactPersonForCompany(id: number, companyId: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined>;
   deleteContactPerson(id: number): Promise<void>;
 
   // Products
@@ -464,7 +466,33 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(contactPersons).where(eq(contactPersons.customerId, customerId)).orderBy(contactPersons.createdAt);
   }
 
+  async getContactPersonsByCompany(companyId: number): Promise<Array<ContactPerson & { customerName: string; customerCompanyId: number | null }>> {
+    const rows = await db
+      .select({
+        cp: contactPersons,
+        customerName: customers.name,
+        customerCompanyId: customers.companyId,
+      })
+      .from(contactPersons)
+      .innerJoin(customers, eq(contactPersons.customerId, customers.id))
+      .where(eq(customers.companyId, companyId))
+      .orderBy(contactPersons.createdAt);
+    return rows.map(r => ({ ...r.cp, customerName: r.customerName, customerCompanyId: r.customerCompanyId }));
+  }
+
   async updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined> {
+    const [cp] = await db.update(contactPersons).set(data).where(eq(contactPersons.id, id)).returning();
+    return cp;
+  }
+
+  async updateContactPersonForCompany(id: number, companyId: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined> {
+    // Verify the contact person belongs to a customer in this company before updating
+    const [existing] = await db
+      .select({ cp: contactPersons })
+      .from(contactPersons)
+      .innerJoin(customers, eq(contactPersons.customerId, customers.id))
+      .where(and(eq(contactPersons.id, id), eq(customers.companyId, companyId)));
+    if (!existing) return undefined;
     const [cp] = await db.update(contactPersons).set(data).where(eq(contactPersons.id, id)).returning();
     return cp;
   }
