@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTestCompanyAndUser, authedFetch, shutdownTestApp } from "./aiTestHelpers";
 import { storage } from "./storage";
+import type { InsertCustomer } from "@shared/schema";
 
 test("POST /api/customers blocks near-duplicate without force, accepts with force", async () => {
   const app = await createTestCompanyAndUser();
@@ -10,7 +11,7 @@ test("POST /api/customers blocks near-duplicate without force, accepts with forc
     type: "corporate",
     name: "Europump Azerbaijan LLC",
     companyId: app.companyId,
-  } as any);
+  } satisfies Partial<InsertCustomer> as InsertCustomer);
 
   const res = await authedFetch(app, "/api/customers", {
     method: "POST",
@@ -38,7 +39,7 @@ test("POST /api/customers allows clearly distinct names without force", async ()
     type: "corporate",
     name: "Acme Steel Ltd",
     companyId: app.companyId,
-  } as any);
+  } satisfies Partial<InsertCustomer> as InsertCustomer);
 
   const res = await authedFetch(app, "/api/customers", {
     method: "POST",
@@ -54,7 +55,7 @@ test("POST /api/quotes blocks 409 when clientName matches an existing customer (
     type: "corporate",
     name: "Europump Azerbaijan LLC",
     companyId: app.companyId,
-  } as any);
+  } satisfies Partial<InsertCustomer> as InsertCustomer);
 
   const payload = {
     clientName: "EUROPUMP AZERBAIJAN",
@@ -89,7 +90,7 @@ test("POST /api/quotes (type=invoice) blocks 409 same as quote", async () => {
     type: "corporate",
     name: "Beta Industries A.Ş.",
     companyId: app.companyId,
-  } as any);
+  } satisfies Partial<InsertCustomer> as InsertCustomer);
 
   const payload = {
     type: "invoice",
@@ -122,7 +123,7 @@ test("POST /api/quotes skips duplicate gate when customerId is provided", async 
     type: "corporate",
     name: "Acme Pumps Ltd",
     companyId: app.companyId,
-  } as any);
+  } satisfies Partial<InsertCustomer> as InsertCustomer);
 
   const res = await authedFetch(app, "/api/quotes", {
     method: "POST",

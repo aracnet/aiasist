@@ -440,7 +440,8 @@ export default function CreateQuote() {
   const createMutation = useMutation({
     mutationFn: async (status: string) => {
       const payload = buildPayload(status);
-      const post = (body: any) =>
+      type QuotePostBody = ReturnType<typeof buildPayload> & { force?: boolean };
+      const post = (body: QuotePostBody) =>
         fetch("/api/quotes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
