@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Landmark, Pencil, Trash2, Star, TrendingUp, TrendingDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Landmark, Pencil, Trash2, Star, TrendingUp, TrendingDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import type { BankAccount, Transaction, AppSettings } from "@shared/schema";
 
 type TransactionWithDetails = Transaction & {
@@ -139,6 +139,7 @@ export default function FinancesPage() {
   const [txDateRange, setTxDateRange] = useState("all");
   const [txCustomFrom, setTxCustomFrom] = useState("");
   const [txCustomTo, setTxCustomTo] = useState("");
+  const [txSearch, setTxSearch] = useState("");
   const { toast } = useToast();
 
   const { data: accounts = [], isLoading: accountsLoading } = useQuery<BankAccount[]>({
@@ -347,15 +348,21 @@ export default function FinancesPage() {
           };
           const { from: dateFrom, to: dateTo } = getDateBounds();
 
+          const searchTerm = txSearch.trim().toLowerCase();
           const filtered = transactions.filter(tx => {
             if (effectiveCurrency !== "all" && tx.currency !== effectiveCurrency) return false;
             const txDate = new Date(tx.date);
             if (dateFrom && txDate < dateFrom) return false;
             if (dateTo && txDate > dateTo) return false;
+            if (searchTerm) {
+              const matchesCustomer = tx.customerName?.toLowerCase().includes(searchTerm);
+              const matchesDoc = tx.documentNumber?.toLowerCase().includes(searchTerm);
+              if (!matchesCustomer && !matchesDoc) return false;
+            }
             return true;
           });
 
-          const anyFilterActive = effectiveCurrency !== "all" || txDateRange !== "all";
+          const anyFilterActive = effectiveCurrency !== "all" || txDateRange !== "all" || !!searchTerm;
 
           return (
             <>
@@ -367,6 +374,16 @@ export default function FinancesPage() {
                       {filtered.length} transaction{filtered.length !== 1 ? "s" : ""}
                     </p>
                   )}
+                </div>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                  <Input
+                    className="h-8 pl-8 text-sm"
+                    placeholder="Search by customer name or document number…"
+                    value={txSearch}
+                    onChange={e => { setTxSearch(e.target.value); setTxPage(1); }}
+                    data-testid="input-tx-search"
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
@@ -425,7 +442,7 @@ export default function FinancesPage() {
                       variant="ghost"
                       size="sm"
                       className="h-8 text-xs text-muted-foreground"
-                      onClick={() => { setTxDateRange("all"); setTxCurrency("all"); setTxCustomFrom(""); setTxCustomTo(""); setTxPage(1); }}
+                      onClick={() => { setTxDateRange("all"); setTxCurrency("all"); setTxCustomFrom(""); setTxCustomTo(""); setTxSearch(""); setTxPage(1); }}
                       data-testid="button-clear-tx-filters"
                     >
                       Clear filters
