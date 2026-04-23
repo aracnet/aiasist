@@ -107,6 +107,105 @@ function calculateQuoteTotals(items: any[], globalDiscount = 0, globalDiscountTy
   return { subtotal, taxTotal, total, globalDiscountAmount };
 }
 
+type CreateQuoteInput = z.infer<typeof createQuoteBody>;
+
+async function createQuoteFromInput(
+  input: CreateQuoteInput,
+  actor: { id: number; name: string | null; companyId: number },
+  opts: { auditLabelSuffix?: string } = {}
+) {
+  const cid = actor.companyId;
+  const {
+    clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items,
+    discount, discountType, currency, type, notes, status, bankAccountId,
+    deliveryTerms, paymentTerms, deliveryDate, docNumber: reqDocNumber,
+  } = input;
+
+  const { subtotal, taxTotal, total } = calculateQuoteTotals(items, discount, discountType);
+
+  let resolvedBankId = bankAccountId;
+  if (bankAccountId === undefined) {
+    const defaultBank = await storage.getDefaultBankAccount(cid);
+    if (defaultBank) resolvedBankId = defaultBank.id;
+  }
+
+  const resolvedType = type || "proforma";
+  const autoDocNumber = reqDocNumber || await generateDocNumber(resolvedType, cid);
+
+  const quote = await storage.createQuote({
+    publicId: generatePublicId(),
+    type: resolvedType,
+    docNumber: autoDocNumber,
+    clientName,
+    clientEmail: clientEmail || null,
+    clientPhone: clientPhone || null,
+    customerId: customerId || null,
+    billTo: billTo || null,
+    shipTo: shipTo || null,
+    items,
+    subtotal: subtotal.toFixed(2),
+    taxTotal: taxTotal.toFixed(2),
+    discount: (discount || 0).toString(),
+    discountType: discountType || "percent",
+    total: total.toFixed(2),
+    currency: currency || "TRY",
+    status: status || "draft",
+    notes: notes || null,
+    bankAccountId: resolvedBankId || null,
+    deliveryTerms: deliveryTerms || null,
+    paymentTerms: paymentTerms || null,
+    deliveryDate: deliveryDate || null,
+    companyId: cid,
+    createdBy: actor.id,
+  });
+
+  const labelSuffix = opts.auditLabelSuffix ? ` ${opts.auditLabelSuffix}` : "";
+  await storage.createAuditLog(
+    actor.id ?? null,
+    actor.name ?? null,
+    "created",
+    resolvedType,
+    quote.id,
+    `${autoDocNumber} — ${clientName}${labelSuffix}`
+  );
+
+  if (resolvedType === "invoice" && quote.customerId) {
+    await storage.createTransactionIdempotent({
+      companyId: cid,
+      customerId: quote.customerId,
+      date: new Date(),
+      type: "INVOICE_ISSUED",
+      amount: String(quote.total),
+      currency: quote.currency ?? "TRY",
+      documentId: quote.id,
+      bankAccountId: quote.bankAccountId ?? null,
+      notes: `Invoice ${autoDocNumber} issued`,
+    });
+  }
+
+  try {
+    const allStages = await storage.getAllPipelineStages(cid);
+    const proposalStage = allStages.find(s => s.name.toLowerCase().includes("proposal prepared"));
+    if (proposalStage) {
+      await storage.createPipelineDeal({
+        title: `${autoDocNumber} — ${clientName}`,
+        stageId: proposalStage.id,
+        customerId: customerId || null,
+        contactName: clientName,
+        value: total.toString(),
+        currency: currency || "TRY",
+        status: "open",
+        sortOrder: 0,
+        companyId: cid,
+      });
+    }
+  } catch (_pipelineErr) {
+    // Non-critical: don't fail quote creation if pipeline deal creation fails
+  }
+
+  return quote;
+}
+
 function parseTemplateVars(text: string, vars: Record<string, string>): string {
   let result = text;
   for (const [key, value] of Object.entries(vars)) {
@@ -809,87 +908,14 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
-      const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber: reqDocNumber } = parsed.data;
-
-      const { subtotal, taxTotal, total } = calculateQuoteTotals(items, discount, discountType);
-
-      let resolvedBankId = bankAccountId;
-      if (bankAccountId === undefined) {
-        const defaultBank = await storage.getDefaultBankAccount(cid);
-        if (defaultBank) resolvedBankId = defaultBank.id;
-      }
-
-      const resolvedType = type || "proforma";
-      const autoDocNumber = reqDocNumber || await generateDocNumber(resolvedType, cid);
-
       const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
+      if (!actor) return res.status(401).json({ error: "Not authenticated" });
 
-      const quote = await storage.createQuote({
-        publicId: generatePublicId(),
-        type: resolvedType,
-        docNumber: autoDocNumber,
-        clientName,
-        clientEmail: clientEmail || null,
-        clientPhone: clientPhone || null,
-        customerId: customerId || null,
-        billTo: billTo || null,
-        shipTo: shipTo || null,
-        items,
-        subtotal: subtotal.toFixed(2),
-        taxTotal: taxTotal.toFixed(2),
-        discount: (discount || 0).toString(),
-        discountType: discountType || "percent",
-        total: total.toFixed(2),
-        currency: currency || "TRY",
-        status: status || "draft",
-        notes: notes || null,
-        bankAccountId: resolvedBankId || null,
-        deliveryTerms: deliveryTerms || null,
-        paymentTerms: paymentTerms || null,
-        deliveryDate: deliveryDate || null,
+      const quote = await createQuoteFromInput(parsed.data, {
+        id: actor.id,
+        name: actor.name ?? null,
         companyId: cid,
-        createdBy: actor?.id ?? null,
       });
-
-      if (actor) {
-        await storage.createAuditLog(actor.id ?? null, actor.name ?? null, "created", resolvedType, quote.id, `${autoDocNumber} — ${clientName}`);
-      }
-
-      // Auto-create INVOICE_ISSUED transaction when creating a brand-new invoice with a customer
-      if (resolvedType === "invoice" && quote.customerId) {
-        await storage.createTransactionIdempotent({
-          companyId: cid,
-          customerId: quote.customerId,
-          date: new Date(),
-          type: "INVOICE_ISSUED",
-          amount: String(quote.total),
-          currency: quote.currency ?? "TRY",
-          documentId: quote.id,
-          bankAccountId: quote.bankAccountId ?? null,
-          notes: `Invoice ${autoDocNumber} issued`,
-        });
-      }
-
-      // Auto-create pipeline deal in "Proposal Prepared" stage if it exists
-      try {
-        const allStages = await storage.getAllPipelineStages(cid);
-        const proposalStage = allStages.find(s => s.name.toLowerCase().includes("proposal prepared"));
-        if (proposalStage) {
-          await storage.createPipelineDeal({
-            title: `${autoDocNumber} — ${clientName}`,
-            stageId: proposalStage.id,
-            customerId: customerId || null,
-            contactName: clientName,
-            value: total.toString(),
-            currency: currency || "TRY",
-            status: "open",
-            sortOrder: 0,
-            companyId: cid,
-          });
-        }
-      } catch (_pipelineErr) {
-        // Non-critical: don't fail quote creation if pipeline deal creation fails
-      }
 
       res.status(201).json(quote);
     } catch (error) {
@@ -1523,33 +1549,16 @@ export async function registerRoutes(
       if (req.body?.confirmed !== true) {
         return res.status(400).json({ error: "Draft is not confirmed" });
       }
-      // Forward to the existing /api/quotes implementation by calling storage directly,
-      // mirroring the create-quote audit path.
-      const data = req.body || {};
-      if (!data.clientName || typeof data.clientName !== "string") {
-        return res.status(400).json({ error: "clientName is required" });
+      const { confirmed: _c, ...rest } = req.body || {};
+      const parsed = createQuoteBody.safeParse(rest);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid quote data", details: parsed.error.flatten() });
       }
-      const items = Array.isArray(data.items) ? data.items : [];
-      const subtotal = items.reduce((s: number, it: any) => s + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
-      const discountValue = data.discountType === "fixed" ? Number(data.discount) || 0 : (subtotal * (Number(data.discount) || 0)) / 100;
-      const total = Math.max(0, subtotal - discountValue);
-      const quote = await storage.createQuote({
-        type: "quote",
-        clientName: data.clientName,
-        clientEmail: data.clientEmail || null,
-        clientPhone: data.clientPhone || null,
-        items,
-        subtotal: String(subtotal),
-        discount: String(Number(data.discount) || 0),
-        discountType: data.discountType === "fixed" ? "fixed" : "percent",
-        total: String(total),
-        currency: data.currency || "TRY",
-        notes: data.notes || null,
-        status: "draft",
-        companyId: cid,
-        createdBy: currentUser.id,
-      } as any);
-      await storage.createAuditLog(currentUser.id, currentUser.name, "created", "quote", quote.id, `${quote.docNumber || ""} — ${quote.clientName}`);
+      const quote = await createQuoteFromInput(
+        parsed.data,
+        { id: currentUser.id, name: currentUser.name ?? null, companyId: cid },
+        { auditLabelSuffix: "(via AI)" }
+      );
       res.status(201).json(quote);
     } catch (error: any) {
       console.error("Error creating quote via AI:", error);
