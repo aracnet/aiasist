@@ -128,7 +128,7 @@ export interface IStorage {
   // Conversations
   getConversation(id: number, companyId: number): Promise<Conversation | undefined>;
   getAllConversations(companyId: number, accessibleUserIds?: number[] | null): Promise<Conversation[]>;
-  createConversation(companyId: number, title: string): Promise<Conversation>;
+  createConversation(companyId: number, title: string, createdBy?: number | null): Promise<Conversation>;
   deleteConversation(id: number, companyId: number): Promise<void>;
   getMessagesByConversation(conversationId: number): Promise<Message[]>;
   createMessage(conversationId: number, role: string, content: string): Promise<Message>;
@@ -838,8 +838,8 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.createdAt));
   }
 
-  async createConversation(companyId: number, title: string): Promise<Conversation> {
-    const [conversation] = await db.insert(conversations).values({ companyId, title }).returning();
+  async createConversation(companyId: number, title: string, createdBy: number | null = null): Promise<Conversation> {
+    const [conversation] = await db.insert(conversations).values({ companyId, title, createdBy }).returning();
     return conversation;
   }
 

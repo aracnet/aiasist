@@ -1080,3 +1080,67 @@ test("manager scope is enforced on /document-counts, AI customer apply, and note
   await storage.deleteEstimate(offTeamEstimate.id, app.companyId).catch(() => {});
   await storage.deleteCustomer(offTeamCustomer.id, app.companyId).catch(() => {});
 });
+
+test("AI-created customer/product are owned by creator and visible under owner scope", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  // Detach from any previous test's manager wiring so rep is owner-scoped only.
+  await storage.updateUser(repId, { managerId: null as any });
+  invalidatePolicyCache();
+
+  const stamp = Date.now().toString(36);
+  const repHeaders = {
+    "x-test-user-id": String(repId),
+    "Content-Type": "application/json",
+  };
+
+  // 1) AI customer create — record should be owned by the rep and visible.
+  const aiCustRes = await fetch(`${app.baseUrl}/api/ai/apply-customer-create`, {
+    method: "POST",
+    headers: repHeaders,
+    body: JSON.stringify({
+      confirmed: true,
+      type: "corporate",
+      name: `AI-Created Cust ${stamp}`,
+    }),
+  });
+  assert.equal(aiCustRes.status, 201);
+  const aiCustomer = (await aiCustRes.json()) as { id: number; createdBy: number | null };
+  assert.equal(
+    aiCustomer.createdBy,
+    repId,
+    "AI-created customer should be owned by the calling rep",
+  );
+
+  const listCustRes = await fetch(`${app.baseUrl}/api/customers`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(listCustRes.status, 200);
+  const custList = (await listCustRes.json()) as Array<{ id: number }>;
+  assert.ok(
+    custList.some(c => c.id === aiCustomer.id),
+    "rep should see their own AI-created customer in the list",
+  );
+
+  // 2) AI product create — only super_admin has products.create; verify the
+  //    record is stamped with the caller's id so future scope tightening is safe.
+  const aiProdRes = await fetch(`${app.baseUrl}/api/ai/apply-product-create`, {
+    method: "POST",
+    headers: { "x-test-user-id": String(app.userId), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      confirmed: true,
+      name: `AI-Created Prod ${stamp}`,
+      listPrice: "1",
+    }),
+  });
+  assert.equal(aiProdRes.status, 201);
+  const aiProduct = (await aiProdRes.json()) as { id: number; createdBy: number | null };
+  assert.equal(
+    aiProduct.createdBy,
+    app.userId,
+    "AI-created product should be owned by the calling user",
+  );
+
+  // Cleanup
+  await storage.deleteCustomer(aiCustomer.id, app.companyId).catch(() => {});
+  await storage.deleteProduct(aiProduct.id, app.companyId).catch(() => {});
+});

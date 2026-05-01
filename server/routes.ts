@@ -1926,6 +1926,7 @@ export async function registerRoutes(
         notes: data.notes || null,
         tags: Array.isArray(data.tags) ? data.tags : [],
         companyId: cid,
+        createdBy: currentUser.id,
       } as any;
       const customer = await storage.createCustomer(payload);
       await storage.createAuditLog(currentUser.id, currentUser.name, "created", "customer", customer.id, customer.name);
@@ -1958,6 +1959,7 @@ export async function registerRoutes(
         stockUnit: data.stockUnit || "Adet",
         taxType: data.taxType || "KDV %18",
         companyId: cid,
+        createdBy: currentUser.id,
         // Cost-bearing fields the caller may have tried to inject through AI
         // input — these get stripped below if the caller lacks unit_cost/landing_cost grants.
         ...(data.costPrice !== undefined ? { costPrice: data.costPrice } : {}),
@@ -2444,6 +2446,7 @@ export async function registerRoutes(
               endTime: null,
               briefing: null,
               companyId: cid,
+              createdBy: (req as any).currentUser?.id ?? note.createdBy ?? null,
             });
           }
         } else {
