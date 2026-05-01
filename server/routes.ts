@@ -1030,15 +1030,11 @@ export async function registerRoutes(
       const sortBy = req.query.sortBy as string | undefined;
       const order = req.query.order as string | undefined;
       const customerIdFilter = req.query.customerId ? Number(req.query.customerId) : undefined;
-      let allQuotes = await storage.getAllQuotes(cid, sortBy, order);
+      // Scope pushdown — SQL-level filtering by createdBy when scope != global.
+      const accessible = (req as any).scope?.accessibleUserIds as number[] | null;
+      let allQuotes = await storage.getAllQuotes(cid, sortBy, order, accessible);
       if (customerIdFilter) {
         allQuotes = allQuotes.filter((q: any) => q.customerId === customerIdFilter);
-      }
-      // Scope filter — global = no filter; team/owner = restrict by createdBy.
-      const accessible = (req as any).scope?.accessibleUserIds as number[] | null;
-      if (Array.isArray(accessible)) {
-        const set = new Set(accessible);
-        allQuotes = allQuotes.filter((q: any) => q.createdBy != null && set.has(q.createdBy));
       }
       const paymentTotals = await storage.getDocumentPaymentTotals(cid);
       const quotesWithPayments = allQuotes.map((q: any) => ({
@@ -1333,7 +1329,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/quotes/:id/transactions", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+  app.get("/api/quotes/:id/transactions", requirePermission("finance", "view"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
@@ -1524,7 +1520,7 @@ export async function registerRoutes(
 
   // ── Bank Accounts ─────────────────────────────────────────────────────────
 
-  app.get("/api/bank-accounts", async (req, res) => {
+  app.get("/api/bank-accounts", requirePermission("finance", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const accounts = await storage.getAllBankAccounts(cid);
@@ -1535,7 +1531,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/bank-accounts", async (req, res) => {
+  app.post("/api/bank-accounts", requirePermission("finance", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertBankAccountSchema.safeParse(req.body);
@@ -1550,7 +1546,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/bank-accounts/:id", async (req, res) => {
+  app.get("/api/bank-accounts/:id", requirePermission("finance", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1563,7 +1559,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/bank-accounts/:id", async (req, res) => {
+  app.patch("/api/bank-accounts/:id", requirePermission("finance", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1580,7 +1576,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/bank-accounts/:id", async (req, res) => {
+  app.delete("/api/bank-accounts/:id", requirePermission("finance", "delete"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -2505,12 +2501,12 @@ export async function registerRoutes(
 
   // ── Pipeline ──────────────────────────────────────────────────────────────
 
-  app.get("/api/pipeline/stages", async (req, res) => {
+  app.get("/api/pipeline/stages", requirePermission("pipeline", "view"), async (req, res) => {
     const cid: number = (req as any).currentUser?.companyId ?? 1;
     res.json(await storage.getAllPipelineStages(cid));
   });
 
-  app.post("/api/pipeline/stages", async (req, res) => {
+  app.post("/api/pipeline/stages", requirePermission("pipeline", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { name, color, sortOrder } = req.body;
@@ -2527,7 +2523,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/pipeline/stages/:id", async (req, res) => {
+  app.patch("/api/pipeline/stages/:id", requirePermission("pipeline", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
@@ -2544,7 +2540,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/pipeline/stages/:id", async (req, res) => {
+  app.delete("/api/pipeline/stages/:id", requirePermission("pipeline", "delete"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = Number(req.params.id);
@@ -2558,12 +2554,12 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/pipeline/deals", async (req, res) => {
+  app.get("/api/pipeline/deals", requirePermission("pipeline", "view"), async (req, res) => {
     const cid: number = (req as any).currentUser?.companyId ?? 1;
     res.json(await storage.getAllPipelineDeals(cid));
   });
 
-  app.post("/api/pipeline/deals", async (req, res) => {
+  app.post("/api/pipeline/deals", requirePermission("pipeline", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { title, value, currency, stageId, customerId, contactName, expectedCloseDate, notes, quoteId, estimateId } = req.body;
@@ -2587,7 +2583,7 @@ export async function registerRoutes(
     } catch (e) { console.error(e); res.status(500).json({ error: "Failed to create deal" }); }
   });
 
-  app.patch("/api/pipeline/deals/:id", async (req, res) => {
+  app.patch("/api/pipeline/deals/:id", requirePermission("pipeline", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -2610,7 +2606,7 @@ export async function registerRoutes(
     } catch (e) { res.status(500).json({ error: "Failed to update deal" }); }
   });
 
-  app.delete("/api/pipeline/deals/:id", async (req, res) => {
+  app.delete("/api/pipeline/deals/:id", requirePermission("pipeline", "delete"), async (req, res) => {
     const cid: number = (req as any).currentUser?.companyId ?? 1;
     await storage.deletePipelineDeal(parseInt(req.params.id), cid);
     res.status(204).send();
@@ -2796,7 +2792,7 @@ export async function registerRoutes(
 
   // ── Transactions ──────────────────────────────────────────────────────────
 
-  app.get("/api/transactions", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+  app.get("/api/transactions", requirePermission("finance", "view"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
@@ -2814,7 +2810,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/customers/:id/transactions", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+  app.get("/api/customers/:id/transactions", requirePermission("finance", "view"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
@@ -2839,7 +2835,7 @@ export async function registerRoutes(
     date: z.string().optional().refine(v => !v || !isNaN(new Date(v).getTime()), { message: "Invalid date" }),
   });
 
-  app.post("/api/transactions/payment", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+  app.post("/api/transactions/payment", requirePermission("finance", "create"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
@@ -2879,7 +2875,7 @@ export async function registerRoutes(
     date: z.string().optional().refine(v => !v || !isNaN(new Date(v).getTime()), { message: "Invalid date" }),
   });
 
-  app.post("/api/transactions/refund", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+  app.post("/api/transactions/refund", requirePermission("finance", "create"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });
@@ -2909,7 +2905,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/transactions/:id", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+  app.delete("/api/transactions/:id", requirePermission("finance", "delete"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       if (!user?.companyId) return res.status(403).json({ error: "No company associated with user" });

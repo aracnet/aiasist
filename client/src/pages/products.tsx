@@ -11,7 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Package, Pencil, Trash2, Upload, X, ImageIcon, ArrowUpDown, ExternalLink, Tag } from "lucide-react";
+import { Plus, Search, Package, Pencil, Trash2, Upload, X, ImageIcon, ArrowUpDown, ExternalLink, Tag, Lock } from "lucide-react";
+import { useCan } from "@/hooks/use-can";
 import type { Product, AppSettings } from "@shared/schema";
 
 const COUNTRIES = [
@@ -328,6 +329,8 @@ export default function Products() {
   const [filterStock, setFilterStock] = useState("all");
   const [filterTag, setFilterTag] = useState("all");
   const { toast } = useToast();
+  const { canViewField } = useCan();
+  const canSeeProductCost = canViewField("products", "unit_cost");
 
   const { data: allProducts, isLoading } = useQuery<Product[]>({
     queryKey: ["/api/products"],
@@ -528,8 +531,13 @@ export default function Products() {
                     </div>
                     <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-3 gap-y-0">
                       <span>{Number(product.listPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.priceCurrency}</span>
-                      {product.costPrice && Number(product.costPrice) > 0 && (
+                      {product.costPrice != null && Number(product.costPrice) > 0 && canSeeProductCost && (
                         <span className="text-emerald-600 dark:text-emerald-400">Cost: {Number(product.costPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })} {product.costCurrency}</span>
+                      )}
+                      {product.costPrice != null && Number(product.costPrice) > 0 && canSeeProductCost === false && (
+                        <span className="text-muted-foreground inline-flex items-center gap-1" data-testid={`text-product-cost-masked-${product.id}`}>
+                          <Lock className="w-3 h-3" /> Cost
+                        </span>
                       )}
                       <span>Stock: {product.stockQuantity} {product.stockUnit}</span>
                       {product.originCountry && product.originCountry !== "none" && <span>Origin: {product.originCountry}</span>}

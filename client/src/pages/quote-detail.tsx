@@ -11,6 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { useCan } from "@/hooks/use-can";
+import { CanShow } from "@/components/can-show";
+import { MaskedField } from "@/components/masked-field";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Download, Trash2, Copy, Eye, Clock,
@@ -80,6 +83,8 @@ export default function QuoteDetail() {
   const [, params] = useRoute("/quotes/:id");
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { canViewField } = useCan();
+  const canSeeProfit = canViewField("deals", "profit");
   const id = params?.id;
   const [newComment, setNewComment] = useState("");
   const [commentSearch, setCommentSearch] = useState("");
@@ -819,7 +824,7 @@ export default function QuoteDetail() {
         </CardContent>
       </Card>
 
-      {profitData && (
+      {profitData && canSeeProfit && (
         <Card data-testid="card-profit">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -835,15 +840,21 @@ export default function QuoteDetail() {
               </div>
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Total Cost</p>
-                <p className="font-semibold text-sm text-amber-600 dark:text-amber-400" data-testid="text-profit-cost">{profitData.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {profitData.currency}</p>
+                <p className="font-semibold text-sm text-amber-600 dark:text-amber-400" data-testid="text-profit-cost">
+                  <MaskedField module="deals" field="unit_cost" value={profitData.totalCost} format={(v) => `${(v as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${profitData.currency}`} />
+                </p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Gross Profit</p>
-                <p className={`font-semibold text-sm ${profitData.profit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} data-testid="text-profit-gross">{profitData.profit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {profitData.currency}</p>
+                <p className={`font-semibold text-sm ${profitData.profit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} data-testid="text-profit-gross">
+                  <MaskedField module="deals" field="profit" value={profitData.profit} format={(v) => `${(v as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${profitData.currency}`} />
+                </p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Margin</p>
-                <p className={`font-bold text-base ${profitData.margin >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} data-testid="text-profit-margin">{profitData.margin.toFixed(1)}%</p>
+                <p className={`font-bold text-base ${profitData.margin >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`} data-testid="text-profit-margin">
+                  <MaskedField module="deals" field="gross_margin" value={profitData.margin} format={(v) => `${(v as number).toFixed(1)}%`} />
+                </p>
               </div>
             </div>
             {profitData.profit < 0 && (

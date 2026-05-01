@@ -34,7 +34,7 @@ export interface IStorage {
   getUserById(id: number): Promise<User | undefined>;
   getUserByVerificationToken(token: string): Promise<User | undefined>;
   setUserVerified(userId: number): Promise<void>;
-  updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailSignature">>): Promise<User>;
+  updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailSignature" | "managerId">>): Promise<User>;
   getFirstOwnerWithSmtp(): Promise<User | undefined>;
 
   // Settings
@@ -57,7 +57,7 @@ export interface IStorage {
   createQuote(data: InsertQuote): Promise<QuoteWithCreator>;
   getQuote(id: number, companyId: number): Promise<QuoteWithCreator | undefined>;
   getQuoteByPublicId(publicId: string): Promise<QuoteWithCreator | undefined>;
-  getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<QuoteWithCreator[]>;
+  getAllQuotes(companyId: number, sortBy?: string, order?: string, accessibleUserIds?: number[] | null): Promise<QuoteWithCreator[]>;
   updateQuote(id: number, companyId: number, data: Partial<InsertQuote>): Promise<QuoteWithCreator | undefined>;
   deleteQuote(id: number, companyId: number): Promise<void>;
   duplicateQuote(id: number, companyId: number, newPublicId: string, newDocNumber: string, createdBy?: number | null): Promise<QuoteWithCreator>;
@@ -255,7 +255,7 @@ export class DatabaseStorage implements IStorage {
     await db.update(users).set({ verifiedAt: new Date(), verificationToken: null }).where(eq(users.id, userId));
   }
 
-  async updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailSignature">>): Promise<User> {
+  async updateUser(id: number, data: Partial<Pick<User, "name" | "email" | "password" | "smtpHost" | "smtpPort" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailSignature" | "managerId">>): Promise<User> {
     const [user] = await db.update(users).set(data).where(eq(users.id, id)).returning();
     return user;
   }
@@ -356,14 +356,24 @@ export class DatabaseStorage implements IStorage {
     return quote;
   }
 
-  async getAllQuotes(companyId: number, sortBy?: string, order?: string): Promise<QuoteWithCreator[]> {
+  async getAllQuotes(
+    companyId: number,
+    sortBy?: string,
+    order?: string,
+    accessibleUserIds?: number[] | null,
+  ): Promise<QuoteWithCreator[]> {
     const dir = order === "asc" ? asc : desc;
-    const filter = eq(quotes.companyId, companyId);
+    const conds = [eq(quotes.companyId, companyId)];
+    // RBAC scope pushdown — null = global; [] = no access; [...] = restrict to those creators.
+    if (Array.isArray(accessibleUserIds)) {
+      if (accessibleUserIds.length === 0) return [];
+      conds.push(inArray(quotes.createdBy, accessibleUserIds));
+    }
     const base = db
       .select({ ...getTableColumns(quotes), createdByName: users.name })
       .from(quotes)
       .leftJoin(users, eq(quotes.createdBy, users.id))
-      .where(filter);
+      .where(and(...conds));
     switch (sortBy) {
       case "amount": return base.orderBy(dir(quotes.total));
       case "status": return base.orderBy(dir(quotes.status));

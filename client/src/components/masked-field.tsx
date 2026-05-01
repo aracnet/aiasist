@@ -9,6 +9,8 @@ interface MaskedFieldProps {
   className?: string;
   /** Tag the masked placeholder. Default: "—" with a lock icon. */
   placeholder?: string;
+  /** Optional formatter to render the value when visible. */
+  format?: (value: string | number) => string;
   /** Test id forwarded to the rendered span. */
   "data-testid"?: string;
 }
@@ -24,6 +26,7 @@ export function MaskedField({
   value,
   className,
   placeholder = "—",
+  format,
   ...rest
 }: MaskedFieldProps) {
   const { canViewField, isLoading } = useCan();
@@ -48,7 +51,7 @@ export function MaskedField({
 
   return (
     <span className={className} data-testid={testId}>
-      {value}
+      {format ? format(value) : value}
     </span>
   );
 }

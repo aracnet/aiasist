@@ -148,3 +148,96 @@ test("sales_representative is forbidden from /api/quotes deletion + finance view
   const policy = await fetchPermissionsAs(repId);
   assert.equal(policy.actions.finance?.view, undefined);
 });
+
+test("manager sees subordinate quote in list; rep does NOT see another rep's quote", async () => {
+  const managerId = secondaryUserIds["sales_manager"];
+  const repId = secondaryUserIds["sales_representative"];
+  // Promote the rep to be a subordinate of the manager.
+  await storage.updateUser(repId, { managerId });
+  invalidatePolicyCache();
+  // Create a brand-new rep in the same company — peer of the first rep.
+  const otherRep = await storage.createUser({
+    email: `other-rep-${app.companyId}@test.test`,
+    password: "x",
+    name: "Other Rep",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+
+  const rand = () => Math.random().toString(36).slice(2, 12);
+  // A quote owned by the subordinate rep:
+  const sub_pub = rand();
+  const peer_pub = rand();
+  const subQuote = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: sub_pub,
+    docNumber: `T${sub_pub}`.slice(0, 16),
+    type: "invoice",
+    clientName: "Subordinate Client",
+    items: [],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: repId,
+  });
+  // A quote owned by an unrelated peer rep (NOT in the manager's team):
+  const peerQuote = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: peer_pub,
+    docNumber: `T${peer_pub}`.slice(0, 16),
+    type: "invoice",
+    clientName: "Peer Client",
+    items: [],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: otherRep.id,
+  });
+
+  // Manager lists quotes — should see the subordinate's quote.
+  const mgrList = await fetch(`${app.baseUrl}/api/quotes`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(mgrList.status, 200);
+  const mgrQuotes = (await mgrList.json()) as Array<{ id: number }>;
+  const mgrIds = new Set(mgrQuotes.map((q) => q.id));
+  assert.ok(mgrIds.has(subQuote.id), "manager should see subordinate's quote");
+  assert.ok(!mgrIds.has(peerQuote.id), "manager should NOT see peer rep's quote (not on team)");
+
+  // Rep lists quotes — owner scope, should only see their own.
+  const repList = await fetch(`${app.baseUrl}/api/quotes`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(repList.status, 200);
+  const repQuotes = (await repList.json()) as Array<{ id: number }>;
+  const repIds = new Set(repQuotes.map((q) => q.id));
+  assert.ok(repIds.has(subQuote.id), "rep should see their own quote");
+  assert.ok(!repIds.has(peerQuote.id), "rep should NOT see peer rep's quote");
+});
+
+test("finance gets 403 on PATCH /api/quotes/:id (no deals.edit grant)", async () => {
+  const financeId = secondaryUserIds["finance"];
+  // The exact quote ID doesn't matter — requirePermission short-circuits.
+  const res = await fetch(`${app.baseUrl}/api/quotes/999999`, {
+    method: "PATCH",
+    headers: {
+      "x-test-user-id": String(financeId),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ status: "approved" }),
+  });
+  assert.equal(res.status, 403, "finance lacks deals.edit and must be denied");
+});
+
+test("sales_rep gets 403 on /api/transactions and /api/bank-accounts (no finance grant)", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const txs = await fetch(`${app.baseUrl}/api/transactions`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(txs.status, 403, "rep cannot view transactions");
+  const banks = await fetch(`${app.baseUrl}/api/bank-accounts`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(banks.status, 403, "rep cannot view bank accounts");
+});
