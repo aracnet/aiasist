@@ -92,4 +92,18 @@ export async function bootstrapRbacForExistingCompanies(): Promise<void> {
   await db.execute(sql`UPDATE users SET role = 'super_admin' WHERE role = 'owner'`);
   await db.execute(sql`UPDATE users SET role = 'finance' WHERE role = 'logistics'`);
   await db.execute(sql`UPDATE users SET role = 'sales_representative' WHERE role IN ('viewer','user')`);
+
+  // Legacy-tenant scope correction: customers + pipeline_deals tables have
+  // no ownership column, so any "team"/"owner" grants on those modules
+  // would over-promise (matrix shows owner/team, code can only enforce
+  // company-wide). Promote them to "global" so the policy matches reality.
+  // Idempotent — runs every boot but only touches mismatched rows.
+  await db.execute(sql`
+    UPDATE role_permissions rp
+       SET scope = 'global'
+      FROM permissions p
+     WHERE rp.permission_id = p.id
+       AND p.module IN ('customers', 'pipeline')
+       AND rp.scope <> 'global'
+  `);
 }

@@ -234,6 +234,25 @@ export async function flattenedPolicyForUser(user: User): Promise<FlattenedPolic
  * resolved scope and accessible user-id list onto `req.scope` for downstream
  * handlers / storage queries.
  */
+/**
+ * Returns true iff the record's owner is inside the caller's accessible-user
+ * set. `accessibleUserIds === null` means global (everything inside the
+ * tenant), `[]` means deny, and a non-empty array restricts to those creators.
+ *
+ * `recordOwnerId` should be the row's `createdBy` (or equivalent ownership
+ * column). When the record has no owner column populated, treat it as
+ * inaccessible for owner/team scopes — global callers still pass.
+ */
+export function isRecordInScope(
+  accessibleUserIds: number[] | null | undefined,
+  recordOwnerId: number | null | undefined,
+): boolean {
+  if (accessibleUserIds === null || accessibleUserIds === undefined) return true;
+  if (accessibleUserIds.length === 0) return false;
+  if (recordOwnerId == null) return false;
+  return accessibleUserIds.includes(recordOwnerId);
+}
+
 export function requirePermission(module: ModuleKey, action: ActionKey) {
   return async (req: any, res: any, next: any) => {
     const user: User | undefined = req.currentUser;

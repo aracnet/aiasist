@@ -48,3 +48,17 @@ UPDATE users SET role = 'sales_representative' WHERE role IN ('viewer', 'user');
 
 -- Roles + role_permissions are then populated at boot by
 -- bootstrapRbacForExistingCompanies() in server/lib/permissions/seed.ts.
+
+-- ── Legacy-tenant scope backfill (idempotent) ────────────────────────────
+-- Customers and pipeline_deals tables have no ownership column, so any
+-- previously-seeded role_permission rows that pinned customers/pipeline
+-- to "team" or "owner" scope cannot actually be enforced at the row
+-- level and would over-promise (matrix says owner/team, code can only
+-- enforce company-wide). Promote those rows to "global" so the policy
+-- the user sees matches what the server actually checks.
+UPDATE role_permissions rp
+   SET scope = 'global'
+  FROM permissions p
+ WHERE rp.permission_id = p.id
+   AND p.module IN ('customers', 'pipeline')
+   AND rp.scope <> 'global';

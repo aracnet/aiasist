@@ -79,6 +79,7 @@ export interface IStorage {
   updateContactPerson(id: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined>;
   updateContactPersonForCompany(id: number, companyId: number, data: Partial<InsertContactPerson>): Promise<ContactPerson | undefined>;
   deleteContactPerson(id: number): Promise<void>;
+  deleteContactPersonForCompany(id: number, companyId: number): Promise<boolean>;
 
   // Products
   createProduct(data: InsertProduct): Promise<Product>;
@@ -509,6 +510,18 @@ export class DatabaseStorage implements IStorage {
 
   async deleteContactPerson(id: number): Promise<void> {
     await db.delete(contactPersons).where(eq(contactPersons.id, id));
+  }
+
+  async deleteContactPersonForCompany(id: number, companyId: number): Promise<boolean> {
+    // Only delete if the contact's parent customer belongs to this company.
+    const [existing] = await db
+      .select({ cpId: contactPersons.id })
+      .from(contactPersons)
+      .innerJoin(customers, eq(contactPersons.customerId, customers.id))
+      .where(and(eq(contactPersons.id, id), eq(customers.companyId, companyId)));
+    if (!existing) return false;
+    await db.delete(contactPersons).where(eq(contactPersons.id, id));
+    return true;
   }
 
   // ── Products ─────────────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import {
   flattenedPolicyForUser,
   requirePermission,
   invalidatePolicyCache,
+  isRecordInScope,
 } from "./lib/permissions";
 
 const quoteItemSchema = z.object({
@@ -967,7 +968,11 @@ export async function registerRoutes(
 
   app.get("/api/customers/:id/contacts", requirePermission("customers", "view"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const customerId = parseInt(req.params.id);
+      // Verify the customer belongs to the caller's tenant before listing.
+      const customer = await storage.getCustomer(customerId, cid);
+      if (!customer) return res.status(404).json({ error: "Customer not found" });
       const contacts = await storage.getContactPersonsByCustomer(customerId);
       res.json(contacts);
     } catch (error) {
@@ -978,7 +983,10 @@ export async function registerRoutes(
 
   app.post("/api/customers/:id/contacts", requirePermission("customers", "edit"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const customerId = parseInt(req.params.id);
+      const customer = await storage.getCustomer(customerId, cid);
+      if (!customer) return res.status(404).json({ error: "Customer not found" });
       const { name, title, email, phone } = req.body;
       if (!name || typeof name !== "string" || !name.trim()) {
         return res.status(400).json({ error: "Contact name is required" });
@@ -993,6 +1001,7 @@ export async function registerRoutes(
 
   app.patch("/api/customers/:id/contacts/:cid", requirePermission("customers", "edit"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const contactId = parseInt(req.params.cid);
       const { name, title, email, phone } = req.body;
       const updates: any = {};
@@ -1000,7 +1009,7 @@ export async function registerRoutes(
       if (title !== undefined) updates.title = title;
       if (email !== undefined) updates.email = email;
       if (phone !== undefined) updates.phone = phone;
-      const contact = await storage.updateContactPerson(contactId, updates);
+      const contact = await storage.updateContactPersonForCompany(contactId, cid, updates);
       if (!contact) return res.status(404).json({ error: "Contact not found" });
       res.json(contact);
     } catch (error) {
@@ -1011,8 +1020,10 @@ export async function registerRoutes(
 
   app.delete("/api/customers/:id/contacts/:cid", requirePermission("customers", "edit"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const contactId = parseInt(req.params.cid);
-      await storage.deleteContactPerson(contactId);
+      const ok = await storage.deleteContactPersonForCompany(contactId, cid);
+      if (!ok) return res.status(404).json({ error: "Contact not found" });
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting contact:", error);
@@ -1242,6 +1253,9 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const quote = await storage.getQuote(id, cid);
       if (!quote) return res.status(404).json({ error: "Document not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, quote.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       if (quote.type === "invoice") return res.status(400).json({ error: "Already an invoice" });
       const invoiceNumber = await generateDocNumber("invoice", cid);
       const updated = await storage.updateQuote(id, cid, { type: "invoice", docNumber: invoiceNumber });
@@ -1275,6 +1289,10 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const original = await storage.getQuote(id, cid);
       if (!original) return res.status(404).json({ error: "Document not found" });
+      // For owner/team scope, only allow duplicating quotes the caller can see.
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, original.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       const newPublicId = generatePublicId();
       const newDocNumber = await generateDocNumber(original.type, cid);
       const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
@@ -1288,7 +1306,13 @@ export async function registerRoutes(
 
   app.get("/api/quotes/:id/comments", requirePermission("deals", "view"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const quote = await storage.getQuote(id, cid);
+      if (!quote) return res.status(404).json({ error: "Quote not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, quote.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       const search = req.query.search as string | undefined;
       const comments = await storage.getQuoteComments(id, search);
       res.json(comments);
@@ -1300,7 +1324,13 @@ export async function registerRoutes(
 
   app.post("/api/quotes/:id/comments", requirePermission("deals", "edit"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);
+      const quote = await storage.getQuote(quoteId, cid);
+      if (!quote) return res.status(404).json({ error: "Quote not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, quote.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       const { content } = req.body;
       if (!content || typeof content !== "string" || !content.trim()) {
         return res.status(400).json({ error: "Comment content is required" });
@@ -1315,8 +1345,14 @@ export async function registerRoutes(
 
   app.delete("/api/quotes/:id/comments/:commentId", requirePermission("deals", "edit"), async (req, res) => {
     try {
+      const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);
       const commentId = parseInt(req.params.commentId);
+      const quote = await storage.getQuote(quoteId, cid);
+      if (!quote) return res.status(404).json({ error: "Quote not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, quote.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       const comments = await storage.getQuoteComments(quoteId);
       const comment = comments.find(c => c.id === commentId);
       if (!comment) return res.status(404).json({ error: "Comment not found" });
@@ -2449,6 +2485,9 @@ export async function registerRoutes(
     const cid: number = (req as any).currentUser?.companyId ?? 1;
     const est = await storage.getEstimate(parseInt(req.params.id), cid);
     if (!est) return res.status(404).json({ error: "Not found" });
+    if (!isRecordInScope((req as any).scope?.accessibleUserIds, est.createdBy)) {
+      return res.status(403).json({ error: "Forbidden by scope" });
+    }
     res.json(est);
   });
 
@@ -2456,6 +2495,11 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const existing = await storage.getEstimate(id, cid);
+      if (!existing) return res.status(404).json({ error: "Not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       const { title, clientName, clientEmail, clientPhone, customerId, items, currency, status, validUntil, notes } = req.body;
       const itemsArr = Array.isArray(items) ? items : undefined;
       const subtotal = itemsArr ? itemsArr.reduce((s: number, i: any) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0) : undefined;
@@ -2478,7 +2522,13 @@ export async function registerRoutes(
 
   app.delete("/api/estimates/:id", requirePermission("deals", "delete"), async (req, res) => {
     const cid: number = (req as any).currentUser?.companyId ?? 1;
-    await storage.deleteEstimate(parseInt(req.params.id), cid);
+    const id = parseInt(req.params.id);
+    const existing = await storage.getEstimate(id, cid);
+    if (!existing) return res.status(404).json({ error: "Not found" });
+    if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+      return res.status(403).json({ error: "Forbidden by scope" });
+    }
+    await storage.deleteEstimate(id, cid);
     res.status(204).send();
   });
 
@@ -2486,6 +2536,11 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const estimateId = parseInt(req.params.id);
+      const existing = await storage.getEstimate(estimateId, cid);
+      if (!existing) return res.status(404).json({ error: "Not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
       const allDeals = await storage.getAllPipelineDeals(cid);
       const linked = allDeals.filter(d => d.estimateId === estimateId);
       for (const deal of linked) {
@@ -2684,6 +2739,9 @@ export async function registerRoutes(
 
       const quote = await storage.getQuote(quoteId, cid);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, quote.createdBy)) {
+        return res.status(403).json({ error: "Forbidden by scope" });
+      }
 
       const companyProfile = await storage.getCompanyProfile(cid);
       let bankAccount = null;

@@ -280,6 +280,148 @@ test("non-super-admin gets 403 on /api/demo/role-policy + /api/demo/sample-deal"
   assert.equal(sample.status, 403, "rep cannot inspect demo sample deal as another role");
 });
 
+test("rep cannot convert/duplicate/comment/email another rep's quote (IDOR within tenant)", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const otherRep = await storage.createUser({
+    email: `idor-rep-${app.companyId}@test.test`,
+    password: "x",
+    name: "Other Rep IDOR",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+  const rand = () => Math.random().toString(36).slice(2, 12);
+  // Quote owned by *otherRep*; rep should not touch it.
+  const peerQuote = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: rand(),
+    docNumber: `T${rand()}`.slice(0, 16),
+    type: "proforma",
+    clientName: "IDOR Client",
+    items: [],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: otherRep.id,
+  });
+  const headers = { "x-test-user-id": String(repId), "Content-Type": "application/json" };
+
+  const get = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}`, { headers });
+  assert.equal(get.status, 403, "rep cannot GET peer's quote");
+
+  const patch = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}`, {
+    method: "PATCH", headers, body: JSON.stringify({ status: "approved" }),
+  });
+  assert.equal(patch.status, 403, "rep cannot PATCH peer's quote");
+
+  const convert = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}/convert-to-invoice`, { method: "POST", headers });
+  assert.equal(convert.status, 403, "rep cannot convert peer's quote");
+
+  const dup = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}/duplicate`, { method: "POST", headers });
+  assert.equal(dup.status, 403, "rep cannot duplicate peer's quote");
+
+  const getC = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}/comments`, { headers });
+  assert.equal(getC.status, 403, "rep cannot read peer's quote comments");
+
+  const addC = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}/comments`, {
+    method: "POST", headers, body: JSON.stringify({ content: "x" }),
+  });
+  assert.equal(addC.status, 403, "rep cannot add peer's quote comment");
+
+  const email = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}/send-email`, {
+    method: "POST", headers,
+    body: JSON.stringify({ recipientEmail: "x@x.test", subject: "s", htmlBody: "<p>x</p>" }),
+  });
+  assert.equal(email.status, 403, "rep cannot send email for peer's quote");
+
+  const del = await fetch(`${app.baseUrl}/api/quotes/${peerQuote.id}`, { method: "DELETE", headers });
+  assert.equal(del.status, 403, "rep cannot delete peer's quote (also lacks delete grant)");
+});
+
+test("rep cannot GET/PATCH/DELETE/convert another rep's estimate (IDOR within tenant)", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const otherRep = await storage.createUser({
+    email: `idor-est-rep-${app.companyId}@test.test`,
+    password: "x",
+    name: "Other Rep Est IDOR",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+  const rand = () => Math.random().toString(36).slice(2, 12);
+  const peerEst = await storage.createEstimate({
+    companyId: app.companyId,
+    publicId: rand(),
+    title: "IDOR estimate",
+    clientName: "IDOR Client",
+    items: [],
+    subtotal: "0",
+    total: "0",
+    currency: "TRY",
+    createdBy: otherRep.id,
+  });
+  const headers = { "x-test-user-id": String(repId), "Content-Type": "application/json" };
+
+  const get = await fetch(`${app.baseUrl}/api/estimates/${peerEst.id}`, { headers });
+  assert.equal(get.status, 403, "rep cannot GET peer's estimate");
+
+  const patch = await fetch(`${app.baseUrl}/api/estimates/${peerEst.id}`, {
+    method: "PATCH", headers, body: JSON.stringify({ title: "x" }),
+  });
+  assert.equal(patch.status, 403, "rep cannot PATCH peer's estimate");
+
+  const del = await fetch(`${app.baseUrl}/api/estimates/${peerEst.id}`, { method: "DELETE", headers });
+  assert.equal(del.status, 403, "rep cannot DELETE peer's estimate (also lacks delete grant)");
+
+  const conv = await fetch(`${app.baseUrl}/api/estimates/${peerEst.id}/convert`, {
+    method: "POST", headers, body: JSON.stringify({}),
+  });
+  assert.equal(conv.status, 403, "rep cannot convert peer's estimate to a quote");
+});
+
+test("contact endpoints reject cross-tenant access (IDOR across companies)", async () => {
+  // Build a *separate* tenant and create a customer + contact owned by it.
+  const otherTenant = await createTestCompanyAndUser();
+  const otherCustomer = await storage.createCustomer({
+    companyId: otherTenant.companyId,
+    name: "Other Tenant Customer",
+  });
+  const otherContact = await storage.createContactPerson({
+    customerId: otherCustomer.id,
+    name: "Other Tenant Contact",
+    title: null,
+    email: null,
+    phone: null,
+  });
+
+  // Caller is super_admin of the original tenant — has every grant — but
+  // must still not be able to touch another company's records.
+  const headers = { "x-test-user-id": String(app.userId), "Content-Type": "application/json" };
+
+  const list = await fetch(`${app.baseUrl}/api/customers/${otherCustomer.id}/contacts`, { headers });
+  assert.equal(list.status, 404, "cannot list contacts of another tenant's customer");
+
+  const create = await fetch(`${app.baseUrl}/api/customers/${otherCustomer.id}/contacts`, {
+    method: "POST", headers, body: JSON.stringify({ name: "Injected" }),
+  });
+  assert.equal(create.status, 404, "cannot create contact under another tenant's customer");
+
+  const patch = await fetch(`${app.baseUrl}/api/customers/${otherCustomer.id}/contacts/${otherContact.id}`, {
+    method: "PATCH", headers, body: JSON.stringify({ name: "hijacked" }),
+  });
+  assert.equal(patch.status, 404, "cannot PATCH another tenant's contact");
+
+  const del = await fetch(`${app.baseUrl}/api/customers/${otherCustomer.id}/contacts/${otherContact.id}`, {
+    method: "DELETE", headers,
+  });
+  assert.equal(del.status, 404, "cannot DELETE another tenant's contact");
+
+  // Confirm the contact still exists in its home tenant.
+  const stillThere = await storage.getContactPersonsByCustomer(otherCustomer.id);
+  assert.equal(stillThere.length, 1, "victim tenant's contact survived attack");
+  assert.equal(stillThere[0].name, "Other Tenant Contact", "victim contact unchanged");
+});
+
 test("estimates scope: rep sees only their own estimate, manager sees subordinate's", async () => {
   const managerId = secondaryUserIds["sales_manager"];
   const repId = secondaryUserIds["sales_representative"];
