@@ -6,6 +6,7 @@ import {
   ROLE_KEYS,
   ROLE_LABELS,
   COST_FIELDS,
+  FIELD_ALIASES_BY_MODULE,
   type ModuleKey,
   type ActionKey,
   type CostField,
@@ -162,6 +163,25 @@ export async function resolveAccessibleUserIds(
  * user lacks the corresponding view_field grant. Mutates and returns the input
  * for ergonomic chaining; mask = set to `null` (key kept).
  */
+/**
+ * Resolve the full list of snake_case keys that need to be masked/stripped
+ * for a given module, given a set of canonical CostFields the caller is NOT
+ * allowed to see. Includes per-module aliases declared in
+ * {@link FIELD_ALIASES_BY_MODULE} (e.g. products.cost_price → unit_cost).
+ */
+function resolveMaskableKeys(module: ModuleKey, deniedFields: readonly CostField[]): string[] {
+  const out = new Set<string>();
+  const aliasMap = FIELD_ALIASES_BY_MODULE[module] ?? {};
+  for (const f of deniedFields) {
+    out.add(f);
+    const aliases = aliasMap[f] ?? [];
+    for (const a of aliases) out.add(a);
+  }
+  return Array.from(out);
+}
+
+const toCamel = (snake: string): string => snake.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+
 export async function applyFls<T>(
   user: User,
   module: ModuleKey,
@@ -170,22 +190,25 @@ export async function applyFls<T>(
   const policy = await getPolicyForUser(user);
   if (!policy) return payload;
   const granted = policy.fieldGrants.get(module) ?? new Set<string>();
-  const fieldsToMask = COST_FIELDS.filter((f) => !granted.has(f));
-  if (fieldsToMask.length === 0) return payload;
+  const deniedCanonical = COST_FIELDS.filter((f) => !granted.has(f));
+  if (deniedCanonical.length === 0) return payload;
+  const keysToMask = resolveMaskableKeys(module, deniedCanonical);
 
   const maskRow = (row: any) => {
     if (!row || typeof row !== "object") return;
-    for (const f of fieldsToMask) {
-      const camel = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-      if (f in row) row[f] = null;
+    for (const k of keysToMask) {
+      const camel = toCamel(k);
+      if (k in row) row[k] = null;
       if (camel in row) row[camel] = null;
     }
-    // Also mask line items if present (quotes/invoices with items array)
+    // Also mask line items if present (quotes/invoices with items array).
+    // Items live inside `deals`/`invoices` payloads, so use the deals alias
+    // table for them (cost_price stays product-only).
     if (Array.isArray(row.items)) {
       for (const it of row.items) {
         if (it && typeof it === "object") {
-          for (const f of fieldsToMask) {
-            const camel = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+          for (const f of deniedCanonical) {
+            const camel = toCamel(f);
             if (f in it) it[f] = null;
             if (camel in it) it[camel] = null;
           }
@@ -218,14 +241,15 @@ export async function stripFlsForWrite<T extends object | undefined | null>(
   const policy = await getPolicyForUser(user);
   if (!policy) return payload;
   const granted = policy.fieldGrants.get(module) ?? new Set<string>();
-  const fieldsToStrip = COST_FIELDS.filter((f) => !granted.has(f));
-  if (fieldsToStrip.length === 0) return payload;
+  const deniedCanonical = COST_FIELDS.filter((f) => !granted.has(f));
+  if (deniedCanonical.length === 0) return payload;
+  const keysToStrip = resolveMaskableKeys(module, deniedCanonical);
 
   const stripRow = (row: any) => {
     if (!row || typeof row !== "object") return;
-    for (const f of fieldsToStrip) {
-      const camel = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-      if (f in row) delete row[f];
+    for (const k of keysToStrip) {
+      const camel = toCamel(k);
+      if (k in row) delete row[k];
       if (camel in row) delete row[camel];
     }
     if (Array.isArray(row.items)) {

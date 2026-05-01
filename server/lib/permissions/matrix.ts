@@ -38,6 +38,25 @@ export const COST_FIELDS = [
 ] as const;
 export type CostField = (typeof COST_FIELDS)[number];
 
+/**
+ * Per-module schema-name aliases for canonical cost fields. The matrix talks
+ * in canonical names ("unit_cost", "landing_cost", …) but actual table/JSON
+ * payloads sometimes use a different column. For example, `products.costPrice`
+ * is conceptually the same as a quote-line `unit_cost`, so the masker must
+ * also strip `cost_price` / `costPrice` from product payloads when the caller
+ * lacks the `unit_cost` view_field grant on `products`.
+ *
+ * Keys are module names; values map a canonical CostField to extra snake_case
+ * column names that should be masked/stripped alongside the canonical name.
+ */
+export const FIELD_ALIASES_BY_MODULE: Partial<
+  Record<ModuleKey, Partial<Record<CostField, string[]>>>
+> = {
+  products: {
+    unit_cost: ["cost_price"],
+  },
+};
+
 export interface PermissionGrant {
   module: ModuleKey;
   action: ActionKey | "view_field";

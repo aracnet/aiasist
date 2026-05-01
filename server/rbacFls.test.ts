@@ -598,3 +598,61 @@ test("ensurePermissionCatalog is idempotent — running twice produces no duplic
   const dupRows = (dupes as any).rows ?? dupes;
   assert.equal(dupRows.length, 0, `expected zero duplicate (module,action,field) rows, got ${JSON.stringify(dupRows)}`);
 });
+
+test("sales_rep cannot read product cost fields via /api/products(GET, list, item) — costPrice masked", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const adminId = app.userId;
+
+  // Seed a product with all cost fields populated.
+  const created = await storage.createProduct({
+    companyId: app.companyId,
+    sku: `FLS-PROD-${Date.now()}`,
+    name: "FLS Product",
+    listPrice: "200.00",
+    costPrice: "120.00",
+    landingCost: "150.00",
+    stock: 10,
+  } as any);
+
+  // Admin can see costs.
+  const adminItem = await fetch(`${app.baseUrl}/api/products/${created.id}`, {
+    headers: { "x-test-user-id": String(adminId) },
+  });
+  assert.equal(adminItem.status, 200);
+  const adminJson = await adminItem.json();
+  assert.equal(adminJson.costPrice, "120.000", "admin sees raw costPrice");
+  assert.equal(adminJson.landingCost, "150.000", "admin sees raw landingCost");
+
+  // Sales Rep must see costPrice + landingCost masked to null on item endpoint.
+  const repItem = await fetch(`${app.baseUrl}/api/products/${created.id}`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(repItem.status, 200);
+  const repJson = await repItem.json();
+  assert.equal(repJson.costPrice, null, "rep cannot see costPrice on /api/products/:id");
+  assert.equal(repJson.landingCost, null, "rep cannot see landingCost on /api/products/:id");
+
+  // Same on the list endpoint.
+  const repList = await fetch(`${app.baseUrl}/api/products`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(repList.status, 200);
+  const list = (await repList.json()) as Array<any>;
+  const found = list.find((p) => p.id === created.id);
+  assert.ok(found, "rep can list the product");
+  assert.equal(found.costPrice, null, "rep cannot see costPrice on /api/products list");
+  assert.equal(found.landingCost, null, "rep cannot see landingCost on /api/products list");
+
+  // Search endpoint must also mask.
+  const repSearch = await fetch(
+    `${app.baseUrl}/api/products/search?q=${encodeURIComponent("FLS Product")}`,
+    { headers: { "x-test-user-id": String(repId) } },
+  );
+  assert.equal(repSearch.status, 200);
+  const searchList = (await repSearch.json()) as Array<any>;
+  const sFound = searchList.find((p) => p.id === created.id);
+  if (sFound) {
+    assert.equal(sFound.costPrice, null, "rep cannot see costPrice on /api/products/search");
+    assert.equal(sFound.landingCost, null, "rep cannot see landingCost on /api/products/search");
+  }
+});
