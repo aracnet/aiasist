@@ -1,0 +1,138 @@
+import type { PermissionScope } from "@shared/schema";
+
+export const ROLE_KEYS = [
+  "super_admin",
+  "sales_manager",
+  "sales_representative",
+  "finance",
+] as const;
+
+export type RoleKey = (typeof ROLE_KEYS)[number];
+
+export const ROLE_LABELS: Record<RoleKey, string> = {
+  super_admin: "Super Admin",
+  sales_manager: "Sales Manager",
+  sales_representative: "Sales Representative",
+  finance: "Finance & Accounting",
+};
+
+export const MODULES = [
+  "deals",
+  "invoices",
+  "customers",
+  "products",
+  "finance",
+  "pipeline",
+] as const;
+
+export type ModuleKey = (typeof MODULES)[number];
+
+export const ACTIONS = ["view", "create", "edit", "delete", "export"] as const;
+export type ActionKey = (typeof ACTIONS)[number];
+
+export const COST_FIELDS = [
+  "unit_cost",
+  "landing_cost",
+  "gross_margin",
+  "profit",
+] as const;
+export type CostField = (typeof COST_FIELDS)[number];
+
+export interface PermissionGrant {
+  module: ModuleKey;
+  action: ActionKey | "view_field";
+  field?: CostField;
+  scope: PermissionScope;
+}
+
+const MODULE_ACTIONS: Array<[ModuleKey, ActionKey[]]> = [
+  ["deals", ["view", "create", "edit", "delete", "export"]],
+  ["invoices", ["view", "create", "edit", "delete", "export"]],
+  ["customers", ["view", "create", "edit", "delete", "export"]],
+  ["products", ["view", "create", "edit", "delete", "export"]],
+  ["finance", ["view", "create", "edit", "delete", "export"]],
+  ["pipeline", ["view", "create", "edit", "delete", "export"]],
+];
+
+const COST_FIELD_MODULES: ModuleKey[] = ["deals", "invoices", "products"];
+
+export function listAllPermissions(): Array<{ module: ModuleKey; action: string; field: string | null }> {
+  const out: Array<{ module: ModuleKey; action: string; field: string | null }> = [];
+  for (const [mod, actions] of MODULE_ACTIONS) {
+    for (const act of actions) {
+      out.push({ module: mod, action: act, field: null });
+    }
+  }
+  for (const mod of COST_FIELD_MODULES) {
+    for (const f of COST_FIELDS) {
+      out.push({ module: mod, action: "view_field", field: f });
+    }
+  }
+  return out;
+}
+
+export function defaultGrantsForRole(role: RoleKey): PermissionGrant[] {
+  const grants: PermissionGrant[] = [];
+  const grant = (module: ModuleKey, action: ActionKey, scope: PermissionScope) =>
+    grants.push({ module, action, scope });
+  const grantField = (module: ModuleKey, field: CostField, scope: PermissionScope) =>
+    grants.push({ module, action: "view_field", field, scope });
+
+  switch (role) {
+    case "super_admin": {
+      for (const [mod, acts] of MODULE_ACTIONS) for (const a of acts) grant(mod, a, "global");
+      for (const mod of COST_FIELD_MODULES) for (const f of COST_FIELDS) grantField(mod, f, "global");
+      break;
+    }
+    case "sales_manager": {
+      for (const a of ACTIONS) grant("deals", a, "team");
+      for (const a of ACTIONS) grant("invoices", a, "team");
+      for (const a of ACTIONS) grant("customers", a, "team");
+      grant("products", "view", "global");
+      grant("pipeline", "view", "team");
+      grant("pipeline", "create", "team");
+      grant("pipeline", "edit", "team");
+      grant("pipeline", "delete", "team");
+      grant("finance", "view", "team");
+      for (const mod of COST_FIELD_MODULES) for (const f of COST_FIELDS) grantField(mod, f, "team");
+      break;
+    }
+    case "sales_representative": {
+      grant("deals", "view", "owner");
+      grant("deals", "create", "owner");
+      grant("deals", "edit", "owner");
+      grant("invoices", "view", "owner");
+      grant("invoices", "create", "owner");
+      grant("invoices", "edit", "owner");
+      grant("customers", "view", "owner");
+      grant("customers", "create", "owner");
+      grant("customers", "edit", "owner");
+      grant("products", "view", "global");
+      grant("pipeline", "view", "owner");
+      grant("pipeline", "edit", "owner");
+      // No cost-field grants — Sales Rep is blind to cost/margin/profit.
+      break;
+    }
+    case "finance": {
+      grant("deals", "view", "global");
+      grant("deals", "export", "global");
+      for (const a of ACTIONS) grant("invoices", a, "global");
+      grant("customers", "view", "global");
+      grant("products", "view", "global");
+      grant("products", "edit", "global");
+      for (const a of ACTIONS) grant("finance", a, "global");
+      grant("pipeline", "view", "global");
+      for (const mod of COST_FIELD_MODULES) for (const f of COST_FIELDS) grantField(mod, f, "global");
+      break;
+    }
+  }
+  return grants;
+}
+
+export const LEGACY_ROLE_MAP: Record<string, RoleKey> = {
+  owner: "super_admin",
+  sales_manager: "sales_manager",
+  logistics: "finance",
+  viewer: "sales_representative",
+  user: "sales_representative",
+};

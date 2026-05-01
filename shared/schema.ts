@@ -14,8 +14,9 @@ export const users = pgTable("users", {
   email: varchar("email", { length: 255 }).notNull().unique(),
   password: text("password").notNull(),
   name: varchar("name", { length: 255 }).notNull(),
-  role: varchar("role", { length: 20 }).default("user").notNull(),
+  role: varchar("role", { length: 30 }).default("user").notNull(),
   companyId: integer("company_id").references(() => companies.id),
+  managerId: integer("manager_id"),
   verificationToken: text("verification_token"),
   verifiedAt: timestamp("verified_at"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
@@ -116,6 +117,7 @@ export const products = pgTable("products", {
   originCountry: varchar("origin_country", { length: 60 }),
   tags: text("tags").array().default([]).notNull(),
   costPrice: numeric("cost_price", { precision: 12, scale: 3 }),
+  landingCost: numeric("landing_cost", { precision: 12, scale: 3 }),
   costCurrency: varchar("cost_currency", { length: 3 }).default("TRY"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
@@ -499,6 +501,47 @@ export type InviteToken = typeof inviteTokens.$inferSelect;
 export type InsertInviteToken = z.infer<typeof insertInviteTokenSchema>;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+
+// ── RBAC: Roles, Permissions, Role-Permission grants ───────────────────────
+export const roles = pgTable("roles", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  key: varchar("key", { length: 40 }).notNull(),
+  name: text("name").notNull(),
+  isSystem: boolean("is_system").default(false).notNull(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (t) => [uniqueIndex("roles_company_key_unique").on(t.companyId, t.key)]);
+
+export const permissions = pgTable("permissions", {
+  id: serial("id").primaryKey(),
+  module: varchar("module", { length: 40 }).notNull(),
+  action: varchar("action", { length: 30 }).notNull(),
+  field: varchar("field", { length: 60 }),
+}, (t) => [uniqueIndex("permissions_module_action_field_unique").on(t.module, t.action, t.field)]);
+
+export const rolePermissions = pgTable("role_permissions", {
+  id: serial("id").primaryKey(),
+  roleId: integer("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
+  permissionId: integer("permission_id").notNull().references(() => permissions.id, { onDelete: "cascade" }),
+  scope: varchar("scope", { length: 10 }).notNull().default("global"),
+}, (t) => [
+  uniqueIndex("role_permissions_role_perm_unique").on(t.roleId, t.permissionId),
+  check("role_permissions_scope_check", sql`${t.scope} IN ('global', 'team', 'owner')`),
+]);
+
+export const insertRoleSchema = createInsertSchema(roles).omit({ id: true, createdAt: true });
+export const insertPermissionSchema = createInsertSchema(permissions).omit({ id: true });
+export const insertRolePermissionSchema = createInsertSchema(rolePermissions).omit({ id: true });
+
+export type Role = typeof roles.$inferSelect;
+export type InsertRole = z.infer<typeof insertRoleSchema>;
+export type Permission = typeof permissions.$inferSelect;
+export type InsertPermission = z.infer<typeof insertPermissionSchema>;
+export type RolePermission = typeof rolePermissions.$inferSelect;
+export type InsertRolePermission = z.infer<typeof insertRolePermissionSchema>;
+
+export const PERMISSION_SCOPES = ["global", "team", "owner"] as const;
+export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
 
 // ── Email Templates ──────────────────────────────────────────────────────────
 export const emailTemplates = pgTable("email_templates", {

@@ -4,6 +4,7 @@ import type { AddressInfo } from "net";
 import { registerRoutes } from "./routes";
 import { storage } from "./storage";
 import { pool } from "./db";
+import { seedRolesForCompany } from "./lib/permissions/seed";
 
 export interface TestApp {
   baseUrl: string;
@@ -46,11 +47,12 @@ export async function createTestCompanyAndUser(): Promise<TestApp> {
   const stamp = `${Date.now()}-${id}-${Math.random().toString(36).slice(2, 7)}`;
 
   const company = await storage.createCompany({ name: `Test Co ${stamp}` });
+  await seedRolesForCompany(company.id);
   const user = await storage.createUser({
     email: `test+${stamp}@example.test`,
     password: "x",
     name: `Tester ${id}`,
-    role: "owner",
+    role: "super_admin",
     companyId: company.id,
     verifiedAt: new Date(),
   });

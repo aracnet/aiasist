@@ -66,11 +66,25 @@ description, quantity, unitPrice, unit, optional, selected, productId, hsCode, d
 ## QuoteAddress Interface (jsonb for billTo/shipTo)
 name, contactPerson, address, city, country, postalCode, phone, email
 
-## RBAC Roles
-- **owner**: Full access — can manage team, invite members, view audit logs, access all features including bank accounts and settings
-- **sales_manager**: Can create/edit quotes, manage customers, use AI assistant, view products  
-- **logistics**: Can view/update products (stock, dimensions), cannot access documents or customers
-- **viewer**: Read-only access to documents and products
+## RBAC Roles (Dynamic — DB-backed)
+Permissions live in three DB tables: `roles`, `permissions`, `role_permissions`. Each role grants a `(module, action, scope)` triple where scope is `global | team | owner`. Field-level security (FLS) is encoded as `action='view_field'` rows on cost-sensitive fields.
+
+- **super_admin**: Full global access on all modules + all cost fields. Replaces the legacy `owner` role.
+- **sales_manager**: Team-scoped on deals/invoices/customers/pipeline + finance view; sees all cost fields for their team.
+- **sales_representative**: Owner-scoped on deals/invoices/customers (no delete, no finance, no cost fields). Replaces legacy `viewer` and `user`.
+- **finance**: Global read on deals + full CRUD on invoices/finance + all cost fields. Replaces legacy `logistics`.
+
+Legacy role values are auto-migrated on server boot via `bootstrapRbacForExistingCompanies()`.
+
+### Cost fields under FLS
+`unit_cost`, `landing_cost`, `gross_margin`, `profit` — applied to `deals`, `invoices`, `products` payloads (and inside `items[]` arrays). Server masks denied fields to `null` before sending; the client `<MaskedField>` component renders a lock affordance.
+
+### How to gate code
+- **Backend route**: `app.get(path, requirePermission("deals", "view"), handler)` — middleware sets `req.scope.accessibleUserIds` for in-handler scope filtering, and 403s otherwise.
+- **Backend FLS**: `await applyFls(user, "deals", payload)` strips cost fields the role cannot see.
+- **Frontend feature toggle**: `const { can } = useCan(); if (!can("deals", "edit")) return null;` or `<CanShow module="deals" action="create">…</CanShow>`.
+- **Frontend FLS**: `<MaskedField module="deals" field="profit" value={deal.profit} />`.
+- **Live policy preview**: visit `/demo/rbac` to see the matrix for every role side-by-side and inspect a sample deal as each role.
 
 ## Invite Flow
 1. Owner generates invite link via Admin > Invite tab → calls `POST /api/admin/invites`

@@ -9,6 +9,16 @@ import { insertProductSchema, insertBankAccountSchema, insertCustomerSchema, ins
 import { sendQuoteByEmail, testSmtpConnection, sendVerificationEmail } from "./email";
 import { findSimilarCustomers } from "./lib/customerSimilarity";
 import { generateQuotePdf } from "./pdf";
+import {
+  bootstrapRbacForExistingCompanies,
+  seedRolesForCompany,
+} from "./lib/permissions/seed";
+import {
+  applyFls,
+  flattenedPolicyForUser,
+  requirePermission,
+  invalidatePolicyCache,
+} from "./lib/permissions";
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
@@ -250,9 +260,16 @@ export async function registerRoutes(
   // Seed default email templates for company 1 on startup
   await storage.seedEmailTemplates(1);
 
+  // Seed RBAC catalog + per-company roles, then migrate any legacy role values.
+  try {
+    await bootstrapRbacForExistingCompanies();
+  } catch (e) {
+    console.error("[rbac] bootstrap failed", e);
+  }
+
   // ── Auth helpers ──────────────────────────────────────────────────────────
 
-  const VALID_ROLES = ["owner", "sales_manager", "logistics", "viewer"];
+  const VALID_ROLES = ["super_admin", "sales_manager", "sales_representative", "finance"];
 
   async function requireAuth(req: any, res: any, next: any) {
     if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
@@ -286,7 +303,7 @@ export async function registerRoutes(
       }
 
       const userCount = await storage.countUsers();
-      let role = "owner";
+      let role = "super_admin";
       let companyId: number;
       let autoVerify = false;
       let isNewCompany = false;
@@ -341,6 +358,7 @@ export async function registerRoutes(
       if (isNewCompany) {
         await storage.seedEmailTemplates(companyId);
         await storage.seedCompanyDefaults(companyId);
+        await seedRolesForCompany(companyId);
       }
 
       if (autoVerify) {
@@ -432,7 +450,58 @@ export async function registerRoutes(
     if (!user) {
       return res.status(401).json({ error: "User not found" });
     }
-    res.json({ id: user.id, email: user.email, name: user.name, role: user.role ?? "viewer" });
+    res.json({ id: user.id, email: user.email, name: user.name, role: user.role ?? "sales_representative" });
+  });
+
+  // RBAC: flattened permission matrix for the current user (drives the FE useCan hook).
+  app.get("/api/auth/permissions", async (req, res) => {
+    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    const user = await storage.getUserById(req.session.userId);
+    if (!user) return res.status(401).json({ error: "User not found" });
+    const policy = await flattenedPolicyForUser(user);
+    if (!policy) return res.status(403).json({ error: "No role assigned" });
+    res.json(policy);
+  });
+
+  // Demo-only: previews the flattened policy for any role within the caller's
+  // company so the /demo/rbac page can render side-by-side comparisons without
+  // user impersonation. Read-only.
+  app.get("/api/demo/role-policy", async (req, res) => {
+    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    const me = await storage.getUserById(req.session.userId);
+    if (!me?.companyId) return res.status(401).json({ error: "User not found" });
+    const roleKey = String(req.query.role ?? "");
+    const fakeUser = { ...me, role: roleKey } as typeof me;
+    const policy = await flattenedPolicyForUser(fakeUser);
+    if (!policy) return res.status(404).json({ error: "Role not found in this company" });
+    res.json(policy);
+  });
+
+  // Demo-only: returns a synthetic deal payload with cost fields, then runs the
+  // FLS pipeline as if the requested role had asked for it. Useful to inspect
+  // the wire format from each role's perspective.
+  app.get("/api/demo/sample-deal", async (req, res) => {
+    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    const me = await storage.getUserById(req.session.userId);
+    if (!me?.companyId) return res.status(401).json({ error: "User not found" });
+    const roleKey = String(req.query.role ?? me.role);
+    const fakeUser = { ...me, role: roleKey } as typeof me;
+    const sample = {
+      id: 9999,
+      docNumber: "DEMO-0001",
+      clientName: "Acme Industries",
+      total: "12500.00",
+      unitCost: 6200,
+      landingCost: 7400,
+      grossMargin: 5100,
+      profit: 3900,
+      items: [
+        { description: "Widget A", quantity: 10, unitPrice: 800, unitCost: 420 },
+        { description: "Widget B", quantity: 5, unitPrice: 900, unitCost: 510 },
+      ],
+    };
+    await applyFls(fakeUser, "deals", sample);
+    res.json(sample);
   });
 
   app.get("/api/auth/invite/:token", async (req, res) => {
@@ -445,13 +514,13 @@ export async function registerRoutes(
 
   // ── Admin routes (owner only) ─────────────────────────────────────────────
 
-  app.get("/api/admin/users", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+  app.get("/api/admin/users", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
     const cid: number = (req as any).currentUser.companyId ?? 1;
     const allUsers = await storage.getAllUsers(cid);
     res.json(allUsers.map(u => ({ id: u.id, email: u.email, name: u.name, role: u.role ?? "viewer", createdAt: u.createdAt })));
   });
 
-  app.patch("/api/admin/users/:id/role", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+  app.patch("/api/admin/users/:id/role", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
     const id = parseInt(req.params.id);
     const { role } = req.body;
     if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: "Invalid role" });
@@ -459,11 +528,12 @@ export async function registerRoutes(
     if (id === currentUser.id) return res.status(400).json({ error: "Cannot change your own role" });
     const updated = await storage.updateUserRole(id, role);
     if (!updated) return res.status(404).json({ error: "User not found" });
+    invalidatePolicyCache();
     await storage.createAuditLog(currentUser.id, currentUser.name, "role_changed", "user", id, updated.email);
     res.json({ id: updated.id, email: updated.email, name: updated.name, role: updated.role });
   });
 
-  app.delete("/api/admin/users/:id", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+  app.delete("/api/admin/users/:id", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
     const id = parseInt(req.params.id);
     const currentUser = (req as any).currentUser;
     if (id === currentUser.id) return res.status(400).json({ error: "Cannot remove yourself" });
@@ -474,7 +544,7 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
-  app.post("/api/admin/invites", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+  app.post("/api/admin/invites", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
     const { email, role } = req.body;
     if (!email) return res.status(400).json({ error: "Email is required" });
     if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: "Invalid role" });
@@ -485,13 +555,13 @@ export async function registerRoutes(
     res.json({ token: invite.token, email: invite.email, role: invite.role, expiresAt: invite.expiresAt });
   });
 
-  app.get("/api/admin/invites", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+  app.get("/api/admin/invites", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
     const cid: number = (req as any).currentUser.companyId ?? 1;
     const invites = await storage.getActiveInvites(cid);
     res.json(invites);
   });
 
-  app.get("/api/admin/audit-logs", (req, res, next) => requireRole(["owner"], req, res, next), async (req, res) => {
+  app.get("/api/admin/audit-logs", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
     const logs = await storage.getAuditLogs(200);
     res.json(logs);
   });
@@ -757,7 +827,7 @@ export async function registerRoutes(
 
   // ── Customers ─────────────────────────────────────────────────────────────
 
-  app.get("/api/customers", async (req, res) => {
+  app.get("/api/customers", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const all = await storage.getAllCustomers(cid);
@@ -817,7 +887,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/customers", async (req, res) => {
+  app.post("/api/customers", requirePermission("customers", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertCustomerSchema.safeParse(req.body);
@@ -852,7 +922,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/customers/:id", async (req, res) => {
+  app.get("/api/customers/:id", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -865,7 +935,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/customers/:id", async (req, res) => {
+  app.patch("/api/customers/:id", requirePermission("customers", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -882,7 +952,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/customers/:id", async (req, res) => {
+  app.delete("/api/customers/:id", requirePermission("customers", "delete"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -953,9 +1023,10 @@ export async function registerRoutes(
 
   // ── Quotes ────────────────────────────────────────────────────────────────
 
-  app.get("/api/quotes", async (req, res) => {
+  app.get("/api/quotes", requirePermission("deals", "view"), async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const cid: number = user?.companyId ?? 1;
       const sortBy = req.query.sortBy as string | undefined;
       const order = req.query.order as string | undefined;
       const customerIdFilter = req.query.customerId ? Number(req.query.customerId) : undefined;
@@ -963,11 +1034,18 @@ export async function registerRoutes(
       if (customerIdFilter) {
         allQuotes = allQuotes.filter((q: any) => q.customerId === customerIdFilter);
       }
+      // Scope filter — global = no filter; team/owner = restrict by createdBy.
+      const accessible = (req as any).scope?.accessibleUserIds as number[] | null;
+      if (Array.isArray(accessible)) {
+        const set = new Set(accessible);
+        allQuotes = allQuotes.filter((q: any) => q.createdBy != null && set.has(q.createdBy));
+      }
       const paymentTotals = await storage.getDocumentPaymentTotals(cid);
       const quotesWithPayments = allQuotes.map((q: any) => ({
         ...q,
         amountPaid: paymentTotals.get(q.id) ?? 0,
       }));
+      await applyFls(user, "deals", quotesWithPayments);
       res.json(quotesWithPayments);
     } catch (error) {
       console.error("Error fetching quotes:", error);
@@ -975,7 +1053,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes", async (req, res) => {
+  app.post("/api/quotes", requirePermission("deals", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = createQuoteBody.safeParse(req.body);
@@ -1001,12 +1079,21 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/quotes/:id", async (req, res) => {
+  app.get("/api/quotes/:id", requirePermission("deals", "view"), async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const cid: number = user?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const quote = await storage.getQuote(id, cid);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
+
+      // Scope filter: deny access if the quote's createdBy is outside accessible set.
+      const accessible = (req as any).scope?.accessibleUserIds as number[] | null;
+      if (Array.isArray(accessible)) {
+        if (quote.createdBy == null || !accessible.includes(quote.createdBy)) {
+          return res.status(403).json({ error: "Forbidden by scope" });
+        }
+      }
 
       const views = await storage.getQuoteViews(id);
       let bankAccount = null;
@@ -1024,17 +1111,27 @@ export async function registerRoutes(
         ) || null;
       }
 
-      res.json({ ...quote, views, bankAccount, customer: customer || null });
+      const payload = { ...quote, views, bankAccount, customer: customer || null };
+      await applyFls(user, "deals", payload);
+      res.json(payload);
     } catch (error) {
       console.error("Error fetching quote:", error);
       res.status(500).json({ error: "Failed to fetch quote" });
     }
   });
 
-  app.patch("/api/quotes/:id", async (req, res) => {
+  app.patch("/api/quotes/:id", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const accessibleEdit = (req as any).scope?.accessibleUserIds as number[] | null;
+      if (Array.isArray(accessibleEdit)) {
+        const existing = await storage.getQuote(id, cid);
+        if (!existing) return res.status(404).json({ error: "Quote not found" });
+        if (existing.createdBy == null || !accessibleEdit.includes(existing.createdBy)) {
+          return res.status(403).json({ error: "Forbidden by scope" });
+        }
+      }
       const { clientName, clientEmail, clientPhone, customerId, billTo, shipTo, items, discount, discountType, currency, type, notes, status, paymentStatus, bankAccountId, deliveryTerms, paymentTerms, deliveryDate, docNumber } = req.body;
 
       const updateData: any = {};
@@ -1119,11 +1216,18 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/quotes/:id", async (req, res) => {
+  app.delete("/api/quotes/:id", requirePermission("deals", "delete"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const toDelete = await storage.getQuote(id, cid);
+      const accessibleDel = (req as any).scope?.accessibleUserIds as number[] | null;
+      if (Array.isArray(accessibleDel)) {
+        if (!toDelete) return res.status(404).json({ error: "Quote not found" });
+        if (toDelete.createdBy == null || !accessibleDel.includes(toDelete.createdBy)) {
+          return res.status(403).json({ error: "Forbidden by scope" });
+        }
+      }
       await storage.deleteInvoiceIssuedTransaction(id, cid);
       await storage.deleteQuote(id, cid);
       if (req.session.userId && toDelete) {
@@ -1319,10 +1423,12 @@ export async function registerRoutes(
 
   // ── Products / Catalog ────────────────────────────────────────────────────
 
-  app.get("/api/products", async (req, res) => {
+  app.get("/api/products", requirePermission("products", "view"), async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const cid: number = user?.companyId ?? 1;
       const allProducts = await storage.getAllProducts(cid);
+      await applyFls(user, "products", allProducts);
       res.json(allProducts);
     } catch (error) {
       console.error("Error fetching products:", error);
@@ -1330,11 +1436,13 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/products/search", async (req, res) => {
+  app.get("/api/products/search", requirePermission("products", "view"), async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const cid: number = user?.companyId ?? 1;
       const q = (req.query.q as string) || "";
       const results = await storage.searchProducts(q, cid);
+      await applyFls(user, "products", results);
       res.json(results);
     } catch (error) {
       console.error("Error searching products:", error);
@@ -1342,10 +1450,12 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/products/low-stock", async (req, res) => {
+  app.get("/api/products/low-stock", requirePermission("products", "view"), async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const cid: number = user?.companyId ?? 1;
       const lowStock = await storage.getLowStockProducts(cid);
+      await applyFls(user, "products", lowStock);
       res.json(lowStock);
     } catch (error) {
       console.error("Error fetching low stock:", error);
@@ -1353,7 +1463,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/products", async (req, res) => {
+  app.post("/api/products", requirePermission("products", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = insertProductSchema.safeParse(req.body);
@@ -1368,12 +1478,14 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/products/:id", async (req, res) => {
+  app.get("/api/products/:id", requirePermission("products", "view"), async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const cid: number = user?.companyId ?? 1;
       const id = parseInt(req.params.id);
       const product = await storage.getProduct(id, cid);
       if (!product) return res.status(404).json({ error: "Product not found" });
+      await applyFls(user, "products", product);
       res.json(product);
     } catch (error) {
       console.error("Error fetching product:", error);
@@ -1381,7 +1493,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/products/:id", async (req, res) => {
+  app.patch("/api/products/:id", requirePermission("products", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1398,7 +1510,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/products/:id", async (req, res) => {
+  app.delete("/api/products/:id", requirePermission("products", "delete"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);

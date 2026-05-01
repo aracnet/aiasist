@@ -261,7 +261,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getFirstOwnerWithSmtp(): Promise<User | undefined> {
-    const allUsers = await db.select().from(users).where(eq(users.role, "owner")).orderBy(asc(users.id));
+    const allUsers = await db.select().from(users).where(eq(users.role, "super_admin")).orderBy(asc(users.id));
     return allUsers.find(u => u.smtpHost && u.smtpUser && u.smtpPass);
   }
 

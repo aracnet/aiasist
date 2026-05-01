@@ -28,6 +28,7 @@ import CreateEstimatePage from "@/pages/create-estimate";
 import EstimateDetailPage from "@/pages/estimate-detail";
 import PublicEstimatePage from "@/pages/public-estimate";
 import PipelinePage from "@/pages/pipeline";
+import RbacDemoPage from "@/pages/rbac-demo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CheckCircle, XCircle, Loader2 } from "lucide-react";
 
@@ -115,6 +116,7 @@ function AppRouter() {
       <Route path="/estimates/:id/edit" component={CreateEstimatePage} />
       <Route path="/estimates/:id" component={EstimateDetailPage} />
       <Route path="/pipeline" component={PipelinePage} />
+      <Route path="/demo/rbac" component={RbacDemoPage} />
       <Route component={NotFound} />
     </Switch>
   );

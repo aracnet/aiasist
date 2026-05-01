@@ -17,17 +17,17 @@ type AuditLog = { id: number; userId: number | null; userName: string | null; ac
 type CurrentUser = { id: number; email: string; name: string; role?: string };
 
 const ROLES = [
-  { value: "owner", label: "Owner" },
+  { value: "super_admin", label: "Super Admin" },
   { value: "sales_manager", label: "Sales Manager" },
-  { value: "logistics", label: "Logistics" },
-  { value: "viewer", label: "Viewer" },
+  { value: "sales_representative", label: "Sales Representative" },
+  { value: "finance", label: "Finance" },
 ];
 
 const ROLE_COLORS: Record<string, string> = {
-  owner: "default",
+  super_admin: "default",
   sales_manager: "secondary",
-  logistics: "outline",
-  viewer: "outline",
+  sales_representative: "outline",
+  finance: "outline",
 };
 
 function roleLabel(role: string) {
@@ -76,7 +76,7 @@ export default function AdminPage() {
   });
 
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState("viewer");
+  const [inviteRole, setInviteRole] = useState("sales_representative");
   const [generatedLink, setGeneratedLink] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
 
@@ -122,12 +122,12 @@ export default function AdminPage() {
     setTimeout(() => setLinkCopied(false), 2000);
   };
 
-  if (me?.role !== "owner") {
+  if (me?.role !== "super_admin") {
     return (
       <div className="p-8 text-center">
         <Shield className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
         <p className="text-lg font-semibold">Access Restricted</p>
-        <p className="text-muted-foreground text-sm mt-1">Only owners can access the admin panel.</p>
+        <p className="text-muted-foreground text-sm mt-1">Only super admins can access the admin panel.</p>
       </div>
     );
   }
@@ -257,7 +257,7 @@ export default function AdminPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {ROLES.filter(r => r.value !== "owner").map(r => (
+                      {ROLES.filter(r => r.value !== "super_admin").map(r => (
                         <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
                       ))}
                     </SelectContent>
