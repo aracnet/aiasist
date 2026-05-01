@@ -28,6 +28,11 @@ type SortDir = "asc" | "desc";
 function ProductForm({ product, onClose }: { product?: Product; onClose: () => void }) {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+  // FLS gating: hide cost inputs from roles that cannot view product cost
+  // (Sales Rep). Backend strips writes, but the UI should also not surface
+  // the controls so the form matches what the role is actually able to do.
+  const { canViewField } = useCan();
+  const canSeeCost = canViewField("products", "unit_cost");
   const [name, setName] = useState(product?.name || "");
   const [description, setDescription] = useState(product?.description || "");
   const [sku, setSku] = useState(product?.sku || "");
@@ -79,8 +84,14 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
         netWeight: netWeight || null, grossWeight: grossWeight || null, weightUnit,
         originCountry: originCountry || null,
         tags,
-        costPrice: costPrice > 0 ? costPrice.toFixed(3) : null,
-        costCurrency,
+        // Only send cost fields if the role can view/edit them — otherwise
+        // omit so the backend's stripFlsForWrite doesn't even need to act.
+        ...(canSeeCost
+          ? {
+              costPrice: costPrice > 0 ? costPrice.toFixed(3) : null,
+              costCurrency,
+            }
+          : {}),
       };
       if (product) {
         await apiRequest("PATCH", `/api/products/${product.id}`, data);
@@ -184,26 +195,28 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
           </Select>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label>Cost Price</Label>
-          <Input type="number" step="0.001" value={costPrice} onChange={e => setCostPrice(Number(e.target.value))} min={0} data-testid="input-product-cost" placeholder="0" />
+      {canSeeCost && (
+        <div className="grid grid-cols-2 gap-3" data-testid="row-product-cost-fields">
+          <div>
+            <Label>Cost Price</Label>
+            <Input type="number" step="0.001" value={costPrice} onChange={e => setCostPrice(Number(e.target.value))} min={0} data-testid="input-product-cost" placeholder="0" />
+          </div>
+          <div>
+            <Label>Cost Currency</Label>
+            <Select value={costCurrency} onValueChange={setCostCurrency}>
+              <SelectTrigger data-testid="select-product-cost-currency"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="TRY">TRY</SelectItem>
+                <SelectItem value="USD">USD</SelectItem>
+                <SelectItem value="EUR">EUR</SelectItem>
+                <SelectItem value="GBP">GBP</SelectItem>
+                <SelectItem value="AED">AED</SelectItem>
+                <SelectItem value="SAR">SAR</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-        <div>
-          <Label>Cost Currency</Label>
-          <Select value={costCurrency} onValueChange={setCostCurrency}>
-            <SelectTrigger data-testid="select-product-cost-currency"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="TRY">TRY</SelectItem>
-              <SelectItem value="USD">USD</SelectItem>
-              <SelectItem value="EUR">EUR</SelectItem>
-              <SelectItem value="GBP">GBP</SelectItem>
-              <SelectItem value="AED">AED</SelectItem>
-              <SelectItem value="SAR">SAR</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -329,8 +342,11 @@ export default function Products() {
   const [filterStock, setFilterStock] = useState("all");
   const [filterTag, setFilterTag] = useState("all");
   const { toast } = useToast();
-  const { canViewField } = useCan();
+  const { canViewField, can } = useCan();
   const canSeeProductCost = canViewField("products", "unit_cost");
+  const canCreateProduct = can("products", "create");
+  const canEditProduct = can("products", "edit");
+  const canDeleteProduct = can("products", "delete");
 
   const { data: allProducts, isLoading } = useQuery<Product[]>({
     queryKey: ["/api/products"],
@@ -409,12 +425,19 @@ export default function Products() {
           <p className="text-sm text-muted-foreground mt-0.5">Your product catalog and inventory</p>
         </div>
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditProduct(undefined); }}>
-          <DialogTrigger asChild>
-            <Button size="sm" data-testid="button-add-product">
-              <Plus className="w-4 h-4 mr-1" />
-              Add
-            </Button>
-          </DialogTrigger>
+          {/*
+            Hide the Add button entirely for roles without products.create
+            (e.g. Sales Rep). Edit dialogs still open via per-row buttons,
+            which are independently gated below.
+          */}
+          {(canCreateProduct || (editProduct && canEditProduct)) && (
+            <DialogTrigger asChild>
+              <Button size="sm" data-testid="button-add-product">
+                <Plus className="w-4 h-4 mr-1" />
+                Add
+              </Button>
+            </DialogTrigger>
+          )}
           <DialogContent className="max-w-lg" aria-describedby={undefined}>
             <DialogHeader>
               <DialogTitle>{editProduct ? "Edit Product" : "New Product / Service"}</DialogTitle>
@@ -558,12 +581,16 @@ export default function Products() {
                     )}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
-                    <Button size="icon" variant="ghost" onClick={() => { setEditProduct(product); setDialogOpen(true); }} data-testid={`button-edit-product-${product.id}`}>
-                      <Pencil className="w-4 h-4" />
-                    </Button>
-                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(product.id); }} data-testid={`button-delete-product-${product.id}`}>
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
+                    {canEditProduct && (
+                      <Button size="icon" variant="ghost" onClick={() => { setEditProduct(product); setDialogOpen(true); }} data-testid={`button-edit-product-${product.id}`}>
+                        <Pencil className="w-4 h-4" />
+                      </Button>
+                    )}
+                    {canDeleteProduct && (
+                      <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(product.id); }} data-testid={`button-delete-product-${product.id}`}>
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               </CardContent>
