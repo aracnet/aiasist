@@ -464,11 +464,11 @@ export async function registerRoutes(
   });
 
   // Demo-only: previews the flattened policy for any role within the caller's
-  // company so the /demo/rbac page can render side-by-side comparisons without
-  // user impersonation. Read-only.
-  app.get("/api/demo/role-policy", async (req, res) => {
-    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
-    const me = await storage.getUserById(req.session.userId);
+  // company so the /demo/rbac page can render side-by-side comparisons.
+  // Restricted to super_admin to prevent any role-impersonation surface for
+  // regular users — even though the endpoint is read-only/synthetic.
+  app.get("/api/demo/role-policy", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
+    const me = (req as any).currentUser;
     if (!me?.companyId) return res.status(401).json({ error: "User not found" });
     const roleKey = String(req.query.role ?? "");
     const fakeUser = { ...me, role: roleKey } as typeof me;
@@ -479,10 +479,9 @@ export async function registerRoutes(
 
   // Demo-only: returns a synthetic deal payload with cost fields, then runs the
   // FLS pipeline as if the requested role had asked for it. Useful to inspect
-  // the wire format from each role's perspective.
-  app.get("/api/demo/sample-deal", async (req, res) => {
-    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
-    const me = await storage.getUserById(req.session.userId);
+  // the wire format from each role's perspective. Super_admin only.
+  app.get("/api/demo/sample-deal", (req, res, next) => requireRole(["super_admin"], req, res, next), async (req, res) => {
+    const me = (req as any).currentUser;
     if (!me?.companyId) return res.status(401).json({ error: "User not found" });
     const roleKey = String(req.query.role ?? me.role);
     const fakeUser = { ...me, role: roleKey } as typeof me;
@@ -838,7 +837,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/customers/search", async (req, res) => {
+  app.get("/api/customers/search", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const q = (req.query.q as string) || "";
@@ -850,7 +849,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/customers/document-counts", async (req, res) => {
+  app.get("/api/customers/document-counts", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const counts = await storage.getCustomerDocumentCounts(cid);
@@ -861,7 +860,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/customers/similar", async (req, res) => {
+  app.get("/api/customers/similar", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const name = (req.query.name as string) || "";
@@ -966,7 +965,7 @@ export async function registerRoutes(
 
   // ── Contact Persons ───────────────────────────────────────────────────────
 
-  app.get("/api/customers/:id/contacts", async (req, res) => {
+  app.get("/api/customers/:id/contacts", requirePermission("customers", "view"), async (req, res) => {
     try {
       const customerId = parseInt(req.params.id);
       const contacts = await storage.getContactPersonsByCustomer(customerId);
@@ -977,7 +976,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/customers/:id/contacts", async (req, res) => {
+  app.post("/api/customers/:id/contacts", requirePermission("customers", "edit"), async (req, res) => {
     try {
       const customerId = parseInt(req.params.id);
       const { name, title, email, phone } = req.body;
@@ -992,7 +991,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/customers/:id/contacts/:cid", async (req, res) => {
+  app.patch("/api/customers/:id/contacts/:cid", requirePermission("customers", "edit"), async (req, res) => {
     try {
       const contactId = parseInt(req.params.cid);
       const { name, title, email, phone } = req.body;
@@ -1010,7 +1009,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/customers/:id/contacts/:cid", async (req, res) => {
+  app.delete("/api/customers/:id/contacts/:cid", requirePermission("customers", "edit"), async (req, res) => {
     try {
       const contactId = parseInt(req.params.cid);
       await storage.deleteContactPerson(contactId);
@@ -1237,7 +1236,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes/:id/convert-to-invoice", async (req, res) => {
+  app.post("/api/quotes/:id/convert-to-invoice", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1270,7 +1269,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes/:id/duplicate", async (req, res) => {
+  app.post("/api/quotes/:id/duplicate", requirePermission("deals", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1287,7 +1286,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/quotes/:id/comments", async (req, res) => {
+  app.get("/api/quotes/:id/comments", requirePermission("deals", "view"), async (req, res) => {
     try {
       const id = parseInt(req.params.id);
       const search = req.query.search as string | undefined;
@@ -1299,7 +1298,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes/:id/comments", async (req, res) => {
+  app.post("/api/quotes/:id/comments", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const quoteId = parseInt(req.params.id);
       const { content } = req.body;
@@ -1314,7 +1313,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/quotes/:id/comments/:commentId", async (req, res) => {
+  app.delete("/api/quotes/:id/comments/:commentId", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const quoteId = parseInt(req.params.id);
       const commentId = parseInt(req.params.commentId);
@@ -2400,16 +2399,17 @@ export async function registerRoutes(
 
   // ── Estimates ─────────────────────────────────────────────────────────────
 
-  app.get("/api/estimates", async (req, res) => {
+  app.get("/api/estimates", requirePermission("deals", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       await storage.expireOverdueEstimates(cid);
-      const all = await storage.getAllEstimates(cid);
+      const scope = (req as any).scope as { accessibleUserIds: number[] | null } | undefined;
+      const all = await storage.getAllEstimates(cid, scope?.accessibleUserIds);
       res.json(all);
     } catch { res.status(500).json({ error: "Failed to fetch estimates" }); }
   });
 
-  app.post("/api/estimates", async (req, res) => {
+  app.post("/api/estimates", requirePermission("deals", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const { title, clientName, clientEmail, clientPhone, customerId, items, currency, validUntil, notes } = req.body;
@@ -2445,14 +2445,14 @@ export async function registerRoutes(
     res.json(est);
   });
 
-  app.get("/api/estimates/:id", async (req, res) => {
+  app.get("/api/estimates/:id", requirePermission("deals", "view"), async (req, res) => {
     const cid: number = (req as any).currentUser?.companyId ?? 1;
     const est = await storage.getEstimate(parseInt(req.params.id), cid);
     if (!est) return res.status(404).json({ error: "Not found" });
     res.json(est);
   });
 
-  app.patch("/api/estimates/:id", async (req, res) => {
+  app.patch("/api/estimates/:id", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -2476,13 +2476,13 @@ export async function registerRoutes(
     } catch (e) { res.status(500).json({ error: "Failed to update estimate" }); }
   });
 
-  app.delete("/api/estimates/:id", async (req, res) => {
+  app.delete("/api/estimates/:id", requirePermission("deals", "delete"), async (req, res) => {
     const cid: number = (req as any).currentUser?.companyId ?? 1;
     await storage.deleteEstimate(parseInt(req.params.id), cid);
     res.status(204).send();
   });
 
-  app.post("/api/estimates/:id/convert", async (req, res) => {
+  app.post("/api/estimates/:id/convert", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const estimateId = parseInt(req.params.id);
@@ -2670,7 +2670,7 @@ export async function registerRoutes(
 
   // ── Send Quote by Email ───────────────────────────────────────────────────
 
-  app.post("/api/quotes/:id/send-email", async (req, res) => {
+  app.post("/api/quotes/:id/send-email", requirePermission("deals", "edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);

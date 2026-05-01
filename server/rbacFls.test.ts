@@ -55,9 +55,13 @@ async function fetchPermissionsAs(userId: number): Promise<Policy> {
   return (await res.json()) as Policy;
 }
 
-async function fetchSampleDealAs(userId: number, role: string): Promise<SampleDeal> {
+async function fetchSampleDealAs(_userId: number, role: string): Promise<SampleDeal> {
+  // Demo endpoints are super_admin-only by policy; the test owner (app.userId)
+  // is a super_admin, so we always call as that user but ask for the synthetic
+  // payload from the requested role's perspective. Other-role users are
+  // intentionally denied (see "non-super-admin gets 403 on demo" test).
   const res = await fetch(`${app.baseUrl}/api/demo/sample-deal?role=${role}`, {
-    headers: { "x-test-user-id": String(userId) },
+    headers: { "x-test-user-id": String(app.userId) },
   });
   assert.equal(res.status, 200);
   return (await res.json()) as SampleDeal;
@@ -240,4 +244,92 @@ test("sales_rep gets 403 on /api/transactions and /api/bank-accounts (no finance
     headers: { "x-test-user-id": String(repId) },
   });
   assert.equal(banks.status, 403, "rep cannot view bank accounts");
+});
+
+test("finance is denied on deal mutation endpoints (convert/duplicate/comments/send-email)", async () => {
+  const financeId = secondaryUserIds["finance"];
+  const headers = { "x-test-user-id": String(financeId), "Content-Type": "application/json" };
+
+  const convert = await fetch(`${app.baseUrl}/api/quotes/999999/convert-to-invoice`, { method: "POST", headers });
+  assert.equal(convert.status, 403, "finance cannot convert quotes (deals.edit required)");
+
+  const dup = await fetch(`${app.baseUrl}/api/quotes/999999/duplicate`, { method: "POST", headers });
+  assert.equal(dup.status, 403, "finance cannot duplicate quotes (deals.create required)");
+
+  const addComment = await fetch(`${app.baseUrl}/api/quotes/999999/comments`, {
+    method: "POST", headers, body: JSON.stringify({ content: "x" }),
+  });
+  assert.equal(addComment.status, 403, "finance cannot add deal comments");
+
+  const sendEmail = await fetch(`${app.baseUrl}/api/quotes/999999/send-email`, {
+    method: "POST", headers,
+    body: JSON.stringify({ recipientEmail: "x@x.test", subject: "s", htmlBody: "<p>x</p>" }),
+  });
+  assert.equal(sendEmail.status, 403, "finance cannot send deal emails");
+});
+
+test("non-super-admin gets 403 on /api/demo/role-policy + /api/demo/sample-deal", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const policy = await fetch(`${app.baseUrl}/api/demo/role-policy?role=finance`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(policy.status, 403, "rep cannot impersonate roles via demo endpoint");
+  const sample = await fetch(`${app.baseUrl}/api/demo/sample-deal?role=finance`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(sample.status, 403, "rep cannot inspect demo sample deal as another role");
+});
+
+test("estimates scope: rep sees only their own estimate, manager sees subordinate's", async () => {
+  const managerId = secondaryUserIds["sales_manager"];
+  const repId = secondaryUserIds["sales_representative"];
+  await storage.updateUser(repId, { managerId });
+  invalidatePolicyCache();
+  const otherRep = await storage.createUser({
+    email: `other-rep-est-${app.companyId}@test.test`,
+    password: "x",
+    name: "Other Rep Est",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+  const rand = () => Math.random().toString(36).slice(2, 12);
+  const subEst = await storage.createEstimate({
+    companyId: app.companyId,
+    publicId: rand(),
+    title: "Sub estimate",
+    clientName: "Sub Client",
+    items: [],
+    subtotal: "0",
+    total: "0",
+    currency: "TRY",
+    createdBy: repId,
+  });
+  const peerEst = await storage.createEstimate({
+    companyId: app.companyId,
+    publicId: rand(),
+    title: "Peer estimate",
+    clientName: "Peer Client",
+    items: [],
+    subtotal: "0",
+    total: "0",
+    currency: "TRY",
+    createdBy: otherRep.id,
+  });
+
+  const repList = await fetch(`${app.baseUrl}/api/estimates`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(repList.status, 200);
+  const repIds = new Set(((await repList.json()) as Array<{ id: number }>).map((e) => e.id));
+  assert.ok(repIds.has(subEst.id), "rep sees own estimate");
+  assert.ok(!repIds.has(peerEst.id), "rep does NOT see peer estimate");
+
+  const mgrList = await fetch(`${app.baseUrl}/api/estimates`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(mgrList.status, 200);
+  const mgrIds = new Set(((await mgrList.json()) as Array<{ id: number }>).map((e) => e.id));
+  assert.ok(mgrIds.has(subEst.id), "manager sees subordinate estimate");
+  assert.ok(!mgrIds.has(peerEst.id), "manager does NOT see peer estimate (not on team)");
 });

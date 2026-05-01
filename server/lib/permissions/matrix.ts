@@ -89,10 +89,13 @@ export function defaultGrantsForRole(role: RoleKey): PermissionGrant[] {
       for (const a of ACTIONS) grant("invoices", a, "team");
       for (const a of ACTIONS) grant("customers", a, "team");
       grant("products", "view", "global");
-      grant("pipeline", "view", "team");
-      grant("pipeline", "create", "team");
-      grant("pipeline", "edit", "team");
-      grant("pipeline", "delete", "team");
+      // Pipeline has no ownership column — treat it as a company-wide
+      // collaboration view. Scope is "global" (i.e. company-scoped) so the
+      // matrix matches actual enforcement.
+      grant("pipeline", "view", "global");
+      grant("pipeline", "create", "global");
+      grant("pipeline", "edit", "global");
+      grant("pipeline", "delete", "global");
       grant("finance", "view", "team");
       for (const mod of COST_FIELD_MODULES) for (const f of COST_FIELDS) grantField(mod, f, "team");
       break;
@@ -108,8 +111,9 @@ export function defaultGrantsForRole(role: RoleKey): PermissionGrant[] {
       grant("customers", "create", "owner");
       grant("customers", "edit", "owner");
       grant("products", "view", "global");
-      grant("pipeline", "view", "owner");
-      grant("pipeline", "edit", "owner");
+      // Pipeline = company-wide collaboration board (no ownership column).
+      grant("pipeline", "view", "global");
+      grant("pipeline", "edit", "global");
       // No cost-field grants — Sales Rep is blind to cost/margin/profit.
       break;
     }

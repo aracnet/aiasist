@@ -160,7 +160,7 @@ export interface IStorage {
   createEstimate(data: InsertEstimate): Promise<Estimate>;
   getEstimate(id: number, companyId: number): Promise<Estimate | undefined>;
   getEstimateByPublicId(publicId: string): Promise<Estimate | undefined>;
-  getAllEstimates(companyId: number): Promise<Estimate[]>;
+  getAllEstimates(companyId: number, accessibleUserIds?: number[] | null): Promise<Estimate[]>;
   getEstimatesWithValidUntil(companyId: number): Promise<Estimate[]>;
   expireOverdueEstimates(companyId: number): Promise<number>;
   updateEstimate(id: number, companyId: number, data: Partial<InsertEstimate>): Promise<Estimate | undefined>;
@@ -884,7 +884,14 @@ export class DatabaseStorage implements IStorage {
     return est;
   }
 
-  async getAllEstimates(companyId: number): Promise<Estimate[]> {
+  async getAllEstimates(companyId: number, accessibleUserIds?: number[] | null): Promise<Estimate[]> {
+    // null = global (no ownership filter), [] = no access, non-empty = restrict to those creators.
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      return db.select().from(estimates)
+        .where(and(eq(estimates.companyId, companyId), inArray(estimates.createdBy, accessibleUserIds)))
+        .orderBy(desc(estimates.createdAt));
+    }
     return db.select().from(estimates).where(eq(estimates.companyId, companyId)).orderBy(desc(estimates.createdAt));
   }
 

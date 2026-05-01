@@ -83,8 +83,11 @@ export default function QuoteDetail() {
   const [, params] = useRoute("/quotes/:id");
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const { canViewField } = useCan();
+  const { canViewField, can } = useCan();
   const canSeeProfit = canViewField("deals", "profit");
+  const canEditDeal = can("deals", "edit");
+  const canDeleteDeal = can("deals", "delete");
+  const canExportDeal = can("deals", "export");
   const id = params?.id;
   const [newComment, setNewComment] = useState("");
   const [commentSearch, setCommentSearch] = useState("");
@@ -644,43 +647,51 @@ export default function QuoteDetail() {
             ))}
           </SelectContent>
         </Select>
-        {quote.status === "draft" && (
+        {quote.status === "draft" && canEditDeal && (
           <Button size="sm" variant="outline" onClick={() => navigate(`/quotes/${id}/edit`)} data-testid="button-edit-draft">
             <Pencil className="w-4 h-4 mr-1" />
             Edit
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => duplicateMutation.mutate()}
-          disabled={duplicateMutation.isPending}
-          data-testid="button-duplicate-quote"
-        >
-          <Files className="w-4 h-4 mr-1" />
-          {duplicateMutation.isPending ? "Copying..." : "Duplicate"}
-        </Button>
+        <CanShow module="deals" action="create">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => duplicateMutation.mutate()}
+            disabled={duplicateMutation.isPending}
+            data-testid="button-duplicate-quote"
+          >
+            <Files className="w-4 h-4 mr-1" />
+            {duplicateMutation.isPending ? "Copying..." : "Duplicate"}
+          </Button>
+        </CanShow>
         <Button size="sm" variant="outline" onClick={copyLink} data-testid="button-copy-link">
           <Copy className="w-4 h-4 mr-1" />
           Copy Link
         </Button>
-        <Button size="sm" variant="outline" onClick={sendEmail} data-testid="button-email">
-          <Mail className="w-4 h-4 mr-1" />
-          Email
-        </Button>
-        <Button size="sm" variant="outline" onClick={openEmailInApp} data-testid="button-email-in-app">
-          <MailOpen className="w-4 h-4 mr-1" />
-          Email in App
-        </Button>
+        {canEditDeal && (
+          <Button size="sm" variant="outline" onClick={sendEmail} data-testid="button-email">
+            <Mail className="w-4 h-4 mr-1" />
+            Email
+          </Button>
+        )}
+        {canEditDeal && (
+          <Button size="sm" variant="outline" onClick={openEmailInApp} data-testid="button-email-in-app">
+            <MailOpen className="w-4 h-4 mr-1" />
+            Email in App
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={shareWhatsApp} data-testid="button-whatsapp">
           <SiWhatsapp className="w-4 h-4 mr-1" />
           WhatsApp
         </Button>
-        <Button size="sm" variant="outline" onClick={() => navigate(`/quotes/${id}/pdf`)} data-testid="button-download-pdf">
-          <Download className="w-4 h-4 mr-1" />
-          PDF
-        </Button>
-        {quote.type === "proforma" && (
+        {canExportDeal && (
+          <Button size="sm" variant="outline" onClick={() => navigate(`/quotes/${id}/pdf`)} data-testid="button-download-pdf">
+            <Download className="w-4 h-4 mr-1" />
+            PDF
+          </Button>
+        )}
+        {quote.type === "proforma" && canEditDeal && (
           <Button
             size="sm"
             variant="outline"
@@ -692,18 +703,20 @@ export default function QuoteDetail() {
             {convertMutation.isPending ? "Converting..." : "Convert to Invoice"}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="destructive"
-          onClick={() => {
-            if (confirm("Delete this document?")) deleteMutation.mutate();
-          }}
-          disabled={deleteMutation.isPending}
-          data-testid="button-delete-quote"
-        >
-          <Trash2 className="w-4 h-4 mr-1" />
-          Delete
-        </Button>
+        {canDeleteDeal && (
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => {
+              if (confirm("Delete this document?")) deleteMutation.mutate();
+            }}
+            disabled={deleteMutation.isPending}
+            data-testid="button-delete-quote"
+          >
+            <Trash2 className="w-4 h-4 mr-1" />
+            Delete
+          </Button>
+        )}
       </div>
 
       <Card>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useCan } from "@/hooks/use-can";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +65,9 @@ function timeAgo(dateStr: string) {
 export default function AdminPage() {
   const { toast } = useToast();
   const { data: me } = useQuery<CurrentUser>({ queryKey: ["/api/auth/me"] });
+  // Admin panel is gated through the same permission policy the backend uses;
+  // role.key === "super_admin" is what the matrix grants admin access to.
+  const { role: policyRole, isLoading: policyLoading } = useCan();
 
   const { data: teamUsers, isLoading: loadingUsers } = useQuery<TeamUser[]>({
     queryKey: ["/api/admin/users"],
@@ -122,9 +126,12 @@ export default function AdminPage() {
     setTimeout(() => setLinkCopied(false), 2000);
   };
 
-  if (me?.role !== "super_admin") {
+  if (policyLoading) {
+    return <div className="p-8 text-center text-muted-foreground text-sm">Loading…</div>;
+  }
+  if (policyRole?.key !== "super_admin") {
     return (
-      <div className="p-8 text-center">
+      <div className="p-8 text-center" data-testid="admin-restricted">
         <Shield className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
         <p className="text-lg font-semibold">Access Restricted</p>
         <p className="text-muted-foreground text-sm mt-1">Only super admins can access the admin panel.</p>
