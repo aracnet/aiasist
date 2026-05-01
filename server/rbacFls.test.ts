@@ -656,3 +656,148 @@ test("sales_rep cannot read product cost fields via /api/products(GET, list, ite
     assert.equal(sFound.landingCost, null, "rep cannot see landingCost on /api/products/search");
   }
 });
+
+test("finance CAN PATCH an invoice (invoices.edit) but is denied on a proforma (no deals.edit)", async () => {
+  const financeId = secondaryUserIds["finance"];
+  const rand = () => Math.random().toString(36).slice(2, 10);
+
+  // Seed one invoice + one proforma in finance's company.
+  const invPub = rand();
+  const invoice = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: invPub,
+    docNumber: `IF${invPub}`.slice(0, 16),
+    type: "invoice",
+    clientName: "Finance Edit Test",
+    items: [],
+    subtotal: "200",
+    total: "200",
+    currency: "TRY",
+    createdBy: financeId,
+  });
+  const proPub = rand();
+  const proforma = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: proPub,
+    docNumber: `PF${proPub}`.slice(0, 16),
+    type: "proforma",
+    clientName: "Finance Proforma Test",
+    items: [],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: financeId,
+  });
+
+  // Finance has invoices.edit (global) → PATCH invoice should succeed.
+  const okRes = await fetch(`${app.baseUrl}/api/quotes/${invoice.id}`, {
+    method: "PATCH",
+    headers: { "x-test-user-id": String(financeId), "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "approved" }),
+  });
+  assert.equal(okRes.status, 200, "finance can edit invoice rows");
+
+  // Finance lacks deals.edit → PATCH proforma must be denied even though they own it.
+  const denyRes = await fetch(`${app.baseUrl}/api/quotes/${proforma.id}`, {
+    method: "PATCH",
+    headers: { "x-test-user-id": String(financeId), "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "approved" }),
+  });
+  assert.equal(denyRes.status, 403, "finance cannot edit proforma rows (deals.edit missing)");
+
+  // Cleanup
+  await storage.deleteQuote(invoice.id, app.companyId).catch(() => {});
+  await storage.deleteQuote(proforma.id, app.companyId).catch(() => {});
+});
+
+test("/api/dashboard/stats scopes recentQuotes for sales_rep and masks cost fields", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+
+  // Create a peer rep in the same company whose quote the first rep must NOT see.
+  const peer = await storage.createUser({
+    email: `dash-peer-${app.companyId}-${Date.now()}@test.test`,
+    password: "x",
+    name: "Dashboard Peer",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+  invalidatePolicyCache();
+
+  const rand = () => Math.random().toString(36).slice(2, 10);
+  const ownPub = rand();
+  const peerPub = rand();
+  const ownQuote = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: ownPub,
+    docNumber: `DO${ownPub}`.slice(0, 16),
+    type: "proforma",
+    clientName: "Rep Own Dashboard Quote",
+    items: [{ description: "x", quantity: 1, unitPrice: 100, unitCost: 40, taxRate: 0, total: 100 }],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: repId,
+  });
+  const peerQuote = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: peerPub,
+    docNumber: `DP${peerPub}`.slice(0, 16),
+    type: "proforma",
+    clientName: "Peer Dashboard Quote",
+    items: [],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: peer.id,
+  });
+
+  // Approve the peer quote so it would otherwise inflate the rep's
+  // approved/approvedValue counters if the aggregate weren't scoped.
+  await storage.updateQuote(peerQuote.id, app.companyId, { status: "approved" });
+
+  const res = await fetch(`${app.baseUrl}/api/dashboard/stats`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(res.status, 200);
+  const data = (await res.json()) as {
+    recentQuotes: Array<any>;
+    approvedCount: number;
+    approvedValue: number;
+  };
+
+  const seenIds = new Set(data.recentQuotes.map((q) => q.id));
+  assert.ok(!seenIds.has(peerQuote.id), "rep must not see peer's quote in dashboard recentQuotes");
+
+  // The rep owns 0 approved quotes → aggregate approvedCount must NOT
+  // include the peer's approved row (which lives in the same tenant).
+  const ownApproved = (await storage.getAllQuotes(app.companyId)).filter(
+    (q) => q.createdBy === repId && q.status === "approved",
+  );
+  assert.equal(
+    data.approvedCount,
+    ownApproved.length,
+    "dashboard approvedCount must reflect only rows visible to the rep",
+  );
+  const ownApprovedValue = ownApproved.reduce((s, q) => s + Number(q.total || 0), 0);
+  assert.equal(
+    Number(data.approvedValue),
+    ownApprovedValue,
+    "dashboard approvedValue must not leak peer reps' approved totals",
+  );
+
+  const myRow = data.recentQuotes.find((q) => q.id === ownQuote.id);
+  if (myRow) {
+    // FLS: rep has no unit_cost grant → cost-bearing fields stripped to null on the row.
+    assert.equal(myRow.grossMargin ?? null, null, "grossMargin masked for rep on dashboard");
+    assert.equal(myRow.profit ?? null, null, "profit masked for rep on dashboard");
+    if (Array.isArray(myRow.items) && myRow.items.length) {
+      for (const it of myRow.items) {
+        assert.equal(it.unitCost ?? null, null, "items[].unitCost masked for rep on dashboard");
+      }
+    }
+  }
+
+  await storage.deleteQuote(ownQuote.id, app.companyId).catch(() => {});
+  await storage.deleteQuote(peerQuote.id, app.companyId).catch(() => {});
+});

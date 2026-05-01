@@ -20,7 +20,86 @@ import {
   invalidatePolicyCache,
   isRecordInScope,
   stripFlsForWrite,
+  getScope,
+  resolveAccessibleUserIds,
+  type ModuleKey,
+  type ActionKey,
 } from "./lib/permissions";
+
+/**
+ * The /api/quotes endpoint group serves both proforma (deals) and invoice
+ * documents distinguished only by the row's `type` column. Permissions are
+ * split across two RBAC modules ("deals", "invoices") and roles can have
+ * different grants on each (e.g. Finance is read-only on deals but full
+ * mutation on invoices). This middleware factory branches on the actual
+ * document type — taken from `req.body.type` for create requests, or from
+ * the persisted row for `:id` mutations — so the right module's grant is
+ * checked per request.
+ */
+function moduleForType(t: string | null | undefined): ModuleKey {
+  return t === "invoice" ? "invoices" : "deals";
+}
+
+function requireDealOrInvoice(action: ActionKey) {
+  return async (req: any, res: any, next: any) => {
+    const user = req.currentUser;
+    if (!user) return res.status(401).json({ error: "Not authenticated" });
+
+    let docType: string | undefined = req.body?.type;
+    if (!docType && req.params?.id) {
+      const id = parseInt(req.params.id, 10);
+      const cid: number = user.companyId ?? 1;
+      if (!Number.isNaN(id)) {
+        const existing = await storage.getQuote(id, cid);
+        if (existing) docType = existing.type;
+      }
+    }
+    const module = moduleForType(docType);
+
+    const scope = await getScope(user, module, action);
+    if (!scope) {
+      return res.status(403).json({ error: "Insufficient permissions", module, action });
+    }
+    const accessibleUserIds = await resolveAccessibleUserIds(user, module, action);
+    req.scope = { module, action, scope, accessibleUserIds };
+    (req as any).docType = module;
+    next();
+  };
+}
+
+/**
+ * Resolve per-type view scopes for a user so list/aggregate endpoints that
+ * return a mixed bag of deal+invoice rows can filter each row against the
+ * correct module's grant. Returns "deny" when the caller has no view grant
+ * on that module (those rows must be filtered out entirely).
+ */
+async function viewAccessByType(user: any): Promise<{
+  deals: number[] | null | "deny";
+  invoices: number[] | null | "deny";
+}> {
+  const [dealsScope, invScope] = await Promise.all([
+    getScope(user, "deals", "view"),
+    getScope(user, "invoices", "view"),
+  ]);
+  const deals = dealsScope
+    ? await resolveAccessibleUserIds(user, "deals", "view")
+    : "deny";
+  const invoices = invScope
+    ? await resolveAccessibleUserIds(user, "invoices", "view")
+    : "deny";
+  return { deals, invoices };
+}
+
+function quoteRowAllowed(
+  q: { type: string | null | undefined; createdBy: number | null | undefined },
+  access: { deals: number[] | null | "deny"; invoices: number[] | null | "deny" },
+): boolean {
+  const a = q.type === "invoice" ? access.invoices : access.deals;
+  if (a === "deny") return false;
+  if (a === null) return true;
+  if (!a.length) return false;
+  return q.createdBy != null && a.includes(q.createdBy);
+}
 
 const quoteItemSchema = z.object({
   description: z.string().min(1),
@@ -1034,25 +1113,38 @@ export async function registerRoutes(
 
   // ── Quotes ────────────────────────────────────────────────────────────────
 
-  app.get("/api/quotes", requirePermission("deals", "view"), async (req, res) => {
+  app.get("/api/quotes", async (req, res) => {
     try {
       const user = (req as any).currentUser;
-      const cid: number = user?.companyId ?? 1;
+      if (!user) return res.status(401).json({ error: "Not authenticated" });
+      const cid: number = user.companyId ?? 1;
       const sortBy = req.query.sortBy as string | undefined;
       const order = req.query.order as string | undefined;
       const customerIdFilter = req.query.customerId ? Number(req.query.customerId) : undefined;
-      // Scope pushdown — SQL-level filtering by createdBy when scope != global.
-      const accessible = (req as any).scope?.accessibleUserIds as number[] | null;
-      let allQuotes = await storage.getAllQuotes(cid, sortBy, order, accessible);
+
+      // /api/quotes returns BOTH proforma (deals) and invoice rows.
+      // Resolve per-type view scope and reject if the caller has neither.
+      const access = await viewAccessByType(user);
+      if (access.deals === "deny" && access.invoices === "deny") {
+        return res.status(403).json({ error: "Insufficient permissions on deals and invoices" });
+      }
+      // Fetch without SQL-level scope pushdown (mixed-type filter is per-row),
+      // then keep only rows the caller is allowed to see.
+      let allQuotes = await storage.getAllQuotes(cid, sortBy, order);
       if (customerIdFilter) {
         allQuotes = allQuotes.filter((q: any) => q.customerId === customerIdFilter);
       }
+      allQuotes = allQuotes.filter((q: any) => quoteRowAllowed(q, access));
+
       const paymentTotals = await storage.getDocumentPaymentTotals(cid);
       const quotesWithPayments = allQuotes.map((q: any) => ({
         ...q,
         amountPaid: paymentTotals.get(q.id) ?? 0,
       }));
-      await applyFls(user, "deals", quotesWithPayments);
+      // Apply FLS per-row using each row's own module (deals vs invoices).
+      for (const q of quotesWithPayments) {
+        await applyFls(user, moduleForType(q.type), q);
+      }
       res.json(quotesWithPayments);
     } catch (error) {
       console.error("Error fetching quotes:", error);
@@ -1060,7 +1152,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes", requirePermission("deals", "create"), async (req, res) => {
+  app.post("/api/quotes", requireDealOrInvoice("create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const parsed = createQuoteBody.safeParse(req.body);
@@ -1073,9 +1165,10 @@ export async function registerRoutes(
       const dup = await checkQuoteCustomerDuplicates(parsed.data, cid, req.body?.force === true);
       if (dup) return res.status(409).json(dup);
 
+      const docModule: ModuleKey = (req as any).docType ?? moduleForType(parsed.data.type);
       // Strip cost/margin/profit from the input if the caller can't see them,
       // so a Sales Rep can't sneak values into the persisted record.
-      await stripFlsForWrite(actor, "deals", parsed.data as any);
+      await stripFlsForWrite(actor, docModule, parsed.data as any);
 
       const quote = await createQuoteFromInput(parsed.data, {
         id: actor.id,
@@ -1083,7 +1176,7 @@ export async function registerRoutes(
         companyId: cid,
       });
 
-      await applyFls(actor, "deals", quote);
+      await applyFls(actor, docModule, quote);
       res.status(201).json(quote);
     } catch (error) {
       console.error("Error creating quote:", error);
@@ -1091,7 +1184,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/quotes/:id", requirePermission("deals", "view"), async (req, res) => {
+  app.get("/api/quotes/:id", requireDealOrInvoice("view"), async (req, res) => {
     try {
       const user = (req as any).currentUser;
       const cid: number = user?.companyId ?? 1;
@@ -1106,6 +1199,7 @@ export async function registerRoutes(
           return res.status(403).json({ error: "Forbidden by scope" });
         }
       }
+      const docModule: ModuleKey = (req as any).docType ?? moduleForType(quote.type);
 
       const views = await storage.getQuoteViews(id);
       let bankAccount = null;
@@ -1124,7 +1218,7 @@ export async function registerRoutes(
       }
 
       const payload = { ...quote, views, bankAccount, customer: customer || null };
-      await applyFls(user, "deals", payload);
+      await applyFls(user, docModule, payload);
       res.json(payload);
     } catch (error) {
       console.error("Error fetching quote:", error);
@@ -1132,15 +1226,18 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/quotes/:id", requirePermission("deals", "edit"), async (req, res) => {
+  app.patch("/api/quotes/:id", requireDealOrInvoice("edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      // Always fetch the existing row up-front so both the scope check and
+      // the FLS module derivation use the persisted document type — never
+      // a default that could mis-classify an invoice as a deal.
+      const existingRow = await storage.getQuote(id, cid);
+      if (!existingRow) return res.status(404).json({ error: "Quote not found" });
       const accessibleEdit = (req as any).scope?.accessibleUserIds as number[] | null;
       if (Array.isArray(accessibleEdit)) {
-        const existing = await storage.getQuote(id, cid);
-        if (!existing) return res.status(404).json({ error: "Quote not found" });
-        if (existing.createdBy == null || !accessibleEdit.includes(existing.createdBy)) {
+        if (existingRow.createdBy == null || !accessibleEdit.includes(existingRow.createdBy)) {
           return res.status(403).json({ error: "Forbidden by scope" });
         }
       }
@@ -1199,8 +1296,12 @@ export async function registerRoutes(
       }
 
       // Strip cost-sensitive fields the caller is not allowed to see/write.
+      // Module is derived from the PERSISTED row (not a fallback) so an
+      // invoice row is always policed against the "invoices" module even
+      // if `req.body.type` is absent and middleware state is missing.
       const actor = (req as any).currentUser;
-      if (actor) await stripFlsForWrite(actor, "deals", updateData);
+      const docModule: ModuleKey = moduleForType(existingRow.type);
+      if (actor) await stripFlsForWrite(actor, docModule, updateData);
 
       const quote = await storage.updateQuote(id, cid, updateData);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
@@ -1225,7 +1326,7 @@ export async function registerRoutes(
         });
       }
 
-      if (actor) await applyFls(actor, "deals", quote);
+      if (actor) await applyFls(actor, moduleForType(quote.type), quote);
       res.json(quote);
     } catch (error) {
       console.error("Error updating quote:", error);
@@ -1233,7 +1334,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/quotes/:id", requirePermission("deals", "delete"), async (req, res) => {
+  app.delete("/api/quotes/:id", requireDealOrInvoice("delete"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1268,6 +1369,12 @@ export async function registerRoutes(
         return res.status(403).json({ error: "Forbidden by scope" });
       }
       if (quote.type === "invoice") return res.status(400).json({ error: "Already an invoice" });
+      // Convert produces a new invoice — also require invoices.create on the actor.
+      const actorUser = (req as any).currentUser;
+      const invCreateScope = await getScope(actorUser, "invoices", "create");
+      if (!invCreateScope) {
+        return res.status(403).json({ error: "Insufficient permissions: invoices.create required" });
+      }
       const invoiceNumber = await generateDocNumber("invoice", cid);
       const updated = await storage.updateQuote(id, cid, { type: "invoice", docNumber: invoiceNumber });
       if (req.session.userId) {
@@ -1288,7 +1395,7 @@ export async function registerRoutes(
         });
       }
       const actor = (req as any).currentUser;
-      if (actor && updated) await applyFls(actor, "deals", updated);
+      if (actor && updated) await applyFls(actor, "invoices", updated);
       res.json(updated);
     } catch (error) {
       console.error("Error converting to invoice:", error);
@@ -1296,7 +1403,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes/:id/duplicate", requirePermission("deals", "create"), async (req, res) => {
+  app.post("/api/quotes/:id/duplicate", requireDealOrInvoice("create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1311,7 +1418,7 @@ export async function registerRoutes(
       const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
       const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber, actor?.id ?? null);
       const reqUser = (req as any).currentUser;
-      if (reqUser && duplicate) await applyFls(reqUser, "deals", duplicate);
+      if (reqUser && duplicate) await applyFls(reqUser, moduleForType(duplicate.type), duplicate);
       res.status(201).json(duplicate);
     } catch (error) {
       console.error("Error duplicating quote:", error);
@@ -1319,7 +1426,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/quotes/:id/comments", requirePermission("deals", "view"), async (req, res) => {
+  app.get("/api/quotes/:id/comments", requireDealOrInvoice("view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
@@ -1337,7 +1444,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/quotes/:id/comments", requirePermission("deals", "edit"), async (req, res) => {
+  app.post("/api/quotes/:id/comments", requireDealOrInvoice("edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);
@@ -1358,7 +1465,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/quotes/:id/comments/:commentId", requirePermission("deals", "edit"), async (req, res) => {
+  app.delete("/api/quotes/:id/comments/:commentId", requireDealOrInvoice("edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);
@@ -2748,7 +2855,7 @@ export async function registerRoutes(
 
   // ── Send Quote by Email ───────────────────────────────────────────────────
 
-  app.post("/api/quotes/:id/send-email", requirePermission("deals", "edit"), async (req, res) => {
+  app.post("/api/quotes/:id/send-email", requireDealOrInvoice("edit"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const quoteId = parseInt(req.params.id);
@@ -2847,17 +2954,56 @@ export async function registerRoutes(
 
   app.get("/api/dashboard/stats", async (req, res) => {
     try {
-      const cid: number = (req as any).currentUser?.companyId ?? 1;
-      const [stats, allQuotes, lowStockProducts, pipelineStages, pipelineDeals, estimates] = await Promise.all([
-        storage.getDashboardStats(cid),
+      const user = (req as any).currentUser;
+      if (!user) return res.status(401).json({ error: "Not authenticated" });
+      const cid: number = user.companyId ?? 1;
+      const [allQuotes, lowStockProducts, pipelineStages, pipelineDeals, estimates] = await Promise.all([
         storage.getAllQuotes(cid),
         storage.getLowStockProducts(cid),
         storage.getAllPipelineStages(cid),
         storage.getAllPipelineDeals(cid),
         storage.getAllEstimates(cid),
       ]);
-      const recentQuotes = allQuotes.slice(0, 8);
-      const recentApproved = allQuotes.filter(q => q.status === "approved").slice(0, 5);
+      // Apply per-type RBAC scope to docs so a Sales Rep doesn't see other
+      // reps' rows on the dashboard (counts AND recent lists), and per-row
+      // FLS so cost columns are masked for roles without unit_cost grant.
+      const access = await viewAccessByType(user);
+      const visibleQuotes = allQuotes.filter((q: any) => quoteRowAllowed(q, access));
+      for (const q of visibleQuotes) {
+        await applyFls(user, moduleForType(q.type), q);
+      }
+
+      // Recompute aggregate stats from the post-scope set so totals/counts
+      // reflect ONLY rows the caller is allowed to see (fixes leakage of
+      // peer reps' approved/pending volumes when scope is owner/team).
+      const byStatus = (s: string) => visibleQuotes.filter((q: any) => q.status === s);
+      const sumVal = (arr: any[]) => arr.reduce((s: number, q: any) => s + Number(q.total || 0), 0);
+      const draft = byStatus("draft");
+      const sent = byStatus("sent");
+      const viewed = byStatus("viewed");
+      const approved = byStatus("approved");
+      const rejected = byStatus("rejected");
+      const total = visibleQuotes.length;
+      const pending = draft.length + sent.length + viewed.length;
+      const decided = approved.length + rejected.length;
+      const approvalRate = decided > 0 ? Math.round((approved.length / decided) * 100) : 0;
+      const stats = {
+        total,
+        pending,
+        approved: approved.length,
+        rejected: rejected.length,
+        approvalRate,
+        draftCount: draft.length,
+        sentCount: sent.length,
+        viewedCount: viewed.length,
+        approvedCount: approved.length,
+        rejectedCount: rejected.length,
+        approvedValue: sumVal(approved),
+        pendingValue: sumVal([...draft, ...sent, ...viewed]),
+      };
+
+      const recentQuotes = visibleQuotes.slice(0, 8);
+      const recentApproved = approved.slice(0, 5);
       const now = new Date();
       const in7days = new Date(now.getTime() + 7 * 86400000);
       const expiringEstimates = estimates.filter(e =>
