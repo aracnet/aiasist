@@ -383,11 +383,32 @@ test("sales_rep cannot read or write cost fields via POST/PATCH/duplicate respon
   const repId = secondaryUserIds["sales_representative"];
   const headers = { "x-test-user-id": String(repId), "Content-Type": "application/json" };
 
+  // Pre-clean: the quotes table has a *global* unique on doc_number, but the
+  // generator's per-company sequence resets to 1 for each fresh test company,
+  // so leftover rows from previous test runs of today would collide on
+  // duplicate. Drop today's auto-generated doc numbers from any company that
+  // is NOT this test's company so the test is hermetic.
+  {
+    const { db } = await import("./db");
+    const { sql } = await import("drizzle-orm");
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    await db.execute(sql`
+      DELETE FROM quotes
+       WHERE company_id <> ${app.companyId}
+         AND (doc_number LIKE ${`PI${today}%`} OR doc_number LIKE ${`I${today}%`})
+    `);
+  }
+
   // Rep tries to set unitCost / grossMargin / profit / landingCost via POST.
   // Server should accept the create but the persisted record + response must
   // never contain those values (write-side strip + response-side mask).
+  // Explicit randomized docNumber sidesteps the global quotes_doc_number_key
+  // unique constraint, which would otherwise collide across repeated test
+  // runs (per-company sequence resets to 1 but the unique key is global).
+  const uniqDoc = `T${Date.now().toString(36)}${Math.floor(Math.random() * 36 ** 4).toString(36)}`.slice(0, 16);
   const createBody = {
     type: "proforma",
+    docNumber: uniqDoc,
     clientName: "FLS Write Test Client",
     items: [
       { description: "Widget", quantity: 1, unitPrice: 100, taxRate: 0, unitCost: 99, grossMargin: 0.5 },
@@ -547,4 +568,33 @@ test("estimates scope: rep sees only their own estimate, manager sees subordinat
   const mgrIds = new Set(((await mgrList.json()) as Array<{ id: number }>).map((e) => e.id));
   assert.ok(mgrIds.has(subEst.id), "manager sees subordinate estimate");
   assert.ok(!mgrIds.has(peerEst.id), "manager does NOT see peer estimate (not on team)");
+});
+
+test("ensurePermissionCatalog is idempotent — running twice produces no duplicate rows", async () => {
+  const { ensurePermissionCatalog, invalidatePermissionCatalogCache } = await import("./lib/permissions/seed");
+  const { db } = await import("./db");
+  const { sql } = await import("drizzle-orm");
+
+  // Force a fresh run, then run a second time and assert the row count is stable.
+  invalidatePermissionCatalogCache();
+  await ensurePermissionCatalog();
+  const before = await db.execute(sql`SELECT COUNT(*)::int AS n FROM permissions`);
+  const beforeCount = ((before as any).rows ?? before)[0].n as number;
+
+  invalidatePermissionCatalogCache();
+  await ensurePermissionCatalog();
+  const after = await db.execute(sql`SELECT COUNT(*)::int AS n FROM permissions`);
+  const afterCount = ((after as any).rows ?? after)[0].n as number;
+
+  assert.equal(afterCount, beforeCount, "permissions catalog row count must be stable across repeated boots");
+
+  // And the catalog must contain no semantic duplicates.
+  const dupes = await db.execute(sql`
+    SELECT module, action, COALESCE(field, '') AS f, COUNT(*)::int AS n
+      FROM permissions
+     GROUP BY module, action, COALESCE(field, '')
+    HAVING COUNT(*) > 1
+  `);
+  const dupRows = (dupes as any).rows ?? dupes;
+  assert.equal(dupRows.length, 0, `expected zero duplicate (module,action,field) rows, got ${JSON.stringify(dupRows)}`);
 });

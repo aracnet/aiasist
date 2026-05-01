@@ -517,7 +517,20 @@ export const permissions = pgTable("permissions", {
   module: varchar("module", { length: 40 }).notNull(),
   action: varchar("action", { length: 30 }).notNull(),
   field: varchar("field", { length: 60 }),
-}, (t) => [uniqueIndex("permissions_module_action_field_unique").on(t.module, t.action, t.field)]);
+}, (t) => [
+  // NULL-safe uniqueness: Postgres treats NULL as distinct under a plain
+  // UNIQUE constraint, so a column-level uniqueIndex on (module, action,
+  // field) lets non-field rows (field IS NULL) get inserted repeatedly.
+  // Split into two partial unique indexes so the catalog stays canonical:
+  //   - one row per (module, action) where field IS NULL  (action-level grants)
+  //   - one row per (module, action, field) otherwise     (field-level grants)
+  uniqueIndex("permissions_mod_act_unique_when_field_null")
+    .on(t.module, t.action)
+    .where(sql`field IS NULL`),
+  uniqueIndex("permissions_mod_act_field_unique_when_field_set")
+    .on(t.module, t.action, t.field)
+    .where(sql`field IS NOT NULL`),
+]);
 
 export const rolePermissions = pgTable("role_permissions", {
   id: serial("id").primaryKey(),

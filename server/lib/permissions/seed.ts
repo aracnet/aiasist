@@ -15,16 +15,86 @@ function permKey(module: string, action: string, field: string | null): string {
   return `${module}::${action}::${field ?? ""}`;
 }
 
+/**
+ * Self-heal the permissions catalog uniqueness invariant. The original
+ * table-level UNIQUE (module, action, field) is NULL-unsafe in Postgres,
+ * so action-level rows (field IS NULL) could be inserted repeatedly via
+ * onConflictDoNothing(). Drop that constraint if present, dedupe any
+ * duplicates that already accumulated (remapping role_permissions to the
+ * surviving canonical row), then create two partial unique indexes that
+ * cover both NULL and non-NULL field cases. Idempotent.
+ */
+async function ensurePermissionsUniqueIndexes(): Promise<void> {
+  await db.execute(sql`
+    ALTER TABLE permissions
+      DROP CONSTRAINT IF EXISTS permissions_module_action_field_unique
+  `);
+  // Older DBs may also have a plain (non-partial) unique index left over
+  // from the first Drizzle push under the broken schema definition.
+  await db.execute(sql`DROP INDEX IF EXISTS permissions_module_action_field_unique`);
+
+  // Remap any role_permissions rows that point at duplicate permissions
+  // onto the canonical (lowest-id) row, then delete the duplicates.
+  await db.execute(sql`
+    WITH dupes AS (
+      SELECT id,
+             MIN(id) OVER (PARTITION BY module, action, COALESCE(field, '')) AS canonical_id
+        FROM permissions
+    )
+    UPDATE role_permissions rp
+       SET permission_id = d.canonical_id
+      FROM dupes d
+     WHERE rp.permission_id = d.id
+       AND d.id <> d.canonical_id
+  `);
+  await db.execute(sql`
+    DELETE FROM permissions p
+     USING (
+       SELECT id,
+              MIN(id) OVER (PARTITION BY module, action, COALESCE(field, '')) AS canonical_id
+         FROM permissions
+     ) d
+     WHERE p.id = d.id
+       AND d.id <> d.canonical_id
+  `);
+
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS permissions_mod_act_unique_when_field_null
+      ON permissions (module, action)
+      WHERE field IS NULL
+  `);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS permissions_mod_act_field_unique_when_field_set
+      ON permissions (module, action, field)
+      WHERE field IS NOT NULL
+  `);
+}
+
 export async function ensurePermissionCatalog(): Promise<Map<string, number>> {
   if (!permissionCatalogReady) {
     permissionCatalogReady = (async () => {
+      // First, make sure the partial unique indexes exist so the inserts
+      // below cannot create duplicates. This call is idempotent.
+      await ensurePermissionsUniqueIndexes();
+
       const all = listAllPermissions();
-      // Insert missing rows. Use NULL-safe lookup via COALESCE on read-back.
+      // Insert missing rows, scoped to the matching partial unique index
+      // so action-level (field IS NULL) and field-level rows each get
+      // proper conflict handling.
       for (const p of all) {
-        await db
-          .insert(permissions)
-          .values({ module: p.module, action: p.action, field: p.field })
-          .onConflictDoNothing();
+        if (p.field == null) {
+          await db.execute(sql`
+            INSERT INTO permissions (module, action, field)
+            VALUES (${p.module}, ${p.action}, NULL)
+            ON CONFLICT (module, action) WHERE field IS NULL DO NOTHING
+          `);
+        } else {
+          await db.execute(sql`
+            INSERT INTO permissions (module, action, field)
+            VALUES (${p.module}, ${p.action}, ${p.field})
+            ON CONFLICT (module, action, field) WHERE field IS NOT NULL DO NOTHING
+          `);
+        }
       }
       const rows = await db.select().from(permissions);
       const map = new Map<string, number>();

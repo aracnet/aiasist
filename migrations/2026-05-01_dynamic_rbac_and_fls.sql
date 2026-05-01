@@ -26,8 +26,7 @@ CREATE TABLE IF NOT EXISTS permissions (
   id      SERIAL PRIMARY KEY,
   module  VARCHAR(50) NOT NULL,
   action  VARCHAR(50) NOT NULL,
-  field   VARCHAR(100),
-  CONSTRAINT permissions_module_action_field_unique UNIQUE (module, action, field)
+  field   VARCHAR(100)
 );
 
 -- ── role_permissions: role × permission with scope ───────────────────────
@@ -39,6 +38,45 @@ CREATE TABLE IF NOT EXISTS role_permissions (
                 CHECK (scope IN ('global', 'team', 'owner')),
   CONSTRAINT role_permissions_role_perm_unique UNIQUE (role_id, permission_id)
 );
+
+-- ── permissions catalog uniqueness fix (NULL-safe) ───────────────────────
+-- The original table-level UNIQUE (module, action, field) was NULL-unsafe
+-- (Postgres treats NULL as distinct, so action-level rows where
+-- field IS NULL could be inserted repeatedly). Drop it if present, dedupe
+-- any duplicates that already accumulated, and replace with two partial
+-- unique indexes that cover both cases (field NULL vs. field set).
+ALTER TABLE permissions
+  DROP CONSTRAINT IF EXISTS permissions_module_action_field_unique;
+
+-- Remap role_permissions to surviving canonical rows, then drop the
+-- non-canonical duplicates so the new partial indexes can be built.
+WITH dupes AS (
+  SELECT id,
+         MIN(id) OVER (PARTITION BY module, action, COALESCE(field, '')) AS canonical_id
+    FROM permissions
+)
+UPDATE role_permissions rp
+   SET permission_id = d.canonical_id
+  FROM dupes d
+ WHERE rp.permission_id = d.id
+   AND d.id <> d.canonical_id;
+
+DELETE FROM permissions p
+ USING (
+   SELECT id,
+          MIN(id) OVER (PARTITION BY module, action, COALESCE(field, '')) AS canonical_id
+     FROM permissions
+ ) d
+ WHERE p.id = d.id
+   AND d.id <> d.canonical_id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS permissions_mod_act_unique_when_field_null
+  ON permissions (module, action)
+  WHERE field IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS permissions_mod_act_field_unique_when_field_set
+  ON permissions (module, action, field)
+  WHERE field IS NOT NULL;
 
 -- ── Legacy role string migration (idempotent) ────────────────────────────
 -- Mirrors LEGACY_ROLE_MAP in server/lib/permissions/matrix.ts.
