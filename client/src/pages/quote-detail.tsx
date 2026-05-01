@@ -84,10 +84,9 @@ export default function QuoteDetail() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const { canViewField, can } = useCan();
-  const canSeeProfit = canViewField("deals", "profit");
-  const canEditDeal = can("deals", "edit");
-  const canDeleteDeal = can("deals", "delete");
-  const canExportDeal = can("deals", "export");
+  // Permission gating below is recomputed once `data?.type` resolves so an
+  // invoice row is policed against the "invoices" module (e.g. Finance has
+  // invoices.edit but no deals.edit). Default to "deals" pre-load.
   const id = params?.id;
   const [newComment, setNewComment] = useState("");
   const [commentSearch, setCommentSearch] = useState("");
@@ -442,6 +441,15 @@ export default function QuoteDetail() {
   }
 
   const quote = data;
+  // Resolve the correct RBAC module from the document type. Quotes share a
+  // table for proforma + invoice but the backend enforces different module
+  // grants — UI gating must follow the same branch or roles like Finance
+  // (invoices.* but no deals.edit) get incorrect buttons hidden.
+  const quoteModule: "deals" | "invoices" = quote.type === "invoice" ? "invoices" : "deals";
+  const canEditDeal = can(quoteModule, "edit");
+  const canDeleteDeal = can(quoteModule, "delete");
+  const canExportDeal = can(quoteModule, "export");
+  const canSeeProfit = canViewField(quoteModule, "profit");
   const publicUrl = `${window.location.origin}/quote/${quote.publicId}`;
 
   const getItemNet = (item: any) => {

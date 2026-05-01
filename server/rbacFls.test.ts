@@ -801,3 +801,37 @@ test("/api/dashboard/stats scopes recentQuotes for sales_rep and masks cost fiel
   await storage.deleteQuote(ownQuote.id, app.companyId).catch(() => {});
   await storage.deleteQuote(peerQuote.id, app.companyId).catch(() => {});
 });
+
+test("AI apply endpoints honor RBAC — sales_rep cannot create products via /api/ai/apply-product-create", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const headers = { "x-test-user-id": String(repId), "Content-Type": "application/json" };
+
+  // sales_representative has products.view but NOT products.create.
+  const prodCreate = await fetch(`${app.baseUrl}/api/ai/apply-product-create`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      confirmed: true,
+      name: "AI Bypass Probe",
+      listPrice: "100",
+      stockQuantity: 1,
+    }),
+  });
+  assert.equal(prodCreate.status, 403, "sales_rep blocked from AI product create");
+
+  // Finance can't create proforma deals via AI either (no deals.create).
+  const financeId = secondaryUserIds["finance"];
+  const financeHeaders = { "x-test-user-id": String(financeId), "Content-Type": "application/json" };
+  const dealCreate = await fetch(`${app.baseUrl}/api/ai/apply-quote-create`, {
+    method: "POST",
+    headers: financeHeaders,
+    body: JSON.stringify({
+      confirmed: true,
+      type: "proforma",
+      clientName: "Finance Bypass Probe",
+      items: [],
+      currency: "TRY",
+    }),
+  });
+  assert.equal(dealCreate.status, 403, "finance blocked from AI proforma create (deals.create missing)");
+});

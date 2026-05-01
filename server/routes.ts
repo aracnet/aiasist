@@ -1820,7 +1820,7 @@ export async function registerRoutes(
 
   // ── AI confirm-and-save endpoints (require explicit confirmation client-side) ──
 
-  app.post("/api/ai/apply-customer-create", requireAuth, async (req: any, res) => {
+  app.post("/api/ai/apply-customer-create", requireAuth, requirePermission("customers", "create"), async (req: any, res) => {
     try {
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
@@ -1855,7 +1855,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/apply-product-create", requireAuth, async (req: any, res) => {
+  app.post("/api/ai/apply-product-create", requireAuth, requirePermission("products", "create"), async (req: any, res) => {
     try {
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
@@ -1877,9 +1877,16 @@ export async function registerRoutes(
         stockUnit: data.stockUnit || "Adet",
         taxType: data.taxType || "KDV %18",
         companyId: cid,
+        // Cost-bearing fields the caller may have tried to inject through AI
+        // input — these get stripped below if the caller lacks unit_cost/landing_cost grants.
+        ...(data.costPrice !== undefined ? { costPrice: data.costPrice } : {}),
+        ...(data.landingCost !== undefined ? { landingCost: data.landingCost } : {}),
       } as any;
+      // Honor field-level write grants on the products module.
+      await stripFlsForWrite(currentUser, "products", payload);
       const product = await storage.createProduct(payload);
       await storage.createAuditLog(currentUser.id, currentUser.name, "created", "product", product.id, product.name);
+      await applyFls(currentUser, "products", product);
       res.status(201).json(product);
     } catch (error: any) {
       console.error("Error creating product via AI:", error);
@@ -1887,7 +1894,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/apply-quote-create", requireAuth, async (req: any, res) => {
+  app.post("/api/ai/apply-quote-create", requireAuth, requireDealOrInvoice("create"), async (req: any, res) => {
     try {
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
@@ -1902,11 +1909,16 @@ export async function registerRoutes(
       }
       const dup = await checkQuoteCustomerDuplicates(parsed.data, cid, rest?.force === true);
       if (dup) return res.status(409).json(dup);
+      const docModule: ModuleKey = (req as any).docType ?? moduleForType(parsed.data.type);
+      // Strip FLS-restricted fields before persistence so an AI input can't
+      // inject cost/margin/profit values for callers without those grants.
+      await stripFlsForWrite(currentUser, docModule, parsed.data as any);
       const quote = await createQuoteFromInput(
         parsed.data,
         { id: currentUser.id, name: currentUser.name ?? null, companyId: cid },
         { auditLabelSuffix: "(via AI)" }
       );
+      await applyFls(currentUser, docModule, quote);
       res.status(201).json(quote);
     } catch (error: any) {
       console.error("Error creating quote via AI:", error);
@@ -1914,7 +1926,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/apply-contact-create", requireAuth, async (req: any, res) => {
+  app.post("/api/ai/apply-contact-create", requireAuth, requirePermission("customers", "edit"), async (req: any, res) => {
     try {
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
@@ -1995,7 +2007,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/apply-customer-update", requireAuth, async (req: any, res) => {
+  app.post("/api/ai/apply-customer-update", requireAuth, requirePermission("customers", "edit"), async (req: any, res) => {
     try {
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
@@ -2103,7 +2115,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/apply-customer-update/by-id", requireAuth, async (req: any, res) => {
+  app.post("/api/ai/apply-customer-update/by-id", requireAuth, requirePermission("customers", "edit"), async (req: any, res) => {
     try {
       const currentUser = req.currentUser;
       const cid = currentUser?.companyId;
