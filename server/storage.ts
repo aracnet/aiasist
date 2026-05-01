@@ -48,8 +48,8 @@ export interface IStorage {
   // Customers
   createCustomer(data: InsertCustomer): Promise<Customer>;
   getCustomer(id: number, companyId: number): Promise<Customer | undefined>;
-  getAllCustomers(companyId: number): Promise<Customer[]>;
-  searchCustomers(query: string, companyId: number): Promise<Customer[]>;
+  getAllCustomers(companyId: number, accessibleUserIds?: number[] | null): Promise<Customer[]>;
+  searchCustomers(query: string, companyId: number, accessibleUserIds?: number[] | null): Promise<Customer[]>;
   updateCustomer(id: number, companyId: number, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
   deleteCustomer(id: number, companyId: number): Promise<void>;
 
@@ -84,16 +84,16 @@ export interface IStorage {
   // Products
   createProduct(data: InsertProduct): Promise<Product>;
   getProduct(id: number, companyId: number): Promise<Product | undefined>;
-  getAllProducts(companyId: number): Promise<Product[]>;
-  searchProducts(query: string, companyId: number): Promise<Product[]>;
+  getAllProducts(companyId: number, accessibleUserIds?: number[] | null): Promise<Product[]>;
+  searchProducts(query: string, companyId: number, accessibleUserIds?: number[] | null): Promise<Product[]>;
   updateProduct(id: number, companyId: number, data: Partial<InsertProduct>): Promise<Product | undefined>;
   deleteProduct(id: number, companyId: number): Promise<void>;
-  getLowStockProducts(companyId: number): Promise<Product[]>;
+  getLowStockProducts(companyId: number, accessibleUserIds?: number[] | null): Promise<Product[]>;
 
   // Bank Accounts
   createBankAccount(data: InsertBankAccount): Promise<BankAccount>;
   getBankAccount(id: number, companyId: number): Promise<BankAccount | undefined>;
-  getAllBankAccounts(companyId: number): Promise<BankAccount[]>;
+  getAllBankAccounts(companyId: number, accessibleUserIds?: number[] | null): Promise<BankAccount[]>;
   getDefaultBankAccount(companyId: number): Promise<BankAccount | undefined>;
   updateBankAccount(id: number, companyId: number, data: Partial<InsertBankAccount>): Promise<BankAccount | undefined>;
   deleteBankAccount(id: number, companyId: number): Promise<void>;
@@ -102,8 +102,9 @@ export interface IStorage {
   createNote(data: InsertNote, tagIds?: number[]): Promise<NoteWithTags>;
   updateNote(id: number, companyId: number, data: Partial<InsertNote>, tagIds?: number[]): Promise<NoteWithTags | undefined>;
   deleteNote(id: number, companyId: number): Promise<void>;
-  getNotesByCustomer(customerId: number, companyId: number): Promise<NoteWithTags[]>;
-  getAllNotes(companyId: number, filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]>;
+  getNote(id: number, companyId: number): Promise<Note | undefined>;
+  getNotesByCustomer(customerId: number, companyId: number, accessibleUserIds?: number[] | null): Promise<NoteWithTags[]>;
+  getAllNotes(companyId: number, filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }, accessibleUserIds?: number[] | null): Promise<NoteWithTags[]>;
 
   // Note Tags
   getAllNoteTags(companyId: number): Promise<NoteTag[]>;
@@ -118,15 +119,15 @@ export interface IStorage {
   getCalendarEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
   getReminderEventByNoteId(noteId: number): Promise<CalendarEvent | undefined>;
   deleteReminderEventByNoteId(noteId: number): Promise<void>;
-  getUpcomingCalendarEvents(companyId: number, withinHours?: number): Promise<CalendarEvent[]>;
-  getAllCalendarEvents(companyId: number): Promise<CalendarEvent[]>;
-  getNotesWithUpcomingReminders(companyId: number, withinHours: number): Promise<NoteWithTags[]>;
+  getUpcomingCalendarEvents(companyId: number, withinHours?: number, accessibleUserIds?: number[] | null): Promise<CalendarEvent[]>;
+  getAllCalendarEvents(companyId: number, accessibleUserIds?: number[] | null): Promise<CalendarEvent[]>;
+  getNotesWithUpcomingReminders(companyId: number, withinHours: number, accessibleUserIds?: number[] | null): Promise<NoteWithTags[]>;
 
   getOverdueProformas(companyId: number, olderThanDays: number): Promise<Quote[]>;
 
   // Conversations
   getConversation(id: number, companyId: number): Promise<Conversation | undefined>;
-  getAllConversations(companyId: number): Promise<Conversation[]>;
+  getAllConversations(companyId: number, accessibleUserIds?: number[] | null): Promise<Conversation[]>;
   createConversation(companyId: number, title: string): Promise<Conversation>;
   deleteConversation(id: number, companyId: number): Promise<void>;
   getMessagesByConversation(conversationId: number): Promise<Message[]>;
@@ -310,18 +311,28 @@ export class DatabaseStorage implements IStorage {
     return customer;
   }
 
-  async getAllCustomers(companyId: number): Promise<Customer[]> {
+  async getAllCustomers(companyId: number, accessibleUserIds?: number[] | null): Promise<Customer[]> {
+    // null/undefined = global (no ownership filter), [] = no access, non-empty = restrict to those creators.
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      return db.select().from(customers)
+        .where(and(eq(customers.companyId, companyId), inArray(customers.createdBy, accessibleUserIds)))
+        .orderBy(desc(customers.createdAt));
+    }
     return db.select().from(customers).where(eq(customers.companyId, companyId)).orderBy(desc(customers.createdAt));
   }
 
-  async searchCustomers(query: string, companyId: number): Promise<Customer[]> {
-    if (!query.trim()) return this.getAllCustomers(companyId);
-    return db.select().from(customers).where(
-      and(
-        eq(customers.companyId, companyId),
-        or(ilike(customers.name, `%${query}%`), ilike(customers.contactPerson, `%${query}%`))
-      )
-    ).orderBy(customers.name);
+  async searchCustomers(query: string, companyId: number, accessibleUserIds?: number[] | null): Promise<Customer[]> {
+    if (!query.trim()) return this.getAllCustomers(companyId, accessibleUserIds);
+    const conds = [
+      eq(customers.companyId, companyId),
+      or(ilike(customers.name, `%${query}%`), ilike(customers.contactPerson, `%${query}%`))!,
+    ];
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      conds.push(inArray(customers.createdBy, accessibleUserIds));
+    }
+    return db.select().from(customers).where(and(...conds)).orderBy(customers.name);
   }
 
   async updateCustomer(id: number, companyId: number, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
@@ -535,18 +546,27 @@ export class DatabaseStorage implements IStorage {
     return product;
   }
 
-  async getAllProducts(companyId: number): Promise<Product[]> {
+  async getAllProducts(companyId: number, accessibleUserIds?: number[] | null): Promise<Product[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      return db.select().from(products)
+        .where(and(eq(products.companyId, companyId), inArray(products.createdBy, accessibleUserIds)))
+        .orderBy(desc(products.createdAt));
+    }
     return db.select().from(products).where(eq(products.companyId, companyId)).orderBy(desc(products.createdAt));
   }
 
-  async searchProducts(query: string, companyId: number): Promise<Product[]> {
-    if (!query.trim()) return this.getAllProducts(companyId);
-    return db.select().from(products).where(
-      and(
-        eq(products.companyId, companyId),
-        or(ilike(products.name, `%${query}%`), ilike(products.sku, `%${query}%`))
-      )
-    ).orderBy(products.name);
+  async searchProducts(query: string, companyId: number, accessibleUserIds?: number[] | null): Promise<Product[]> {
+    if (!query.trim()) return this.getAllProducts(companyId, accessibleUserIds);
+    const conds = [
+      eq(products.companyId, companyId),
+      or(ilike(products.name, `%${query}%`), ilike(products.sku, `%${query}%`))!,
+    ];
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      conds.push(inArray(products.createdBy, accessibleUserIds));
+    }
+    return db.select().from(products).where(and(...conds)).orderBy(products.name);
   }
 
   async updateProduct(id: number, companyId: number, data: Partial<InsertProduct>): Promise<Product | undefined> {
@@ -558,8 +578,13 @@ export class DatabaseStorage implements IStorage {
     await db.delete(products).where(and(eq(products.id, id), eq(products.companyId, companyId)));
   }
 
-  async getLowStockProducts(companyId: number): Promise<Product[]> {
-    const allProducts = await db.select().from(products).where(eq(products.companyId, companyId));
+  async getLowStockProducts(companyId: number, accessibleUserIds?: number[] | null): Promise<Product[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null && accessibleUserIds.length === 0) return [];
+    const conds = [eq(products.companyId, companyId)];
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      conds.push(inArray(products.createdBy, accessibleUserIds));
+    }
+    const allProducts = await db.select().from(products).where(and(...conds));
     return allProducts.filter(p => p.minStockQuantity > 0 && p.stockQuantity <= p.minStockQuantity);
   }
 
@@ -577,7 +602,13 @@ export class DatabaseStorage implements IStorage {
     return account;
   }
 
-  async getAllBankAccounts(companyId: number): Promise<BankAccount[]> {
+  async getAllBankAccounts(companyId: number, accessibleUserIds?: number[] | null): Promise<BankAccount[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      return db.select().from(bankAccounts)
+        .where(and(eq(bankAccounts.companyId, companyId), inArray(bankAccounts.createdBy, accessibleUserIds)))
+        .orderBy(desc(bankAccounts.isDefault), bankAccounts.bankName);
+    }
     return db.select().from(bankAccounts).where(eq(bankAccounts.companyId, companyId)).orderBy(desc(bankAccounts.isDefault), bankAccounts.bankName);
   }
 
@@ -640,17 +671,31 @@ export class DatabaseStorage implements IStorage {
     await db.delete(notes).where(and(eq(notes.id, id), eq(notes.companyId, companyId)));
   }
 
-  async getNotesByCustomer(customerId: number, companyId: number): Promise<NoteWithTags[]> {
-    const rows = await db.select().from(notes).where(and(eq(notes.customerId, customerId), eq(notes.companyId, companyId))).orderBy(desc(notes.createdAt));
+  async getNote(id: number, companyId: number): Promise<Note | undefined> {
+    const [note] = await db.select().from(notes).where(and(eq(notes.id, id), eq(notes.companyId, companyId)));
+    return note;
+  }
+
+  async getNotesByCustomer(customerId: number, companyId: number, accessibleUserIds?: number[] | null): Promise<NoteWithTags[]> {
+    const conds = [eq(notes.customerId, customerId), eq(notes.companyId, companyId)];
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      conds.push(inArray(notes.createdBy, accessibleUserIds));
+    }
+    const rows = await db.select().from(notes).where(and(...conds)).orderBy(desc(notes.createdAt));
     const ids = rows.map(n => n.id);
     const tagMap = await this.getTagsForNotes(ids);
     return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
   }
 
-  async getAllNotes(companyId: number, filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }): Promise<NoteWithTags[]> {
+  async getAllNotes(companyId: number, filters?: { startDate?: Date; endDate?: Date; tagIds?: number[] }, accessibleUserIds?: number[] | null): Promise<NoteWithTags[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null && accessibleUserIds.length === 0) return [];
     let conditions: any[] = [eq(notes.companyId, companyId)];
     if (filters?.startDate) conditions.push(gte(notes.createdAt, filters.startDate));
     if (filters?.endDate) conditions.push(lte(notes.createdAt, filters.endDate));
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      conditions.push(inArray(notes.createdBy, accessibleUserIds));
+    }
 
     let rows: Note[];
     if (filters?.tagIds && filters.tagIds.length > 0) {
@@ -722,30 +767,46 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
-  async getNotesWithUpcomingReminders(companyId: number, withinHours: number): Promise<NoteWithTags[]> {
+  async getNotesWithUpcomingReminders(companyId: number, withinHours: number, accessibleUserIds?: number[] | null): Promise<NoteWithTags[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null && accessibleUserIds.length === 0) return [];
     const now = new Date();
     const cutoff = new Date(now.getTime() + withinHours * 60 * 60 * 1000);
-    const rows = await db.select().from(notes)
-      .where(and(
-        eq(notes.companyId, companyId),
-        gte(notes.reminderAt, now),
-        lte(notes.reminderAt, cutoff),
-      ))
-      .orderBy(notes.reminderAt);
+    const conds = [
+      eq(notes.companyId, companyId),
+      gte(notes.reminderAt, now),
+      lte(notes.reminderAt, cutoff),
+    ];
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      conds.push(inArray(notes.createdBy, accessibleUserIds));
+    }
+    const rows = await db.select().from(notes).where(and(...conds)).orderBy(notes.reminderAt);
     if (rows.length === 0) return [];
     const tagMap = await this.getTagsForNotes(rows.map(n => n.id));
     return rows.map(n => ({ ...n, tags: tagMap.get(n.id) ?? [] }));
   }
 
-  async getUpcomingCalendarEvents(companyId: number, withinHours: number = 24): Promise<CalendarEvent[]> {
+  async getUpcomingCalendarEvents(companyId: number, withinHours: number = 24, accessibleUserIds?: number[] | null): Promise<CalendarEvent[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null && accessibleUserIds.length === 0) return [];
     const now = new Date();
     const cutoff = new Date(now.getTime() + withinHours * 60 * 60 * 1000);
-    return db.select().from(calendarEvents)
-      .where(and(eq(calendarEvents.companyId, companyId), gte(calendarEvents.startTime, now), lte(calendarEvents.startTime, cutoff)))
-      .orderBy(calendarEvents.startTime);
+    const conds = [
+      eq(calendarEvents.companyId, companyId),
+      gte(calendarEvents.startTime, now),
+      lte(calendarEvents.startTime, cutoff),
+    ];
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      conds.push(inArray(calendarEvents.createdBy, accessibleUserIds));
+    }
+    return db.select().from(calendarEvents).where(and(...conds)).orderBy(calendarEvents.startTime);
   }
 
-  async getAllCalendarEvents(companyId: number): Promise<CalendarEvent[]> {
+  async getAllCalendarEvents(companyId: number, accessibleUserIds?: number[] | null): Promise<CalendarEvent[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      return db.select().from(calendarEvents)
+        .where(and(eq(calendarEvents.companyId, companyId), inArray(calendarEvents.createdBy, accessibleUserIds)))
+        .orderBy(calendarEvents.startTime);
+    }
     return db.select().from(calendarEvents).where(eq(calendarEvents.companyId, companyId)).orderBy(calendarEvents.startTime);
   }
 
@@ -767,7 +828,13 @@ export class DatabaseStorage implements IStorage {
     return conversation;
   }
 
-  async getAllConversations(companyId: number): Promise<Conversation[]> {
+  async getAllConversations(companyId: number, accessibleUserIds?: number[] | null): Promise<Conversation[]> {
+    if (accessibleUserIds !== undefined && accessibleUserIds !== null) {
+      if (accessibleUserIds.length === 0) return [];
+      return db.select().from(conversations)
+        .where(and(eq(conversations.companyId, companyId), inArray(conversations.createdBy, accessibleUserIds)))
+        .orderBy(desc(conversations.createdAt));
+    }
     return db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.createdAt));
   }
 

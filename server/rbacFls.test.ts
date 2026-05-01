@@ -870,3 +870,79 @@ test("PATCH /api/quotes/:id authorizes from persisted row, NOT body.type (spoof 
 
   await storage.deleteQuote(proforma.id, app.companyId).catch(() => {});
 });
+
+// ── Task #64: customers row-level scope ───────────────────────────────────
+test("manager (team scope) cannot read another team's customer", async () => {
+  const managerId = secondaryUserIds["sales_manager"];
+  const repId = secondaryUserIds["sales_representative"];
+  // Make the rep a subordinate of the manager so the manager's "team"
+  // scope = {self, rep}. Anything created outside that set must be invisible.
+  await storage.updateUser(repId, { managerId });
+  invalidatePolicyCache();
+
+  const otherRep = await storage.createUser({
+    email: `other-rep-cust-${app.companyId}-${Date.now()}@test.test`,
+    password: "x",
+    name: "Other Rep (customers test)",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+
+  // Customer owned by the subordinate rep (in manager's team):
+  const subCustomer = await storage.createCustomer({
+    companyId: app.companyId,
+    name: `In-Team Customer ${Date.now()}`,
+    type: "corporate",
+    createdBy: repId,
+  });
+  // Customer owned by an unrelated peer rep (NOT on manager's team):
+  const peerCustomer = await storage.createCustomer({
+    companyId: app.companyId,
+    name: `Off-Team Customer ${Date.now()}`,
+    type: "corporate",
+    createdBy: otherRep.id,
+  });
+
+  // List as manager — should include subordinate's customer but exclude peer's.
+  const listRes = await fetch(`${app.baseUrl}/api/customers`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(listRes.status, 200);
+  const listed = (await listRes.json()) as Array<{ id: number }>;
+  const ids = new Set(listed.map((c) => c.id));
+  assert.ok(ids.has(subCustomer.id), "manager should see subordinate's customer");
+  assert.ok(
+    !ids.has(peerCustomer.id),
+    "manager should NOT see peer rep's customer (out of team)",
+  );
+
+  // GET by id — manager must be 404'd on the off-team customer.
+  const getOff = await fetch(`${app.baseUrl}/api/customers/${peerCustomer.id}`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(
+    getOff.status,
+    404,
+    "manager fetching off-team customer must be denied (404)",
+  );
+
+  // GET by id — manager CAN read the subordinate's customer.
+  const getOwn = await fetch(`${app.baseUrl}/api/customers/${subCustomer.id}`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(getOwn.status, 200);
+
+  // Rep (owner scope) must not see subordinate's-peer customer either.
+  const repList = await fetch(`${app.baseUrl}/api/customers`, {
+    headers: { "x-test-user-id": String(repId) },
+  });
+  assert.equal(repList.status, 200);
+  const repIds = new Set(((await repList.json()) as Array<{ id: number }>).map((c) => c.id));
+  assert.ok(repIds.has(subCustomer.id), "rep should see customers they created");
+  assert.ok(!repIds.has(peerCustomer.id), "rep should NOT see another rep's customer");
+
+  // Cleanup
+  await storage.deleteCustomer(subCustomer.id, app.companyId).catch(() => {});
+  await storage.deleteCustomer(peerCustomer.id, app.companyId).catch(() => {});
+});

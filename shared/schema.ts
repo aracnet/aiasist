@@ -79,6 +79,7 @@ export const customers = pgTable("customers", {
   facebook: text("facebook"),
   tags: jsonb("tags").$type<string[]>().default([]),
   notes: text("notes"),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -119,6 +120,7 @@ export const products = pgTable("products", {
   costPrice: numeric("cost_price", { precision: 12, scale: 3 }),
   landingCost: numeric("landing_cost", { precision: 12, scale: 3 }),
   costCurrency: varchar("cost_currency", { length: 3 }).default("TRY"),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -134,6 +136,7 @@ export const bankAccounts = pgTable("bank_accounts", {
   currency: varchar("currency", { length: 3 }).default("TRY").notNull(),
   isDefault: boolean("is_default").default(false).notNull(),
   currentBalance: numeric("current_balance", { precision: 14, scale: 4 }).default("0").notNull(),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -228,6 +231,7 @@ export const notes = pgTable("notes", {
   content: text("content").notNull(),
   rawInput: text("raw_input"),
   reminderAt: timestamp("reminder_at"),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -247,6 +251,7 @@ export const calendarEvents = pgTable("calendar_events", {
   startTime: timestamp("start_time").notNull(),
   endTime: timestamp("end_time"),
   briefing: text("briefing"),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -344,6 +349,7 @@ export const conversations = pgTable("conversations", {
   id: serial("id").primaryKey(),
   companyId: integer("company_id"),
   title: text("title").notNull(),
+  createdBy: integer("created_by"),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 

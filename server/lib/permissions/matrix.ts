@@ -106,10 +106,9 @@ export function defaultGrantsForRole(role: RoleKey): PermissionGrant[] {
     case "sales_manager": {
       for (const a of ACTIONS) grant("deals", a, "team");
       for (const a of ACTIONS) grant("invoices", a, "team");
-      // Customers table has no ownership column — shared company-wide
-      // resource. Scope is "global" so the matrix matches what we can
-      // actually enforce at the row level.
-      for (const a of ACTIONS) grant("customers", a, "global");
+      // Customers carries `created_by` (task #64) so the manager only
+      // sees customers created by themselves or by a direct subordinate.
+      for (const a of ACTIONS) grant("customers", a, "team");
       grant("products", "view", "global");
       // Pipeline has no ownership column — treat it as a company-wide
       // collaboration view. Scope is "global" (i.e. company-scoped) so the
@@ -129,11 +128,11 @@ export function defaultGrantsForRole(role: RoleKey): PermissionGrant[] {
       grant("invoices", "view", "owner");
       grant("invoices", "create", "owner");
       grant("invoices", "edit", "owner");
-      // Customers table has no ownership column — Sales Rep gets the
-      // same company-wide read/write access as everyone else.
-      grant("customers", "view", "global");
-      grant("customers", "create", "global");
-      grant("customers", "edit", "global");
+      // Customers carries `created_by` (task #64) so a rep only ever
+      // sees / edits the customers they themselves created.
+      grant("customers", "view", "owner");
+      grant("customers", "create", "owner");
+      grant("customers", "edit", "owner");
       grant("products", "view", "global");
       // Pipeline = company-wide collaboration board (no ownership column).
       grant("pipeline", "view", "global");

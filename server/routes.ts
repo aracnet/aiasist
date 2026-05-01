@@ -926,7 +926,8 @@ export async function registerRoutes(
   app.get("/api/customers", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
-      const all = await storage.getAllCustomers(cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const all = await storage.getAllCustomers(cid, accessibleUserIds);
       res.json(all);
     } catch (error) {
       console.error("Error fetching customers:", error);
@@ -938,7 +939,8 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const q = (req.query.q as string) || "";
-      const results = await storage.searchCustomers(q, cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const results = await storage.searchCustomers(q, cid, accessibleUserIds);
       res.json(results);
     } catch (error) {
       console.error("Error searching customers:", error);
@@ -964,7 +966,8 @@ export async function registerRoutes(
       const excludeIdRaw = req.query.excludeId as string | undefined;
       const excludeId = excludeIdRaw ? parseInt(excludeIdRaw) : null;
       if (!name.trim()) return res.json([]);
-      const all = await storage.getAllCustomers(cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const all = await storage.getAllCustomers(cid, accessibleUserIds);
       const pool = excludeId ? all.filter(c => c.id !== excludeId) : all;
       const matches = findSimilarCustomers(name, pool, { limit: 5 });
       res.json(matches.map(m => ({
@@ -986,12 +989,15 @@ export async function registerRoutes(
   app.post("/api/customers", requirePermission("customers", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const uid: number = (req as any).currentUser?.id;
       const parsed = insertCustomerSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
       }
       const force = req.body?.force === true;
       if (!force && parsed.data.name) {
+        // Duplicate check spans the company, not just the caller's scope —
+        // a sales rep is still warned about another rep's existing customer.
         const existing = await storage.getAllCustomers(cid);
         const matches = findSimilarCustomers(parsed.data.name, existing, { limit: 5 });
         if (matches.length > 0) {
@@ -1010,7 +1016,7 @@ export async function registerRoutes(
           });
         }
       }
-      const customer = await storage.createCustomer({ ...parsed.data, companyId: cid });
+      const customer = await storage.createCustomer({ ...parsed.data, companyId: cid, createdBy: uid });
       res.status(201).json(customer);
     } catch (error) {
       console.error("Error creating customer:", error);
@@ -1024,6 +1030,9 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const customer = await storage.getCustomer(id, cid);
       if (!customer) return res.status(404).json({ error: "Customer not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, customer.createdBy)) {
+        return res.status(404).json({ error: "Customer not found" });
+      }
       res.json(customer);
     } catch (error) {
       console.error("Error fetching customer:", error);
@@ -1039,6 +1048,11 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid customer data", details: parsed.error.flatten() });
       }
+      const existing = await storage.getCustomer(id, cid);
+      if (!existing) return res.status(404).json({ error: "Customer not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(404).json({ error: "Customer not found" });
+      }
       const customer = await storage.updateCustomer(id, cid, parsed.data);
       if (!customer) return res.status(404).json({ error: "Customer not found" });
       res.json(customer);
@@ -1052,6 +1066,11 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const existing = await storage.getCustomer(id, cid);
+      if (!existing) return res.status(204).send();
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(404).json({ error: "Customer not found" });
+      }
       await storage.deleteCustomer(id, cid);
       res.status(204).send();
     } catch (error) {
@@ -1066,9 +1085,12 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const customerId = parseInt(req.params.id);
-      // Verify the customer belongs to the caller's tenant before listing.
+      // Verify the customer belongs to the caller's tenant AND scope before listing.
       const customer = await storage.getCustomer(customerId, cid);
       if (!customer) return res.status(404).json({ error: "Customer not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, customer.createdBy)) {
+        return res.status(404).json({ error: "Customer not found" });
+      }
       const contacts = await storage.getContactPersonsByCustomer(customerId);
       res.json(contacts);
     } catch (error) {
@@ -1083,6 +1105,9 @@ export async function registerRoutes(
       const customerId = parseInt(req.params.id);
       const customer = await storage.getCustomer(customerId, cid);
       if (!customer) return res.status(404).json({ error: "Customer not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, customer.createdBy)) {
+        return res.status(404).json({ error: "Customer not found" });
+      }
       const { name, title, email, phone } = req.body;
       if (!name || typeof name !== "string" || !name.trim()) {
         return res.status(400).json({ error: "Contact name is required" });
@@ -1596,7 +1621,8 @@ export async function registerRoutes(
     try {
       const user = (req as any).currentUser;
       const cid: number = user?.companyId ?? 1;
-      const allProducts = await storage.getAllProducts(cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const allProducts = await storage.getAllProducts(cid, accessibleUserIds);
       await applyFls(user, "products", allProducts);
       res.json(allProducts);
     } catch (error) {
@@ -1610,7 +1636,8 @@ export async function registerRoutes(
       const user = (req as any).currentUser;
       const cid: number = user?.companyId ?? 1;
       const q = (req.query.q as string) || "";
-      const results = await storage.searchProducts(q, cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const results = await storage.searchProducts(q, cid, accessibleUserIds);
       await applyFls(user, "products", results);
       res.json(results);
     } catch (error) {
@@ -1623,7 +1650,8 @@ export async function registerRoutes(
     try {
       const user = (req as any).currentUser;
       const cid: number = user?.companyId ?? 1;
-      const lowStock = await storage.getLowStockProducts(cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const lowStock = await storage.getLowStockProducts(cid, accessibleUserIds);
       await applyFls(user, "products", lowStock);
       res.json(lowStock);
     } catch (error) {
@@ -1636,6 +1664,7 @@ export async function registerRoutes(
     try {
       const user = (req as any).currentUser;
       const cid: number = user?.companyId ?? 1;
+      const uid: number | undefined = user?.id;
       // Strip cost-sensitive fields a caller without view_field grants is
       // not allowed to set (e.g. costPrice, landingCost).
       if (user) await stripFlsForWrite(user, "products", req.body);
@@ -1643,7 +1672,7 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid product data", details: parsed.error.flatten() });
       }
-      const product = await storage.createProduct({ ...parsed.data, companyId: cid });
+      const product = await storage.createProduct({ ...parsed.data, companyId: cid, createdBy: uid ?? null });
       if (user) await applyFls(user, "products", product);
       res.status(201).json(product);
     } catch (error) {
@@ -1659,6 +1688,9 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const product = await storage.getProduct(id, cid);
       if (!product) return res.status(404).json({ error: "Product not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, product.createdBy)) {
+        return res.status(404).json({ error: "Product not found" });
+      }
       await applyFls(user, "products", product);
       res.json(product);
     } catch (error) {
@@ -1672,6 +1704,11 @@ export async function registerRoutes(
       const user = (req as any).currentUser;
       const cid: number = user?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const existing = await storage.getProduct(id, cid);
+      if (!existing) return res.status(404).json({ error: "Product not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(404).json({ error: "Product not found" });
+      }
       if (user) await stripFlsForWrite(user, "products", req.body);
       const parsed = insertProductSchema.partial().safeParse(req.body);
       if (!parsed.success) {
@@ -1691,6 +1728,11 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const existing = await storage.getProduct(id, cid);
+      if (!existing) return res.status(204).send();
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(404).json({ error: "Product not found" });
+      }
       await storage.deleteProduct(id, cid);
       res.status(204).send();
     } catch (error) {
@@ -1704,7 +1746,8 @@ export async function registerRoutes(
   app.get("/api/bank-accounts", requirePermission("finance", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
-      const accounts = await storage.getAllBankAccounts(cid);
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
+      const accounts = await storage.getAllBankAccounts(cid, accessibleUserIds);
       res.json(accounts);
     } catch (error) {
       console.error("Error fetching bank accounts:", error);
@@ -1715,11 +1758,12 @@ export async function registerRoutes(
   app.post("/api/bank-accounts", requirePermission("finance", "create"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const uid: number | undefined = (req as any).currentUser?.id;
       const parsed = insertBankAccountSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid bank account data", details: parsed.error.flatten() });
       }
-      const account = await storage.createBankAccount({ ...parsed.data, companyId: cid });
+      const account = await storage.createBankAccount({ ...parsed.data, companyId: cid, createdBy: uid ?? null });
       res.status(201).json(account);
     } catch (error) {
       console.error("Error creating bank account:", error);
@@ -1733,6 +1777,9 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const account = await storage.getBankAccount(id, cid);
       if (!account) return res.status(404).json({ error: "Bank account not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, account.createdBy)) {
+        return res.status(404).json({ error: "Bank account not found" });
+      }
       res.json(account);
     } catch (error) {
       console.error("Error fetching bank account:", error);
@@ -1744,6 +1791,11 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const existing = await storage.getBankAccount(id, cid);
+      if (!existing) return res.status(404).json({ error: "Bank account not found" });
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(404).json({ error: "Bank account not found" });
+      }
       const parsed = insertBankAccountSchema.partial().safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Invalid bank account data", details: parsed.error.flatten() });
@@ -1761,6 +1813,11 @@ export async function registerRoutes(
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
       const id = parseInt(req.params.id);
+      const existing = await storage.getBankAccount(id, cid);
+      if (!existing) return res.status(204).send();
+      if (!isRecordInScope((req as any).scope?.accessibleUserIds, existing.createdBy)) {
+        return res.status(404).json({ error: "Bank account not found" });
+      }
       await storage.deleteBankAccount(id, cid);
       res.status(204).send();
     } catch (error) {
@@ -2245,6 +2302,7 @@ export async function registerRoutes(
   app.post("/api/notes", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const uid: number | undefined = (req as any).currentUser?.id;
       const { rawInput, customerId, reminderAt, tagIds } = req.body;
       if (!rawInput) return res.status(400).json({ error: "Note text is required" });
 
@@ -2257,6 +2315,7 @@ export async function registerRoutes(
         customerId: customerId || null,
         reminderAt: reminderAt ? new Date(reminderAt) : null,
         companyId: cid,
+        createdBy: uid ?? null,
       }, Array.isArray(tagIds) ? tagIds.map(Number) : []);
 
       let calendarEvent = null;
@@ -2272,6 +2331,7 @@ export async function registerRoutes(
           endTime: null,
           briefing: null,
           companyId: cid,
+          createdBy: uid ?? null,
         });
       }
 
@@ -2287,6 +2347,7 @@ export async function registerRoutes(
           endTime: null,
           briefing: customer ? `Note reminder linked to ${customer.name}` : null,
           companyId: cid,
+          createdBy: uid ?? null,
         });
       } else if (reminderAt && parsed.actionItem) {
         await storage.createCalendarEvent({
@@ -2299,6 +2360,7 @@ export async function registerRoutes(
           endTime: null,
           briefing: null,
           companyId: cid,
+          createdBy: uid ?? null,
         });
       }
 

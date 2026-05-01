@@ -147,11 +147,28 @@ export async function seedRolesForCompany(companyId: number): Promise<void> {
 }
 
 /**
+ * Idempotent boot-time DDL: add the `created_by` ownership columns to
+ * tables that gained team/owner-scope filtering in task #64 (customers,
+ * products, bank_accounts, notes, calendar_events, conversations).
+ * Mirrors migrations/2026-05-01_team_scope_ownership_columns.sql so a
+ * fresh boot can self-apply without running the migration manually.
+ */
+async function ensureOwnershipColumns(): Promise<void> {
+  await db.execute(sql`ALTER TABLE customers       ADD COLUMN IF NOT EXISTS created_by INTEGER`);
+  await db.execute(sql`ALTER TABLE products        ADD COLUMN IF NOT EXISTS created_by INTEGER`);
+  await db.execute(sql`ALTER TABLE bank_accounts   ADD COLUMN IF NOT EXISTS created_by INTEGER`);
+  await db.execute(sql`ALTER TABLE notes           ADD COLUMN IF NOT EXISTS created_by INTEGER`);
+  await db.execute(sql`ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS created_by INTEGER`);
+  await db.execute(sql`ALTER TABLE conversations   ADD COLUMN IF NOT EXISTS created_by INTEGER`);
+}
+
+/**
  * One-shot startup migration: seed RBAC rows for any existing company that
  * doesn't have its system roles yet, and migrate legacy users.role values
  * onto the new role keys via {@link LEGACY_ROLE_MAP}.
  */
 export async function bootstrapRbacForExistingCompanies(): Promise<void> {
+  await ensureOwnershipColumns();
   await ensurePermissionCatalog();
   const companies = await db.execute(sql`SELECT id FROM companies`);
   const rows = (companies as any).rows ?? companies;
@@ -163,17 +180,20 @@ export async function bootstrapRbacForExistingCompanies(): Promise<void> {
   await db.execute(sql`UPDATE users SET role = 'finance' WHERE role = 'logistics'`);
   await db.execute(sql`UPDATE users SET role = 'sales_representative' WHERE role IN ('viewer','user')`);
 
-  // Legacy-tenant scope correction: customers + pipeline_deals tables have
-  // no ownership column, so any "team"/"owner" grants on those modules
-  // would over-promise (matrix shows owner/team, code can only enforce
+  // Legacy-tenant scope correction: pipeline_deals still has no ownership
+  // column, so any "team"/"owner" grants on the pipeline module would
+  // over-promise (matrix shows owner/team, code can only enforce
   // company-wide). Promote them to "global" so the policy matches reality.
+  // Customers used to be promoted here too, but it now carries created_by
+  // (task #64) and is enforced at the row level by /api/customers handlers,
+  // so the matrix-default scopes are honoured as-is.
   // Idempotent — runs every boot but only touches mismatched rows.
   await db.execute(sql`
     UPDATE role_permissions rp
        SET scope = 'global'
       FROM permissions p
      WHERE rp.permission_id = p.id
-       AND p.module IN ('customers', 'pipeline')
+       AND p.module = 'pipeline'
        AND rp.scope <> 'global'
   `);
 }
