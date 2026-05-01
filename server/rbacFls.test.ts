@@ -946,3 +946,137 @@ test("manager (team scope) cannot read another team's customer", async () => {
   await storage.deleteCustomer(subCustomer.id, app.companyId).catch(() => {});
   await storage.deleteCustomer(peerCustomer.id, app.companyId).catch(() => {});
 });
+
+test("manager scope is enforced on /document-counts, AI customer apply, and notes endpoints", async () => {
+  const managerId = secondaryUserIds["sales_manager"];
+  const repId = secondaryUserIds["sales_representative"];
+  await storage.updateUser(repId, { managerId });
+  invalidatePolicyCache();
+
+  const otherRep = await storage.createUser({
+    email: `other-rep-bypass-${app.companyId}-${Date.now()}@test.test`,
+    password: "x",
+    name: "Other Rep (bypass test)",
+    role: "sales_representative",
+    companyId: app.companyId,
+    verifiedAt: new Date(),
+  });
+
+  // Off-team customer + a related estimate so it appears in document-counts.
+  const offTeamCustomer = await storage.createCustomer({
+    companyId: app.companyId,
+    name: `Off-Team DocCount Cust ${Date.now()}`,
+    type: "corporate",
+    createdBy: otherRep.id,
+  });
+  const stamp = Date.now().toString(36);
+  const offTeamEstimate = await storage.createEstimate({
+    companyId: app.companyId,
+    publicId: `bp-${stamp}`,
+    title: "Off-team est for doc counts",
+    clientName: "Off-Team",
+    customerId: offTeamCustomer.id,
+    items: [],
+    subtotal: "10",
+    total: "10",
+    currency: "TRY",
+    status: "draft",
+    createdBy: otherRep.id,
+  });
+
+  // 1) /api/customers/document-counts must NOT include the off-team customer.
+  const dcRes = await fetch(`${app.baseUrl}/api/customers/document-counts`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(dcRes.status, 200);
+  const counts = (await dcRes.json()) as Array<{ customerId: number }>;
+  assert.ok(
+    !counts.some(c => c.customerId === offTeamCustomer.id),
+    "manager must not see off-team customer in document counts",
+  );
+
+  // 2) AI customer update by-id must be blocked on off-team customer.
+  const aiByIdRes = await fetch(`${app.baseUrl}/api/ai/apply-customer-update/by-id`, {
+    method: "POST",
+    headers: { "x-test-user-id": String(managerId), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      confirmed: true,
+      kind: "customer",
+      id: offTeamCustomer.id,
+      updates: { notes: "pwned" },
+    }),
+  });
+  assert.equal(
+    aiByIdRes.status,
+    404,
+    "AI apply-customer-update/by-id must NOT accept an off-team customer id",
+  );
+
+  // 3) AI customer update by name must not match an off-team candidate.
+  const aiByNameRes = await fetch(`${app.baseUrl}/api/ai/apply-customer-update`, {
+    method: "POST",
+    headers: { "x-test-user-id": String(managerId), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      confirmed: true,
+      target: { kind: "customer", name: offTeamCustomer.name },
+      updates: { notes: "pwned" },
+    }),
+  });
+  assert.equal(
+    aiByNameRes.status,
+    404,
+    "AI apply-customer-update must NOT find an off-team customer by name",
+  );
+
+  // 4) AI apply-contact-create must reject an off-team parent picked by id.
+  const aiContactRes = await fetch(`${app.baseUrl}/api/ai/apply-contact-create`, {
+    method: "POST",
+    headers: { "x-test-user-id": String(managerId), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      confirmed: true,
+      parentCustomerId: offTeamCustomer.id,
+      contact: { name: "Mallory" },
+    }),
+  });
+  assert.equal(
+    aiContactRes.status,
+    404,
+    "AI apply-contact-create must NOT add a contact to an off-team parent",
+  );
+
+  // 5) Notes/calendar list endpoints scope by author.
+  const offTeamNote = await storage.createNote({
+    companyId: app.companyId,
+    title: `Off-team note ${Date.now()}`,
+    content: "secret",
+    customerId: offTeamCustomer.id,
+    createdBy: otherRep.id,
+  } as any);
+
+  const notesRes = await fetch(`${app.baseUrl}/api/notes`, {
+    headers: { "x-test-user-id": String(managerId) },
+  });
+  assert.equal(notesRes.status, 200);
+  const notes = (await notesRes.json()) as Array<{ id: number }>;
+  assert.ok(
+    !notes.some(n => n.id === offTeamNote.id),
+    "manager must not see off-team rep's note in /api/notes",
+  );
+
+  // Direct PUT on the off-team note is denied.
+  const putNoteRes = await fetch(`${app.baseUrl}/api/notes/${offTeamNote.id}`, {
+    method: "PUT",
+    headers: { "x-test-user-id": String(managerId), "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "hijacked" }),
+  });
+  assert.equal(
+    putNoteRes.status,
+    404,
+    "manager must not be able to PUT an off-team note",
+  );
+
+  // Cleanup
+  await storage.deleteNote(offTeamNote.id, app.companyId).catch(() => {});
+  await storage.deleteEstimate(offTeamEstimate.id, app.companyId).catch(() => {});
+  await storage.deleteCustomer(offTeamCustomer.id, app.companyId).catch(() => {});
+});

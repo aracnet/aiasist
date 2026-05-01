@@ -951,8 +951,16 @@ export async function registerRoutes(
   app.get("/api/customers/document-counts", requirePermission("customers", "view"), async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const accessibleUserIds = (req as any).scope?.accessibleUserIds;
       const counts = await storage.getCustomerDocumentCounts(cid);
-      res.json(counts);
+      // Filter counts down to customers visible in the caller's scope.
+      // (No FK column on aggregate rows — restrict via the scoped customer list.)
+      if (accessibleUserIds === null || accessibleUserIds === undefined) {
+        return res.json(counts);
+      }
+      const accessibleCustomers = await storage.getAllCustomers(cid, accessibleUserIds);
+      const allowed = new Set(accessibleCustomers.map(c => c.id));
+      res.json(counts.filter(row => allowed.has(row.customerId)));
     } catch (error) {
       console.error("Error getting customer document counts:", error);
       res.status(500).json({ error: "Failed to get document counts" });
@@ -2012,10 +2020,14 @@ export async function registerRoutes(
         return res.status(400).json({ error: "contact.name is required" });
       }
 
+      const aiScope = (req as any).scope?.accessibleUserIds;
       // If a specific parent customer was picked by the user, validate it belongs to this company and use it
       if (parentCustomerId) {
         const parent = await storage.getCustomer(Number(parentCustomerId), cid);
         if (!parent) return res.status(404).json({ error: "Picked parent customer not in your company" });
+        if (!isRecordInScope(aiScope, parent.createdBy)) {
+          return res.status(404).json({ error: "Picked parent customer not in your company" });
+        }
         const created = await storage.createContactPerson({
           customerId: parent.id,
           name: contact.name.trim(),
@@ -2036,7 +2048,7 @@ export async function registerRoutes(
       const disPhone = dis.phone ? String(dis.phone).replace(/\s+/g, "") : null;
       const disCity = dis.city ? String(dis.city).toLowerCase().trim() : null;
 
-      const all = await storage.getAllCustomers(cid);
+      const all = await storage.getAllCustomers(cid, aiScope);
       let candidates = all.filter(c => (c.name || "").toLowerCase().includes(target));
       if (candidates.length > 1 && disEmail) {
         const n = candidates.filter(c => (c.email || "").toLowerCase() === disEmail);
@@ -2118,8 +2130,9 @@ export async function registerRoutes(
         return res.status(400).json({ error: "No applicable fields to update" });
       }
 
+      const aiScope = (req as any).scope?.accessibleUserIds;
       if (target.kind === "customer") {
-        const all = await storage.getAllCustomers(cid);
+        const all = await storage.getAllCustomers(cid, aiScope);
         let candidates = all.filter(c => (c.name || "").toLowerCase().includes(targetName));
         if (candidates.length > 1 && disEmail) {
           const narrowed = candidates.filter(c => (c.email || "").toLowerCase() === disEmail);
@@ -2153,7 +2166,14 @@ export async function registerRoutes(
 
       // contact
       const all = await storage.getContactPersonsByCompany(cid);
-      let candidates = all.filter(c => (c.name || "").toLowerCase().includes(targetName));
+      // Scope contacts to parent customers visible to the caller.
+      let scopedAll = all;
+      if (aiScope !== null && aiScope !== undefined) {
+        const scopedCustomers = await storage.getAllCustomers(cid, aiScope);
+        const allowedCustomerIds = new Set(scopedCustomers.map(c => c.id));
+        scopedAll = all.filter(c => allowedCustomerIds.has(c.customerId));
+      }
+      let candidates = scopedAll.filter(c => (c.name || "").toLowerCase().includes(targetName));
       if (candidates.length > 1 && disCompany) {
         const narrowed = candidates.filter(c => (c.customerName || "").toLowerCase().includes(disCompany));
         if (narrowed.length > 0) candidates = narrowed;
@@ -2211,9 +2231,13 @@ export async function registerRoutes(
       }
       if (Object.keys(cleanUpdates).length === 0) return res.status(400).json({ error: "No applicable fields" });
 
+      const aiScope = (req as any).scope?.accessibleUserIds;
       if (kind === "customer") {
         const existing = await storage.getCustomer(Number(id), cid);
         if (!existing) return res.status(404).json({ error: "Customer not found in your company" });
+        if (!isRecordInScope(aiScope, existing.createdBy)) {
+          return res.status(404).json({ error: "Customer not found in your company" });
+        }
         const before: Record<string, any> = {};
         for (const k of Object.keys(cleanUpdates)) before[k] = (existing as any)[k] ?? null;
         const updated = await storage.updateCustomer(Number(id), cid, cleanUpdates);
@@ -2224,6 +2248,11 @@ export async function registerRoutes(
         const all = await storage.getContactPersonsByCompany(cid);
         const match = all.find(c => c.id === Number(id));
         if (!match) return res.status(404).json({ error: "Contact not found in your company" });
+        // Verify the contact's parent customer is in the caller's scope.
+        const parent = await storage.getCustomer(match.customerId, cid);
+        if (!parent || !isRecordInScope(aiScope, parent.createdBy)) {
+          return res.status(404).json({ error: "Contact not found in your company" });
+        }
         const before: Record<string, any> = {};
         for (const k of Object.keys(cleanUpdates)) before[k] = (match as any)[k] ?? null;
         const updated = await storage.updateContactPersonForCompany(Number(id), cid, cleanUpdates);
@@ -2374,7 +2403,16 @@ export async function registerRoutes(
   app.put("/api/notes/:id", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
       const id = Number(req.params.id);
+      if (user) {
+        const accessibleUserIds = await resolveAccessibleUserIds(user, "customers", "view");
+        const existing = await storage.getNote(id, cid);
+        if (!existing) return res.status(404).json({ error: "Note not found" });
+        if (!isRecordInScope(accessibleUserIds, existing.createdBy)) {
+          return res.status(404).json({ error: "Note not found" });
+        }
+      }
       const { title, content, customerId, reminderAt, tagIds } = req.body;
       const note = await storage.updateNote(id, cid, {
         ...(title !== undefined ? { title } : {}),
@@ -2422,7 +2460,16 @@ export async function registerRoutes(
   app.delete("/api/notes/:id", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
       const id = Number(req.params.id);
+      if (user) {
+        const accessibleUserIds = await resolveAccessibleUserIds(user, "customers", "view");
+        const existing = await storage.getNote(id, cid);
+        if (!existing) return res.status(404).json({ error: "Note not found" });
+        if (!isRecordInScope(accessibleUserIds, existing.createdBy)) {
+          return res.status(404).json({ error: "Note not found" });
+        }
+      }
       await storage.deleteCalendarEventByNoteId(id);
       await storage.deleteNote(id, cid);
       res.status(204).end();
@@ -2434,9 +2481,15 @@ export async function registerRoutes(
   app.get("/api/notes", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      // Reuse the customers view scope: notes belong to customers and are
+      // owned by their author. A team-scoped user only sees their team's notes.
+      const accessibleUserIds = user
+        ? await resolveAccessibleUserIds(user, "customers", "view")
+        : null;
       const customerId = req.query.customerId ? Number(req.query.customerId) : null;
       if (customerId) {
-        return res.json(await storage.getNotesByCustomer(customerId, cid));
+        return res.json(await storage.getNotesByCustomer(customerId, cid, accessibleUserIds));
       }
       const filters: { startDate?: Date; endDate?: Date; tagIds?: number[] } = {};
       if (req.query.startDate) filters.startDate = new Date(req.query.startDate as string);
@@ -2448,7 +2501,11 @@ export async function registerRoutes(
       if (req.query.tags) {
         filters.tagIds = (req.query.tags as string).split(",").map(Number).filter(Boolean);
       }
-      res.json(await storage.getAllNotes(cid, Object.keys(filters).length ? filters : undefined));
+      res.json(await storage.getAllNotes(
+        cid,
+        Object.keys(filters).length ? filters : undefined,
+        accessibleUserIds,
+      ));
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch notes" });
     }
@@ -2459,7 +2516,11 @@ export async function registerRoutes(
   app.get("/api/calendar-events", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
-      const events = await storage.getAllCalendarEvents(cid);
+      const user = (req as any).currentUser;
+      const accessibleUserIds = user
+        ? await resolveAccessibleUserIds(user, "customers", "view")
+        : null;
+      const events = await storage.getAllCalendarEvents(cid, accessibleUserIds);
       res.json(events);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch calendar events" });
@@ -2469,10 +2530,14 @@ export async function registerRoutes(
   app.get("/api/calendar-events/upcoming", async (req, res) => {
     try {
       const cid: number = (req as any).currentUser?.companyId ?? 1;
+      const user = (req as any).currentUser;
+      const accessibleUserIds = user
+        ? await resolveAccessibleUserIds(user, "customers", "view")
+        : null;
       const hours = req.query.hours ? Number(req.query.hours) : 24;
       const [events, notesWithReminders, estimatesWithDeadline] = await Promise.all([
-        storage.getUpcomingCalendarEvents(cid, hours),
-        storage.getNotesWithUpcomingReminders(cid, hours),
+        storage.getUpcomingCalendarEvents(cid, hours, accessibleUserIds),
+        storage.getNotesWithUpcomingReminders(cid, hours, accessibleUserIds),
         storage.getEstimatesWithValidUntil(cid),
       ]);
 
