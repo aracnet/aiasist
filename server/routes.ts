@@ -19,6 +19,7 @@ import {
   requirePermission,
   invalidatePolicyCache,
   isRecordInScope,
+  stripFlsForWrite,
 } from "./lib/permissions";
 
 const quoteItemSchema = z.object({
@@ -1072,12 +1073,17 @@ export async function registerRoutes(
       const dup = await checkQuoteCustomerDuplicates(parsed.data, cid, req.body?.force === true);
       if (dup) return res.status(409).json(dup);
 
+      // Strip cost/margin/profit from the input if the caller can't see them,
+      // so a Sales Rep can't sneak values into the persisted record.
+      await stripFlsForWrite(actor, "deals", parsed.data as any);
+
       const quote = await createQuoteFromInput(parsed.data, {
         id: actor.id,
         name: actor.name ?? null,
         companyId: cid,
       });
 
+      await applyFls(actor, "deals", quote);
       res.status(201).json(quote);
     } catch (error) {
       console.error("Error creating quote:", error);
@@ -1192,6 +1198,10 @@ export async function registerRoutes(
         updateData.approvedAt = new Date();
       }
 
+      // Strip cost-sensitive fields the caller is not allowed to see/write.
+      const actor = (req as any).currentUser;
+      if (actor) await stripFlsForWrite(actor, "deals", updateData);
+
       const quote = await storage.updateQuote(id, cid, updateData);
       if (!quote) return res.status(404).json({ error: "Quote not found" });
 
@@ -1215,6 +1225,7 @@ export async function registerRoutes(
         });
       }
 
+      if (actor) await applyFls(actor, "deals", quote);
       res.json(quote);
     } catch (error) {
       console.error("Error updating quote:", error);
@@ -1276,6 +1287,8 @@ export async function registerRoutes(
           notes: `Invoice ${invoiceNumber} issued`,
         });
       }
+      const actor = (req as any).currentUser;
+      if (actor && updated) await applyFls(actor, "deals", updated);
       res.json(updated);
     } catch (error) {
       console.error("Error converting to invoice:", error);
@@ -1297,6 +1310,8 @@ export async function registerRoutes(
       const newDocNumber = await generateDocNumber(original.type, cid);
       const actor = req.session.userId ? await storage.getUserById(req.session.userId) : null;
       const duplicate = await storage.duplicateQuote(id, cid, newPublicId, newDocNumber, actor?.id ?? null);
+      const reqUser = (req as any).currentUser;
+      if (reqUser && duplicate) await applyFls(reqUser, "deals", duplicate);
       res.status(201).json(duplicate);
     } catch (error) {
       console.error("Error duplicating quote:", error);

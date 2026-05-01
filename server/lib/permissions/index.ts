@@ -202,6 +202,40 @@ export async function applyFls<T>(
   return payload;
 }
 
+/**
+ * Inverse of {@link applyFls} for write payloads: drop cost-sensitive fields
+ * from an incoming body (and from each item in `items[]`) when the caller
+ * lacks the corresponding view_field grant for the module. Prevents a role
+ * with no visibility on cost/margin/profit from also being able to *set*
+ * those values via POST/PATCH. Mutates and returns the input.
+ */
+export async function stripFlsForWrite<T extends object | undefined | null>(
+  user: User,
+  module: ModuleKey,
+  payload: T,
+): Promise<T> {
+  if (!payload || typeof payload !== "object") return payload;
+  const policy = await getPolicyForUser(user);
+  if (!policy) return payload;
+  const granted = policy.fieldGrants.get(module) ?? new Set<string>();
+  const fieldsToStrip = COST_FIELDS.filter((f) => !granted.has(f));
+  if (fieldsToStrip.length === 0) return payload;
+
+  const stripRow = (row: any) => {
+    if (!row || typeof row !== "object") return;
+    for (const f of fieldsToStrip) {
+      const camel = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+      if (f in row) delete row[f];
+      if (camel in row) delete row[camel];
+    }
+    if (Array.isArray(row.items)) {
+      for (const it of row.items) stripRow(it);
+    }
+  };
+  stripRow(payload);
+  return payload;
+}
+
 export interface FlattenedPolicy {
   role: { key: string; label: string };
   actions: Record<string, Record<string, PermissionScope>>;

@@ -379,6 +379,79 @@ test("rep cannot GET/PATCH/DELETE/convert another rep's estimate (IDOR within te
   assert.equal(conv.status, 403, "rep cannot convert peer's estimate to a quote");
 });
 
+test("sales_rep cannot read or write cost fields via POST/PATCH/duplicate responses", async () => {
+  const repId = secondaryUserIds["sales_representative"];
+  const headers = { "x-test-user-id": String(repId), "Content-Type": "application/json" };
+
+  // Rep tries to set unitCost / grossMargin / profit / landingCost via POST.
+  // Server should accept the create but the persisted record + response must
+  // never contain those values (write-side strip + response-side mask).
+  const createBody = {
+    type: "proforma",
+    clientName: "FLS Write Test Client",
+    items: [
+      { description: "Widget", quantity: 1, unitPrice: 100, taxRate: 0, unitCost: 99, grossMargin: 0.5 },
+    ],
+    currency: "TRY",
+    unitCost: 50,
+    landingCost: 60,
+    grossMargin: 0.4,
+    profit: 40,
+  };
+  const created = await fetch(`${app.baseUrl}/api/quotes`, {
+    method: "POST", headers, body: JSON.stringify(createBody),
+  });
+  assert.equal(created.status, 201, "rep can create quote");
+  const isMasked = (v: unknown) => v == null;
+  const createdJson = await created.json();
+  for (const f of ["unitCost", "landingCost", "grossMargin", "profit"]) {
+    assert.ok(isMasked((createdJson as any)[f]), `${f} masked/absent in POST response for rep (got ${JSON.stringify((createdJson as any)[f])})`);
+  }
+  for (const it of createdJson.items ?? []) {
+    assert.ok(isMasked((it as any).unitCost), "item.unitCost masked in POST response for rep");
+    assert.ok(isMasked((it as any).grossMargin), "item.grossMargin masked in POST response for rep");
+  }
+  const newId = createdJson.id;
+
+  // PATCH attempt to set sensitive fields should also be stripped + masked.
+  const patched = await fetch(`${app.baseUrl}/api/quotes/${newId}`, {
+    method: "PATCH", headers,
+    body: JSON.stringify({
+      items: [
+        { description: "Widget v2", quantity: 2, unitPrice: 120, taxRate: 0, unitCost: 80 },
+      ],
+      unitCost: 70, grossMargin: 0.3, profit: 50, landingCost: 65,
+    }),
+  });
+  assert.equal(patched.status, 200, "rep can patch own quote");
+  const patchedJson = await patched.json();
+  for (const f of ["unitCost", "landingCost", "grossMargin", "profit"]) {
+    assert.ok(isMasked((patchedJson as any)[f]), `${f} masked in PATCH response for rep`);
+  }
+  for (const it of patchedJson.items ?? []) {
+    assert.ok(isMasked((it as any).unitCost), "item.unitCost masked in PATCH response for rep");
+  }
+
+  // Persisted record should not have leaked sensitive values into the
+  // jsonb items[] either — admin re-read should also see no cost data,
+  // because stripFlsForWrite removed it before storage.
+  const adminHeaders = { "x-test-user-id": String(app.userId) };
+  const reread = await fetch(`${app.baseUrl}/api/quotes/${newId}`, { headers: adminHeaders });
+  assert.equal(reread.status, 200, "admin can re-fetch the rep-created quote");
+  const adminView = await reread.json();
+  for (const it of adminView.items ?? []) {
+    assert.ok((it as any).unitCost == null, `item.unitCost not persisted from rep write (got ${(it as any).unitCost})`);
+  }
+
+  // Duplicate response should also be masked.
+  const dup = await fetch(`${app.baseUrl}/api/quotes/${newId}/duplicate`, { method: "POST", headers });
+  assert.equal(dup.status, 201, "rep can duplicate own quote");
+  const dupJson = await dup.json();
+  for (const f of ["unitCost", "landingCost", "grossMargin", "profit"]) {
+    assert.ok(isMasked((dupJson as any)[f]), `${f} masked in duplicate response for rep`);
+  }
+});
+
 test("contact endpoints reject cross-tenant access (IDOR across companies)", async () => {
   // Build a *separate* tenant and create a customer + contact owned by it.
   const otherTenant = await createTestCompanyAndUser();
