@@ -45,14 +45,30 @@ function requireDealOrInvoice(action: ActionKey) {
     const user = req.currentUser;
     if (!user) return res.status(401).json({ error: "Not authenticated" });
 
-    let docType: string | undefined = req.body?.type;
-    if (!docType && req.params?.id) {
+    let docType: string | undefined;
+    // For :id routes, the authorization module MUST come from the persisted
+    // row — never from req.body.type — otherwise a caller could spoof
+    // {"type":"invoice"} on a proforma row to be authorized against the
+    // wrong module (e.g. Finance bypassing the deals module).
+    if (req.params?.id !== undefined) {
       const id = parseInt(req.params.id, 10);
-      const cid: number = user.companyId ?? 1;
-      if (!Number.isNaN(id)) {
-        const existing = await storage.getQuote(id, cid);
-        if (existing) docType = existing.type;
+      if (Number.isNaN(id)) {
+        return res.status(400).json({ error: "Invalid id" });
       }
+      const cid: number = user.companyId ?? 1;
+      const existing = await storage.getQuote(id, cid);
+      if (!existing) {
+        // Default to the most-restrictive ("deals") module when the row is
+        // absent so a missing row still triggers a permission check; the
+        // handler will then return 404 if the caller passes the gate.
+        docType = "proforma";
+      } else {
+        docType = existing.type ?? undefined;
+      }
+    } else {
+      // For create endpoints (no :id), trust the body.type — there is no
+      // persisted row yet.
+      docType = req.body?.type;
     }
     const module = moduleForType(docType);
 

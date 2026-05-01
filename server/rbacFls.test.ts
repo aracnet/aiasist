@@ -835,3 +835,38 @@ test("AI apply endpoints honor RBAC — sales_rep cannot create products via /ap
   });
   assert.equal(dealCreate.status, 403, "finance blocked from AI proforma create (deals.create missing)");
 });
+
+test("PATCH /api/quotes/:id authorizes from persisted row, NOT body.type (spoof bypass blocked)", async () => {
+  const financeId = secondaryUserIds["finance"];
+  const rand = () => Math.random().toString(36).slice(2, 10);
+
+  // Seed a proforma owned by finance (finance has no deals.edit grant).
+  const pub = rand();
+  const proforma = await storage.createQuote({
+    companyId: app.companyId,
+    publicId: pub,
+    docNumber: `SP${pub}`.slice(0, 16),
+    type: "proforma",
+    clientName: "Spoof Probe Proforma",
+    items: [],
+    subtotal: "100",
+    total: "100",
+    currency: "TRY",
+    createdBy: financeId,
+  });
+
+  // Attacker payload: claim the row is an invoice in the body, hoping the
+  // middleware authorizes against invoices.edit (which finance has).
+  const spoof = await fetch(`${app.baseUrl}/api/quotes/${proforma.id}`, {
+    method: "PATCH",
+    headers: { "x-test-user-id": String(financeId), "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "invoice", status: "approved" }),
+  });
+  assert.equal(
+    spoof.status,
+    403,
+    "spoofed body.type must NOT escalate to invoices.edit on a proforma row",
+  );
+
+  await storage.deleteQuote(proforma.id, app.companyId).catch(() => {});
+});
